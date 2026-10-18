@@ -1,0 +1,217 @@
+import React from 'react';
+import {
+  Menu,
+  Building2,
+  Wifi,
+  WifiOff,
+  Download,
+  Plus,
+  ShieldCheck,
+  Search,
+  Bell,
+  ShieldAlert
+} from 'lucide-react';
+import { AppNavTab, BranchItem, CenterInfo, UserRole } from '../../types';
+
+interface AppHeaderProps {
+  currentTab: AppNavTab;
+  center: CenterInfo;
+  branches: BranchItem[];
+  selectedBranchId: string;
+  onSelectBranch: (branchId: string) => void;
+  currentUserRole: UserRole;
+  isOnline: boolean;
+  isInstallable: boolean;
+  onOpenPWAInstall: () => void;
+  onOpenMobileMenu: () => void;
+  onPrimaryAction?: () => void;
+  primaryActionLabel?: string;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  searchPlaceholder?: string;
+  alertsCount?: number;
+  onOpenAuditModal?: () => void;
+}
+
+export const AppHeader: React.FC<AppHeaderProps> = ({
+  currentTab,
+  center,
+  branches,
+  selectedBranchId,
+  onSelectBranch,
+  currentUserRole,
+  isOnline,
+  isInstallable,
+  onOpenPWAInstall,
+  onOpenMobileMenu,
+  onPrimaryAction,
+  primaryActionLabel,
+  searchQuery,
+  onSearchChange,
+  searchPlaceholder = 'بحث سريع...',
+  alertsCount = 0,
+  onOpenAuditModal
+}) => {
+  const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
+    dashboard: {
+      title: 'لوحة التحكم والتقارير المالية والرقابية',
+      subtitle: 'نظرة شاملة على مبيعات وأداء فروع المركز بالريال اليمني ومؤشرات الرقابة'
+    },
+    sales: {
+      title: 'إدارة المبيعات والفواتير والمقبوضات',
+      subtitle: 'فواتير بيع النظارات والسماعات الرقمية، الدفعات، وسندات القبض'
+    },
+    customers: {
+      title: 'إدارة العملاء وفحوصات النظر والسمع',
+      subtitle: 'سجلات المرضى، قياسات النظر الكمبيوتري وتخطيط السمع'
+    },
+    suppliers: {
+      title: 'إدارة الموردين والمشتريات',
+      subtitle: 'موردو الإطارات والعدسات ومعامل القص وتوريد السماعات'
+    },
+    expenses: {
+      title: 'المصروفات التشغيلية وورشة الصيانة',
+      subtitle: 'أوامر تجهيز وصيانة النظارات والسماعات ومصروفات المركز'
+    },
+    branches: {
+      title: 'الفروع والصناديق النقدية والحسابات المصرفية',
+      subtitle: 'إدارة فروع المركز، صناديق الكاش، مطابقة وتأكيد الإيداعات البنكية'
+    },
+    staff: {
+      title: 'شؤون الموظفين والسلف والمسحوبات اليومية',
+      subtitle: 'متابعة الحضور والغياب، فترات الدوام، وحصر السلف مع أتمتة الخصم من الراتب'
+    },
+    settings: {
+      title: 'الإعدادات ومستويات الصلاحيات',
+      subtitle: 'ضبط النظام وتخصيص صلاحيات المستخدمين وبيانات المركز'
+    }
+  };
+
+  const currentMeta = tabTitles[currentTab];
+
+  return (
+    <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 select-none">
+      <div className="flex items-center justify-between gap-3">
+        {/* Right Section: Mobile Hamburger & Page Title */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onOpenMobileMenu}
+            className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0"
+            aria-label="فتح القائمة الرئيسية"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
+              <span>{currentMeta.title}</span>
+            </h2>
+            <p className="text-[11px] text-slate-400 truncate hidden sm:block">
+              {currentMeta.subtitle}
+            </p>
+          </div>
+        </div>
+
+        {/* Center / Search Input (Desktop) */}
+        <div className="hidden md:flex items-center flex-1 max-w-xs relative mx-2">
+          <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pr-9 pl-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500 transition"
+          />
+        </div>
+
+        {/* Left Section: Multi-Branch Selector & Action Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Multi-Branch Filter Dropdown */}
+          <div className="relative flex items-center">
+            <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
+            <select
+              value={selectedBranchId}
+              onChange={(e) => onSelectBranch(e.target.value)}
+              className="bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right max-w-[140px] sm:max-w-none"
+              title="تصفية حسب فرع المركز"
+            >
+              <option value="all">جميع فروع صنعاء (الكل)</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Smart Control & Audit Alerts Bell */}
+          {onOpenAuditModal && (
+            <button
+              onClick={onOpenAuditModal}
+              className={`relative p-2 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 ${
+                alertsCount > 0
+                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+              title="الآلية الرقابية الذكية ونظام التنبيهات"
+            >
+              <Bell className="w-4 h-4" />
+              {alertsCount > 0 && (
+                <span className="absolute -top-1 -right-1 bg-rose-500 text-white font-mono text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold animate-pulse">
+                  {alertsCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Network Indicator */}
+          <div
+            title={isOnline ? 'النظام متصل بالإنترنت' : 'وضع غير متصل (أوفلاين)'}
+            className={`p-1.5 rounded-xl border text-[11px] hidden sm:flex items-center gap-1 transition ${
+              isOnline
+                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+                : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+            }`}
+          >
+            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 animate-pulse" />}
+          </div>
+
+          {/* Install PWA Button if available */}
+          {isInstallable && (
+            <button
+              onClick={onOpenPWAInstall}
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
+              title="تثبيت التطبيق على الجهاز"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">تثبيت التطبيق</span>
+            </button>
+          )}
+
+          {/* Primary View Action Button */}
+          {onPrimaryAction && primaryActionLabel && (
+            <button
+              onClick={onPrimaryAction}
+              className="py-1.5 px-3 sm:px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>{primaryActionLabel}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Search Bar Row */}
+      <div className="md:hidden mt-2 relative">
+        <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder={searchPlaceholder}
+          className="w-full bg-slate-950/80 border border-slate-800 rounded-xl pr-9 pl-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500 transition"
+        />
+      </div>
+    </header>
+  );
+};

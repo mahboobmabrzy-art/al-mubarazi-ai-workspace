@@ -1,0 +1,653 @@
+import React, { useState } from 'react';
+import {
+  Wrench,
+  DollarSign,
+  Plus,
+  Search,
+  CheckCircle2,
+  Clock,
+  Printer,
+  Trash2,
+  Calendar,
+  Wallet,
+  Landmark,
+  FileText,
+  AlertCircle,
+  Tag,
+  Building2,
+  Layers,
+  Sparkles
+} from 'lucide-react';
+import { Modal } from '../ui/Modal';
+import { Badge } from '../ui/Badge';
+import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import {
+  MaintenanceTicket,
+  ExpenseItem,
+  BranchItem,
+  CashTillItem,
+  BankAccountItem,
+  CenterInfo,
+  UserRole
+} from '../../types';
+
+interface ExpensesWorkshopViewProps {
+  tickets: MaintenanceTicket[];
+  expenses: ExpenseItem[];
+  branches: BranchItem[];
+  cashTills: CashTillItem[];
+  bankAccounts: BankAccountItem[];
+  selectedBranchId: string;
+  center: CenterInfo;
+  currentUserRole: UserRole;
+  onAddTicket: (ticket: MaintenanceTicket) => void;
+  onDeleteTicket: (id: string) => void;
+  onUpdateTicketStatus: (id: string, status: MaintenanceTicket['status']) => void;
+  onAddExpense: (exp: ExpenseItem) => void;
+  onDeleteExpense: (id: string) => void;
+  onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
+  tickets,
+  expenses,
+  branches,
+  cashTills,
+  bankAccounts,
+  selectedBranchId,
+  center,
+  currentUserRole,
+  onAddTicket,
+  onDeleteTicket,
+  onUpdateTicketStatus,
+  onAddExpense,
+  onDeleteExpense,
+  onShowToast
+}) => {
+  const [activeSubTab, setActiveSubTab] = useState<'workshop' | 'expenses'>('workshop');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Modals
+  const [showAddTicketModal, setShowAddTicketModal] = useState(false);
+  const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
+  const [ticketToDelete, setTicketToDelete] = useState<MaintenanceTicket | null>(null);
+
+  // New Ticket Form State
+  const [custName, setCustName] = useState('');
+  const [custPhone, setCustPhone] = useState('');
+  const [itemType, setItemType] = useState<MaintenanceTicket['itemType']>('نظارة طبية');
+  const [issueDesc, setIssueDesc] = useState('');
+  const [techNotes, setTechNotes] = useState('');
+  const [costEstimate, setCostEstimate] = useState<number>(3000);
+  const [advancePaid, setAdvancePaid] = useState<number>(0);
+  const [urgency, setUrgency] = useState<'عادي' | 'عاجل ومستعجل'>('عادي');
+  const [warrantyStatus, setWarrantyStatus] = useState<'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)'>('خارج الضمان (مدفوع)');
+
+  // New Expense Form State
+  const [expTitle, setExpTitle] = useState('');
+  const [expCategory, setExpCategory] = useState<ExpenseItem['category']>('قص وتركيب عدسات بالورشة');
+  const [expAmount, setExpAmount] = useState<number>(5000);
+  const [expBranchId, setExpBranchId] = useState(branches[0]?.id || 'br-zubairi');
+  const [expChannel, setExpChannel] = useState(cashTills[0]?.name || 'صندوق الفرع');
+  const [expNotes, setExpNotes] = useState('');
+
+  // Financial totals
+  const totalExpensesYER = expenses.reduce((acc, e) => acc + e.amountYER, 0);
+  const activeJobsCount = tickets.filter(
+    (t) => t.status === 'قيد الفحص بالورشة' || t.status === 'بانتظار قطع الغيار'
+  ).length;
+
+  const handleCreateTicket = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!custName.trim() || !issueDesc.trim()) return;
+
+    const newTicket: MaintenanceTicket = {
+      id: `maint-${Date.now()}`,
+      ticketNumber: `MNT-2026-${Math.floor(100 + Math.random() * 900)}`,
+      customerName: custName.trim(),
+      customerPhone: custPhone.trim() || '770375650',
+      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      itemType,
+      issueDescription: issueDesc.trim(),
+      technicianNotes: techNotes.trim() || undefined,
+      costEstimateYER: costEstimate,
+      paidYER: advancePaid,
+      status: 'قيد الفحص بالورشة',
+      urgency,
+      warrantyStatus
+    };
+
+    onAddTicket(newTicket);
+    onShowToast(`تم تسجيل أمر الصيانة رقم ${newTicket.ticketNumber} بنجاح`, 'success');
+    setShowAddTicketModal(false);
+
+    // Reset Form
+    setCustName('');
+    setCustPhone('');
+    setIssueDesc('');
+    setTechNotes('');
+    setCostEstimate(3000);
+    setAdvancePaid(0);
+  };
+
+  const handleCreateExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!expTitle.trim() || expAmount <= 0) return;
+
+    const b = branches.find((item) => item.id === expBranchId) || branches[0];
+    const newExp: ExpenseItem = {
+      id: `exp-${Date.now()}`,
+      date: new Date().toISOString().slice(0, 10),
+      title: expTitle.trim(),
+      category: expCategory,
+      amountYER: expAmount,
+      branchId: b.id,
+      branchName: b.name,
+      paidFromChannel: expChannel,
+      recordedBy: 'المحاسب المالي',
+      notes: expNotes.trim() || undefined
+    };
+
+    onAddExpense(newExp);
+    onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي`, 'success');
+    setShowAddExpenseModal(false);
+
+    // Reset Form
+    setExpTitle('');
+    setExpAmount(5000);
+    setExpNotes('');
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Dual Tab Switcher & Quick Counters */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
+        <div className="grid grid-cols-2 gap-2 text-xs font-bold w-full sm:w-auto">
+          <button
+            onClick={() => setActiveSubTab('workshop')}
+            className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
+              activeSubTab === 'workshop'
+                ? 'bg-amber-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white bg-slate-950/60'
+            }`}
+          >
+            <Wrench className="w-4 h-4" />
+            <span>ورشة الصيانة والتجهيز ({tickets.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('expenses')}
+            className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
+              activeSubTab === 'expenses'
+                ? 'bg-sky-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white bg-slate-950/60'
+            }`}
+          >
+            <DollarSign className="w-4 h-4" />
+            <span>المصروفات التشغيلية ({expenses.length})</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 self-end sm:self-auto">
+          {activeSubTab === 'workshop' ? (
+            <button
+              onClick={() => setShowAddTicketModal(true)}
+              className="py-2 px-4 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>أمر صيانة جديد</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => setShowAddExpenseModal(true)}
+              className="py-2 px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>تسجيل مصروف جديد</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Sub-tab 1: Workshop Tickets */}
+      {activeSubTab === 'workshop' && (
+        <div className="space-y-3">
+          {tickets.length === 0 ? (
+            <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
+              <Wrench className="w-12 h-12 text-slate-600 mx-auto" />
+              <h4 className="text-sm font-bold text-white">لا توجد أوامر صيانة نشطة بالورشة حالياً</h4>
+              <p className="text-xs text-slate-500">
+                يمكنك استقبال نظارات العملاء وسماعاتهم وإصدار سند استلام ومتابعة حالتها.
+              </p>
+            </div>
+          ) : (
+            tickets.map((t) => (
+              <div
+                key={t.id}
+                className="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-4 hover:border-amber-500/30 transition shadow-md space-y-3 text-right"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-bold text-white text-sm sm:text-base">{t.customerName}</h4>
+                    <span className="text-slate-500 text-xs">·</span>
+                    <span className="font-mono text-slate-400 text-xs">{t.ticketNumber}</span>
+                    <span className="text-slate-500 text-xs">·</span>
+                    <Badge variant={t.itemType.includes('سماعة') ? 'purple' : 'sky'}>
+                      {t.itemType}
+                    </Badge>
+                    {t.urgency === 'عاجل ومستعجل' && (
+                      <Badge variant="rose">مستعجل 🔥</Badge>
+                    )}
+                  </div>
+
+                  {/* Status update buttons */}
+                  <div className="flex items-center gap-1 overflow-x-auto">
+                    {(
+                      [
+                        'قيد الفحص بالورشة',
+                        'بانتظار قطع الغيار',
+                        'تمت الصيانة وجاهز للتسليم',
+                        'تم التسليم للعميل'
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st}
+                        onClick={() => {
+                          onUpdateTicketStatus(t.id, st);
+                          onShowToast(`تم تحديث حالة الصيانة ${t.ticketNumber} إلى: ${st}`, 'success');
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border whitespace-nowrap ${
+                          t.status === st
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                            : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Details */}
+                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 space-y-1.5 text-xs">
+                  <div>
+                    <span className="text-slate-400 font-semibold">العطل المسجل: </span>
+                    <span className="text-slate-200">{t.issueDescription}</span>
+                  </div>
+                  {t.technicianNotes && (
+                    <div>
+                      <span className="text-amber-400 font-semibold">تقرير الفني: </span>
+                      <span className="text-slate-300">{t.technicianNotes}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Financial strip & delete */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-mono tabular-nums">
+                  <div className="flex items-center gap-4 text-slate-300 font-sans">
+                    <div>
+                      <span className="text-slate-400">التكلفة التقديرية: </span>
+                      <span className="font-bold text-white font-mono">
+                        {t.costEstimateYER.toLocaleString()} ر.ي
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">الواصل (عربون): </span>
+                      <span className="font-bold text-emerald-400 font-mono">
+                        {t.paidYER.toLocaleString()} ر.ي
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">الضمان: </span>
+                      <span className="text-sky-400 font-semibold">{t.warrantyStatus}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
+                        const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
+بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} بمركز صدى للبصريات والسمعيات (شارع الزبيري):
+الحالة الحالية: *${t.status}*
+التكلفة: ${t.costEstimateYER.toLocaleString()} ر.ي | المتبقي: ${remaining.toLocaleString()} ر.ي
+لأي استفسار: ${center.phone} أو واتساب 967770375650.`;
+                        const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
+                        window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
+                      }}
+                      className="py-1 px-2.5 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>إشعار واتساب</span>
+                    </button>
+
+                    {currentUserRole === 'admin' && (
+                      <button
+                        onClick={() => setTicketToDelete(t)}
+                        className="p-1.5 text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition cursor-pointer"
+                        title="حذف أمر الصيانة"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Sub-tab 2: Operating Expenses */}
+      {activeSubTab === 'expenses' && (
+        <div className="space-y-3">
+          <div className="p-3 bg-slate-900/60 rounded-2xl border border-slate-800 flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-300">إجمالي المصروفات التشغيلية المقيدة:</span>
+            <span className="font-black text-rose-400 font-mono tabular-nums text-sm">
+              {totalExpensesYER.toLocaleString()} ر.ي
+            </span>
+          </div>
+
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-x-auto shadow-md">
+            <table className="w-full text-right text-xs">
+              <thead>
+                <tr className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                  <th className="py-2.5 px-3 font-semibold">التاريخ</th>
+                  <th className="py-2.5 px-3 font-semibold">بيان المصروف</th>
+                  <th className="py-2.5 px-3 font-semibold">التصنيف</th>
+                  <th className="py-2.5 px-3 font-semibold">الفرع</th>
+                  <th className="py-2.5 px-3 font-semibold">جهة الصرف</th>
+                  <th className="py-2.5 px-3 font-semibold">المبلغ</th>
+                  <th className="py-2.5 px-3 font-semibold">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="hover:bg-slate-800/40 transition">
+                    <td className="py-2.5 px-3 font-mono text-slate-400">{exp.date}</td>
+                    <td className="py-2.5 px-3 font-semibold text-white">{exp.title}</td>
+                    <td className="py-2.5 px-3">
+                      <Badge variant="sky">{exp.category}</Badge>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400">{exp.branchName}</td>
+                    <td className="py-2.5 px-3 text-slate-400 font-mono text-[11px]">
+                      {exp.paidFromChannel}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums font-black text-rose-400">
+                      {exp.amountYER.toLocaleString()} ر.ي
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {currentUserRole === 'admin' && (
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
+                              onDeleteExpense(exp.id);
+                              onShowToast('تم حذف قيد المصروف', 'info');
+                            }
+                          }}
+                          className="p-1 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                          title="حذف المصروف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 1: Add Maintenance Ticket */}
+      <Modal
+        isOpen={showAddTicketModal}
+        onClose={() => setShowAddTicketModal(false)}
+        title="فتح أمر صيانة وتجهيز جديد"
+        subtitle="مركز صدى للبصريات والسمعيات - الورشة الفنية"
+        icon={<Wrench className="w-4 h-4 text-amber-400" />}
+        maxWidth="md"
+      >
+        <form onSubmit={handleCreateTicket} className="space-y-3.5 text-right text-xs">
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">اسم العميل:</label>
+            <input
+              type="text"
+              required
+              value={custName}
+              onChange={(e) => setCustName(e.target.value)}
+              placeholder="مثال: يحيى صالح الحيمي"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">رقم هاتف العميل:</label>
+              <input
+                type="tel"
+                value={custPhone}
+                onChange={(e) => setCustPhone(e.target.value)}
+                placeholder="770000000"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">نوع الجهاز المستلم:</label>
+              <select
+                value={itemType}
+                onChange={(e) => setItemType(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                <option value="نظارة طبية">نظارة طبية</option>
+                <option value="نظارة شمسية">نظارة شمسية</option>
+                <option value="سماعة رقمية">سماعة رقمية</option>
+                <option value="قالب أذن/ملحقات">قالب أذن / ملحقات</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">وصف العطل / الخدمة المطلوبة:</label>
+            <textarea
+              rows={2}
+              required
+              value={issueDesc}
+              onChange={(e) => setIssueDesc(e.target.value)}
+              placeholder="مثال: انكسار ذراع الإطار، أو انسداد فلتر السماعة وضعف الصوت..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">التكلفة التقديرية (ر.ي):</label>
+              <input
+                type="number"
+                value={costEstimate}
+                onChange={(e) => setCostEstimate(Number(e.target.value) || 0)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">العربون المدفوع (ر.ي):</label>
+              <input
+                type="number"
+                value={advancePaid}
+                onChange={(e) => setAdvancePaid(Number(e.target.value) || 0)}
+                placeholder="0"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">درجة الاستعجال:</label>
+              <select
+                value={urgency}
+                onChange={(e) => setUrgency(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                <option value="عادي">عادي (تسليم قياسي)</option>
+                <option value="عاجل ومستعجل">عاجل ومستعجل (خلال ساعات)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">حالة الضمان:</label>
+              <select
+                value={warrantyStatus}
+                onChange={(e) => setWarrantyStatus(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                <option value="تحت الضمان المجاني">تحت الضمان المجاني</option>
+                <option value="خارج الضمان (مدفوع)">خارج الضمان (مدفوع)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex gap-2 pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => setShowAddTicketModal(false)}
+              className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl transition cursor-pointer text-xs"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-2xl shadow-lg transition cursor-pointer text-xs active:scale-98"
+            >
+              حفظ واستلام أمر الصيانة
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal 2: Add Operating Expense */}
+      <Modal
+        isOpen={showAddExpenseModal}
+        onClose={() => setShowAddExpenseModal(false)}
+        title="تسجيل مصروف تشغيلي جديد"
+        icon={<DollarSign className="w-4 h-4 text-sky-400" />}
+        maxWidth="md"
+      >
+        <form onSubmit={handleCreateExpense} className="space-y-3.5 text-right text-xs">
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">بيان وتفاصيل المصروف:</label>
+            <input
+              type="text"
+              required
+              value={expTitle}
+              onChange={(e) => setExpTitle(e.target.value)}
+              placeholder="مثال: أجور قص وتصليب 20 إطار طبية بالمعمل"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">تصنيف المصروف:</label>
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value as any)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
+                <option value="صيانة ومعدات">صيانة ومعدات</option>
+                <option value="إيجار ومرافق">إيجار ومرافق</option>
+                <option value="ضيافة وتسويق">ضيافة وتسويق</option>
+                <option value="نثريات">نثريات</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">المبلغ المصروف (ر.ي):</label>
+              <input
+                type="number"
+                required
+                min="1"
+                value={expAmount}
+                onChange={(e) => setExpAmount(Number(e.target.value) || 0)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">الفرع الصادر منه المصروف:</label>
+              <select
+                value={expBranchId}
+                onChange={(e) => setExpBranchId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">جهة الصرف (الصندوق أو المصرف):</label>
+              <select
+                value={expChannel}
+                onChange={(e) => setExpChannel(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                {cashTills.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    صندوق: {t.name}
+                  </option>
+                ))}
+                {bankAccounts.map((b) => (
+                  <option key={b.id} value={b.bankName}>
+                    مصرف: {b.bankName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex gap-2 pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => setShowAddExpenseModal(false)}
+              className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl transition cursor-pointer text-xs"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white font-bold rounded-2xl shadow-lg transition hover:from-sky-500 cursor-pointer text-xs active:scale-98"
+            >
+              تسجيل وقيد المصروف
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Maintenance Confirmation */}
+      <ConfirmDeleteModal
+        isOpen={!!ticketToDelete}
+        title="تأكيد حذف أمر الصيانة"
+        itemName={ticketToDelete ? `${ticketToDelete.ticketNumber} (${ticketToDelete.customerName})` : ''}
+        warningText="سيتم حذف سجل الصيانة بصورة نهائية من سجلات الورشة."
+        onConfirm={() => {
+          if (ticketToDelete) {
+            onDeleteTicket(ticketToDelete.id);
+            onShowToast(`تم حذف أمر الصيانة ${ticketToDelete.ticketNumber}`, 'info');
+            setTicketToDelete(null);
+          }
+        }}
+        onClose={() => setTicketToDelete(null)}
+      />
+    </div>
+  );
+};

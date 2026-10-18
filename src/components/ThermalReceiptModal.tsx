@@ -1,334 +1,339 @@
-import React, { useState } from 'react';
-import { BranchOrder } from '../types';
+import React, { useEffect, useState } from 'react';
 import {
   Printer,
-  X,
-  Share2,
   MessageCircle,
-  FileSpreadsheet,
-  CheckCircle2,
+  X,
   ShieldCheck,
-  Building2,
-  Phone,
-  MapPin,
-  QrCode,
-  Sparkles,
-  Download,
+  Link2,
   Copy,
-  Check
+  CheckCircle2,
+  Wrench,
+  AlertCircle
 } from 'lucide-react';
+import { InvoiceRecord, CenterInfo } from '../types';
+import {
+  buildWhatsAppLink,
+  whatsappTemplates,
+  copyTrackingLinkToClipboard,
+  OFFICIAL_STORE_WHATSAPP
+} from '../services/whatsappService';
 
 interface ThermalReceiptModalProps {
-  order: BranchOrder;
+  isOpen: boolean;
   onClose: () => void;
-  onSyncGoogleSheets?: (order: BranchOrder) => void;
+  invoice: InvoiceRecord | null;
+  center: CenterInfo;
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
-  order,
+  isOpen,
   onClose,
-  onSyncGoogleSheets
+  invoice,
+  center
 }) => {
   const [copied, setCopied] = useState(false);
-  const [synced, setSynced] = useState(order.syncedToGoogleSheets || false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const originalStyle = window.getComputedStyle(document.body).overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = originalStyle;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !invoice) return null;
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleShareWhatsApp = () => {
-    let insuranceText = '';
-    if (order.customerGroup === 'تأمين صحي' && order.insuranceDetails) {
-      const ins = order.insuranceDetails;
-      insuranceText = `\n📋 بيانات التأمين الصحي:\n- الشركة: ${ins.insuranceCompanyName}\n- رقم البطاقة: ${ins.insuranceCardNumber}\n- رقم الموافقة: ${ins.approvalReferenceNo}\n- تاريخ الموافقة: ${ins.approvalDate}\n- كود الإجراء: ${ins.procedureCode}\n- نسبة التحمل (${ins.patientCopayPercent}%): ${ins.patientCopayAmountYER.toLocaleString()} ريال\n- المطالبة التأمينية: ${ins.insuranceClaimAmountYER.toLocaleString()} ريال`;
-    }
-
-    const message = encodeURIComponent(
-      `🧾 فاتورة مبيعات مركز المبرزي للبصريات والسمعيات\n📍 صنعاء - شارع الزبيري جوار مستشفى نور اليمن للعيون\n📞 تلفون: 733367588 | واتساب: 770375650\n--------------------------------\nرقم الفاتورة: ${order.invoiceNo}\nالعميل: ${order.customerName}\nالهاتف: ${order.customerPhone}\nفئة العميل: ${order.customerGroup}\nالفرع: ${order.branch}\nالصنف: ${order.items}\nالإجمالي: ${order.amountYER.toLocaleString()} ريال يمني\nطريقة السداد: ${order.paymentMethod}${insuranceText}\n\nشكراً لثقتكم بمركز المبرزي.`
-    );
-    window.open(`https://wa.me/967${order.customerPhone.replace(/^0+/, '')}?text=${message}`, '_blank');
+  const handleWhatsAppSend = () => {
+    const msg =
+      invoice.status === 'قيد التجهيز في الورشة'
+        ? whatsappTemplates.orderInWorkshop(invoice, center)
+        : whatsappTemplates.orderReady(invoice, center);
+    const link = buildWhatsAppLink(invoice.customerPhone, msg);
+    window.open(link, '_blank');
   };
 
-  const handleCopyText = () => {
-    const text = `فاتورة رقم: ${order.invoiceNo} | العميل: ${order.customerName} | الهاتف: ${order.customerPhone} | المبلغ: ${order.amountYER.toLocaleString()} ريال | مركز المبرزي للبصريات والسمعيات (شارع الزبيري)`;
-    navigator.clipboard.writeText(text);
+  const handleCopyTracking = async () => {
+    await copyTrackingLinkToClipboard(invoice.invoiceNumber, invoice.customerName, invoice.remainingYER);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleSyncSheets = () => {
-    setSynced(true);
-    if (onSyncGoogleSheets) {
-      onSyncGoogleSheets(order);
-    }
+    setTimeout(() => setCopied(false), 2500);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden animate-scaleUp my-8 flex flex-col">
-        
-        {/* Modal Action Bar (Not visible during print) */}
-        <div className="p-4 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
-              <Printer className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">معاينة وطباعة فاتورة الكاشير الحرارية</h3>
-              <p className="text-[11px] text-slate-400">طابعة حرارية 80mm أو قياس A4 رسمي</p>
-            </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-sm animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden text-right"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header with Prominent Close Button */}
+        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
+          <div>
+            <h3 className="font-black text-white text-base">فاتورة وسند حراري</h3>
+            <p className="text-[11px] text-sky-400 font-mono">{invoice.invoiceNumber}</p>
           </div>
 
+          {/* Prominent Close Button (×) */}
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
+            aria-label="إغلاق النافذة"
+            title="إغلاق النافذة والعودة"
+            className="modal-close-button"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
 
-        {/* Buttons Toolbar */}
-        <div className="p-3 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              className="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold flex items-center gap-1.5 transition-all shadow-sm"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>طباعة كاشير</span>
-            </button>
+        {/* Scrollable Printable Thermal Paper Preview */}
+        <div className="p-4 overflow-y-auto flex-1 bg-slate-950/40">
+          <div
+            id="thermal-receipt-printable"
+            className="bg-white text-slate-900 p-4 rounded-xl shadow-lg border border-slate-300 font-mono text-xs leading-relaxed max-w-[340px] mx-auto"
+          >
+            {/* Thermal Header */}
+            <div className="text-center pb-3 border-b-2 border-dashed border-slate-400 mb-3 space-y-1">
+              <h2 className="font-black text-base text-slate-900 tracking-wide">
+                {center.name}
+              </h2>
+              <p className="text-[11px] text-slate-700 font-bold">بصريات متقدمة • سماعات رقمية</p>
+              <p className="text-[10px] text-slate-600 font-sans">{center.address}</p>
+              <div className="text-[10px] text-slate-700 pt-1 font-sans flex justify-center gap-3">
+                <span>هاتف: {center.phone || '733367588'}</span>
+                <span>واتس: {center.whatsapp || OFFICIAL_STORE_WHATSAPP}</span>
+              </div>
+            </div>
 
-            <button
-              onClick={handleShareWhatsApp}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold flex items-center gap-1.5 transition-all border border-emerald-500/30"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>إرسال واتساب</span>
-            </button>
-          </div>
+            {/* Invoice Meta */}
+            <div className="text-[11px] space-y-1 pb-2 border-b border-slate-300 mb-2">
+              <div className="flex justify-between">
+                <span className="text-slate-600">رقم الفاتورة:</span>
+                <span className="font-bold">{invoice.invoiceNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">الفرع:</span>
+                <span className="font-bold text-slate-800">{invoice.branchName || 'فرع الزبيري الرئيسي'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">التاريخ:</span>
+                <span>{invoice.createdAt}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">العميل:</span>
+                <span className="font-bold">{invoice.customerName}</span>
+              </div>
+              {invoice.customerGroupName && (
+                <div className="flex justify-between text-[10px]">
+                  <span className="text-slate-600">المجموعة:</span>
+                  <span className="text-slate-700 font-sans">{invoice.customerGroupName}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-slate-600">طبيعة الفاتورة:</span>
+                <span className="font-black text-slate-900">
+                  {invoice.paymentTerm === 'أقساط'
+                    ? 'مبيعات بالأقساط'
+                    : invoice.paymentTerm === 'آجل'
+                    ? 'مبيعات آجلة'
+                    : 'مبيعات نقدية'}
+                </span>
+              </div>
+              {invoice.paidYER > 0 && (
+                <div className="flex justify-between text-[10px]">
+                  <span className="text-slate-600">جهة استلام الواصل:</span>
+                  <span className="text-slate-800 font-semibold truncate max-w-[180px]">
+                    {invoice.paymentChannelType === 'صندوق_نقدي'
+                      ? invoice.cashTillName || 'صندوق الفرع'
+                      : invoice.bankAccountName || 'حساب بنكي'}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-slate-600">حالة التجهيز:</span>
+                <span className={`font-bold ${invoice.status === 'قيد التجهيز في الورشة' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                  {invoice.status}
+                </span>
+              </div>
+            </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleSyncSheets}
-              className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all border ${
-                synced
-                  ? 'bg-green-500/10 text-green-400 border-green-500/30'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-green-400" />
-              <span>{synced ? 'مرحل لجداول Google' : 'ترحيل إلى Google Sheets'}</span>
-            </button>
+            {/* Items Table */}
+            <div className="mb-3">
+              <div className="border-b border-slate-400 pb-1 mb-1 font-bold flex justify-between text-[11px]">
+                <span>الصنف / البيان</span>
+                <span>المجموع</span>
+              </div>
+              <div className="space-y-1.5">
+                {invoice.items.map((item, idx) => (
+                  <div key={idx} className="flex justify-between items-start text-[10px] leading-tight">
+                    <div className="flex-1 pl-2">
+                      <p className="font-bold">{item.productName}</p>
+                      <p className="text-slate-500 font-sans">
+                        {item.quantity} × {item.unitPriceYER.toLocaleString()} ر.ي
+                      </p>
+                    </div>
+                    <span className="font-bold whitespace-nowrap">
+                      {item.totalYER.toLocaleString()} ر.ي
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-            <button
-              onClick={handleCopyText}
-              className="p-1.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white border border-slate-700"
-              title="نسخ ملخص الفاتورة"
-            >
-              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
+            {/* Totals Calculation */}
+            <div className="border-t-2 border-dashed border-slate-400 pt-2 mb-3 space-y-1.5 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-slate-600">المجموع الفرعي:</span>
+                <span>{invoice.subtotalYER.toLocaleString()} ر.ي</span>
+              </div>
+              {invoice.discountYER > 0 && (
+                <div className="flex justify-between text-red-600">
+                  <span>الخصم الممنوح:</span>
+                  <span>- {invoice.discountYER.toLocaleString()} ر.ي</span>
+                </div>
+              )}
+              <div className="flex justify-between text-xs font-black border-t border-slate-300 pt-1">
+                <span>المبلغ الكلي:</span>
+                <span className="text-slate-900">{invoice.totalYER.toLocaleString()} ر.ي</span>
+              </div>
+              <div className="flex justify-between text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">
+                <span>المبلغ الواصل (المدفوع):</span>
+                <span>{invoice.paidYER.toLocaleString()} ر.ي</span>
+              </div>
+              
+              {/* Highlighted Remaining Balance */}
+              <div
+                className={`flex justify-between font-black px-2 py-1 rounded-lg border ${
+                  invoice.remainingYER > 0
+                    ? 'text-red-700 bg-red-50 border-red-200'
+                    : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                }`}
+              >
+                <span>المبلغ الباقي (المتبقي):</span>
+                <span className="text-sm font-bold">{invoice.remainingYER.toLocaleString()} ر.ي</span>
+              </div>
 
-        {/* THERMAL SLIP BODY (Target for print) */}
-        <div className="p-6 bg-white text-slate-900 font-mono text-xs overflow-y-auto max-h-[70vh] selection:bg-slate-200">
-          
-          {/* Header */}
-          <div className="text-center pb-4 border-b-2 border-dashed border-slate-400 space-y-1">
-            <div className="font-black text-base text-slate-950 font-display">
-              مركز المبرزي للبصريات والسمعيات
-            </div>
-            <div className="text-[11px] font-semibold text-slate-700">
-              AL-MUBARAZI OPTICS & AUDIOLOGY CENTER
-            </div>
-            <div className="text-[10px] text-slate-600 flex items-center justify-center gap-1 mt-1">
-              <MapPin className="w-3 h-3 text-slate-800 inline" />
-              <span>صنعاء - شارع الزبيري - جوار مستشفى نور اليمن للعيون</span>
-            </div>
-            <div className="text-[10px] text-slate-700 font-bold flex items-center justify-center gap-3">
-              <span>تلفون: 733367588</span>
-              <span>•</span>
-              <span>واتس: 770375650</span>
-            </div>
-            <div className="text-[9px] text-slate-500">
-              قسم فحص النظر الكمبيوتري والعدسات والسماعات الرقمية
-            </div>
-          </div>
+              {/* Installments Breakdown if Applicable */}
+              {invoice.paymentTerm === 'أقساط' && invoice.installmentDetails && invoice.remainingYER > 0 && (
+                <div className="p-2 bg-amber-50 rounded border border-amber-200 text-[10px] space-y-0.5 text-amber-900 mt-1">
+                  <div className="flex justify-between font-bold">
+                    <span>عدد الأقساط:</span>
+                    <span>{invoice.installmentDetails.installmentsCount} أقساط ({invoice.installmentDetails.frequency})</span>
+                  </div>
+                  <div className="flex justify-between font-bold">
+                    <span>قيمة كل قسط:</span>
+                    <span>{invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي</span>
+                  </div>
+                  {invoice.installmentDetails.nextDueDate && (
+                    <div className="flex justify-between text-slate-700">
+                      <span>تاريخ استحقاق أول قسط:</span>
+                      <span>{invoice.installmentDetails.nextDueDate}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
-          {/* Invoice Meta */}
-          <div className="py-3 border-b border-dashed border-slate-300 space-y-1 text-[11px]">
-            <div className="flex justify-between">
-              <span className="font-bold">رقم الفاتورة:</span>
-              <span className="font-bold text-slate-950">{order.invoiceNo}</span>
+              {/* Deferred / Credit Due Date if Applicable */}
+              {invoice.paymentTerm === 'آجل' && invoice.dueDate && invoice.remainingYER > 0 && (
+                <div className="p-1.5 bg-purple-50 rounded border border-purple-200 text-[10px] text-purple-900 flex justify-between font-bold">
+                  <span>تاريخ سداد المبلغ الآجل:</span>
+                  <span>{invoice.dueDate}</span>
+                </div>
+              )}
             </div>
-            <div className="flex justify-between">
-              <span>التاريخ والوقت:</span>
-              <span>{order.timestamp} - 2026/09/29</span>
-            </div>
-            <div className="flex justify-between">
-              <span>اسم العميل:</span>
-              <span className="font-bold text-slate-950">{order.customerName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>هاتف العميل:</span>
-              <span className="font-bold">{order.customerPhone}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>فئة العميل:</span>
-              <span className="font-bold px-1.5 py-0.2 bg-slate-100 rounded border border-slate-300">
-                {order.customerGroup}
+
+            {/* Direct WhatsApp Tracking Notification Info */}
+            <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-1 mb-2 font-sans">
+              <span className="text-[10px] text-slate-700 font-bold block">
+                📲 تتبع حالة طلبك بالورشة الفنية مباشرة عبر الواتساب:
+              </span>
+              <span className="text-[11px] font-black text-emerald-800 font-mono block dir-ltr">
+                wa.me/{OFFICIAL_STORE_WHATSAPP}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span>الفرع / الكاشير:</span>
-              <span>{order.branch} ({order.employeeName})</span>
-            </div>
-          </div>
 
-          {/* SPECIAL SECTION: HEALTH INSURANCE DETAILS IF APPLICABLE */}
-          {order.customerGroup === 'تأمين صحي' && order.insuranceDetails && (
-            <div className="py-3 border-b-2 border-dashed border-slate-400 bg-slate-50 p-2.5 rounded-lg my-2 space-y-1 text-[10.5px]">
-              <div className="font-bold text-center border-b border-slate-300 pb-1 text-slate-900 flex items-center justify-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-teal-700 inline" />
-                <span>بيانات وثيقة التأمين الصحي المعتمدة</span>
-              </div>
-              <div className="flex justify-between pt-1">
-                <span>الشركة المؤمنة:</span>
-                <span className="font-bold text-slate-950">{order.insuranceDetails.insuranceCompanyName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>الرقم التأميني (ID):</span>
-                <span className="font-bold">{order.insuranceDetails.insuranceCardNumber}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>رقم وتاريخ الموافقة:</span>
-                <span>{order.insuranceDetails.approvalReferenceNo} ({order.insuranceDetails.approvalDate})</span>
-              </div>
-              <div className="flex justify-between">
-                <span>كود الإجراء / التشخيص:</span>
-                <span className="font-mono">{order.insuranceDetails.procedureCode}</span>
-              </div>
-              <div className="flex justify-between text-slate-700">
-                <span>نسبة التحمل على المؤمن:</span>
-                <span className="font-bold">{order.insuranceDetails.patientCopayPercent}%</span>
-              </div>
-              <div className="flex justify-between font-bold text-teal-800 border-t border-slate-200 pt-1">
-                <span>مبلغ التحمل الواجب دفعه نقداً:</span>
-                <span>{order.insuranceDetails.patientCopayAmountYER.toLocaleString()} ريال</span>
-              </div>
-              <div className="flex justify-between font-bold text-slate-700">
-                <span>صافي مطالبة شركة التأمين:</span>
-                <span>{order.insuranceDetails.insuranceClaimAmountYER.toLocaleString()} ريال</span>
-              </div>
-            </div>
-          )}
+            {/* Footer QR / Barcode & Terms */}
+            <div className="text-center pt-2 border-t border-slate-300 space-y-1.5">
+              <div className="flex justify-center my-1">
+                {/* SVG QR Code Simulation */}
+                <div className="w-20 h-20 bg-slate-100 border border-slate-300 p-1 rounded flex items-center justify-center">
+                  <svg viewBox="0 0 100 100" className="w-full h-full text-slate-800">
+                    <rect x="10" y="10" width="25" height="25" fill="currentColor"/>
+                    <rect x="15" y="15" width="15" height="15" fill="white"/>
+                    <rect x="18" y="18" width="9" height="9" fill="currentColor"/>
+                    
+                    <rect x="65" y="10" width="25" height="25" fill="currentColor"/>
+                    <rect x="70" y="15" width="15" height="15" fill="white"/>
+                    <rect x="73" y="18" width="9" height="9" fill="currentColor"/>
+                    
+                    <rect x="10" y="65" width="25" height="25" fill="currentColor"/>
+                    <rect x="15" y="70" width="15" height="15" fill="white"/>
+                    <rect x="18" y="73" width="9" height="9" fill="currentColor"/>
 
-          {/* Items Breakdown Table */}
-          <div className="py-3 border-b-2 border-dashed border-slate-400">
-            <div className="font-bold border-b border-slate-300 pb-1 flex justify-between text-[11px]">
-              <span>الصنف والمواصفات الفنية</span>
-              <span>المبلغ</span>
-            </div>
-            
-            <div className="pt-2 pb-1 flex justify-between items-start text-[11px]">
-              <div className="pr-1">
-                <div className="font-bold text-slate-950">{order.type}</div>
-                <div className="text-[10px] text-slate-600">{order.items}</div>
-              </div>
-              <div className="font-bold text-slate-950 whitespace-nowrap">
-                {(order.grossAmountYER || order.amountYER).toLocaleString()} ر.ي
-              </div>
-            </div>
-
-            {order.customerGroup === 'تأمين صحي' && order.insuranceDetails && (
-              <div className="text-[10px] text-slate-600 space-y-0.5 pt-1 border-t border-slate-200">
-                <div className="flex justify-between">
-                  <span>خصم التأمين المتفق عليه ({order.insuranceDetails.discountPercent}%):</span>
-                  <span>- {order.insuranceDetails.discountAmountYER.toLocaleString()} ر.ي</span>
+                    <rect x="45" y="20" width="10" height="20" fill="currentColor"/>
+                    <rect x="40" y="50" width="20" height="10" fill="currentColor"/>
+                    <rect x="65" y="65" width="15" height="15" fill="currentColor"/>
+                    <rect x="85" y="45" width="8" height="30" fill="currentColor"/>
+                  </svg>
                 </div>
               </div>
-            )}
-          </div>
-
-          {/* Totals Section */}
-          <div className="py-3 border-b-2 border-dashed border-slate-400 space-y-1.5 text-[11px]">
-            <div className="flex justify-between text-slate-700">
-              <span className="font-bold">المبلغ الإجمالي الكلي:</span>
-              <span className="font-bold text-slate-950 font-mono">{(order.grossAmountYER || order.amountYER).toLocaleString()} ريال يمني</span>
-            </div>
-            
-            <div className="flex justify-between text-slate-700">
-              <span>طريقة السداد:</span>
-              <span className="font-bold">{order.paymentMethod}</span>
-            </div>
-
-            <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1">
-              <span>المبلغ الواصل (المسدد):</span>
-              <span className="text-emerald-700 font-mono">
-                {(order.paidAmountYER !== undefined
-                  ? order.paidAmountYER
-                  : order.customerGroup === 'تأمين صحي' && order.insuranceDetails
-                  ? order.insuranceDetails.patientCopayAmountYER
-                  : order.amountYER
-                ).toLocaleString()} ريال
-              </span>
-            </div>
-
-            <div className="flex justify-between font-bold text-slate-900">
-              <span>المبلغ المتبقي (الآجل):</span>
-              <span className={`font-mono ${
-                (order.remainingAmountYER || 0) > 0 ? 'text-amber-700 font-black' : 'text-slate-600'
-              }`}>
-                {(order.remainingAmountYER !== undefined
-                  ? order.remainingAmountYER
-                  : 0
-                ).toLocaleString()} ريال
-              </span>
-            </div>
-
-            <div className="flex justify-between font-black text-sm text-slate-950 border-t-2 border-slate-400 pt-1.5">
-              <span>صافي الفاتورة النهائي:</span>
-              <span className="font-mono">
-                {order.amountYER.toLocaleString()} ريال يمني
-              </span>
+              <p className="text-[9px] text-slate-500 font-sans">
+                الضمان سارٍ بموجب هذه الفاتورة • شكراً لاختياركم مركز صدى
+              </p>
+              <p className="text-[8px] text-slate-400 font-sans">
+                صنعاء - شارع الزبيري | 733367588 - 770375650
+              </p>
             </div>
           </div>
-
-          {/* Accounting Journal Entry / QR Code */}
-          <div className="pt-4 pb-2 text-center space-y-2">
-            <div className="flex items-center justify-center gap-2 text-[10px] text-slate-500">
-              <span>سند قيد محاسبي رقم:</span>
-              <span className="font-bold text-slate-800">{order.accountingVoucherNo || `VCH-2026-${order.invoiceNo.replace(/\D/g, '')}`}</span>
-            </div>
-
-            <div className="inline-block p-2 border border-slate-300 rounded-lg bg-slate-50">
-              <div className="w-24 h-24 mx-auto bg-slate-900 text-white flex flex-col items-center justify-center rounded p-1 text-[8px] text-center">
-                <QrCode className="w-12 h-12 text-teal-400 mb-1" />
-                <span>MUBARAZI-VERIFIED</span>
-              </div>
-            </div>
-
-            <div className="text-[9.5px] text-slate-600 leading-tight">
-              * الضمان يسري بموجب الفاتورة الأصلية.
-              <br />
-              * فحص النظر الكمبيوتري وتخطيط السمع متاح في المركز مجاناً مع التجهيز.
-              <br />
-              شكراً لزيارتكم مركز المبرزي للبصريات والسمعيات
-            </div>
-          </div>
-
         </div>
 
-        {/* Bottom Close Action */}
-        <div className="p-3 bg-slate-950 border-t border-slate-800 flex justify-end print:hidden">
+        {/* Modal Action Controls */}
+        <div className="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
+          <div className="flex gap-2">
+            <button
+              onClick={handlePrint}
+              className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer border border-slate-700"
+            >
+              <Printer className="w-4 h-4 text-sky-400" />
+              <span>طباعة 80mm</span>
+            </button>
+
+            <button
+              onClick={handleWhatsAppSend}
+              className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-emerald-600/20"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>{invoice.status === 'قيد التجهيز في الورشة' ? 'إشعار الورشة' : 'إشعار جاهز'}</span>
+            </button>
+          </div>
+
+          {/* Copy Direct Tracking Link for Customer */}
           <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+            onClick={handleCopyTracking}
+            className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer border border-sky-800/60"
           >
-            إغلاق
+            {copied ? (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <span className="text-emerald-300">تم نسخ رابط تتبع الطلب لواتساب 967770375650 بنجاح!</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="w-4 h-4 text-sky-400" />
+                <span>توليد ونسخ رابط المتابعة المباشر عبر الواتساب (967770375650)</span>
+              </>
+            )}
           </button>
         </div>
-
       </div>
     </div>
   );

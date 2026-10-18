@@ -1,0 +1,464 @@
+import React from 'react';
+import {
+  DollarSign,
+  TrendingUp,
+  Receipt,
+  Users,
+  Wrench,
+  Building2,
+  Wallet,
+  Landmark,
+  Eye,
+  Ear,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  ArrowRight,
+  FileText,
+  ShieldAlert
+} from 'lucide-react';
+import { StatCard } from '../ui/StatCard';
+import { Badge } from '../ui/Badge';
+import {
+  InvoiceRecord,
+  PatientExamRecord,
+  MaintenanceTicket,
+  CashTillItem,
+  BankAccountItem,
+  BranchItem,
+  AuditAlert,
+  BankDepositConfirmation,
+  StaffAdvanceRecord,
+  AppNavTab,
+  UserRole
+} from '../../types';
+
+interface DashboardViewProps {
+  invoices: InvoiceRecord[];
+  exams: PatientExamRecord[];
+  tickets: MaintenanceTicket[];
+  cashTills: CashTillItem[];
+  bankAccounts: BankAccountItem[];
+  branches: BranchItem[];
+  auditAlerts?: AuditAlert[];
+  bankDeposits?: BankDepositConfirmation[];
+  advances?: StaffAdvanceRecord[];
+  selectedBranchId: string;
+  onNavigateTab: (tab: AppNavTab) => void;
+  onOpenNewInvoice: () => void;
+  onOpenNewCustomer: () => void;
+  onOpenAuditModal?: () => void;
+  currentUserRole: UserRole;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  invoices,
+  exams,
+  tickets,
+  cashTills,
+  bankAccounts,
+  branches,
+  auditAlerts = [],
+  bankDeposits = [],
+  advances = [],
+  selectedBranchId,
+  onNavigateTab,
+  onOpenNewInvoice,
+  onOpenNewCustomer,
+  onOpenAuditModal,
+  currentUserRole
+}) => {
+  // Filter data by selected branch if specified
+  const filteredInvoices = selectedBranchId === 'all'
+    ? invoices
+    : invoices.filter((i) => i.branchId === selectedBranchId);
+
+  const filteredExams = exams; // exams can also be reviewed
+  const filteredTickets = tickets;
+
+  // Financial calculations
+  const totalSalesYER = filteredInvoices.reduce((acc, inv) => acc + inv.totalYER, 0);
+  const totalPaidYER = filteredInvoices.reduce((acc, inv) => acc + inv.paidYER, 0);
+  const totalRemainingYER = filteredInvoices.reduce((acc, inv) => acc + inv.remainingYER, 0);
+
+  // Profit estimation (Revenue minus cost of goods)
+  const totalCostYER = filteredInvoices.reduce((acc, inv) => {
+    const invCost = inv.items.reduce((s, it) => s + (it.costPriceYER || 0) * it.quantity, 0);
+    return acc + invCost;
+  }, 0);
+  const estimatedProfitYER = Math.max(0, totalSalesYER - totalCostYER);
+  const marginPercentage = totalSalesYER > 0 ? Math.round((estimatedProfitYER / totalSalesYER) * 100) : 0;
+
+  // Liquid balances
+  const totalCashDrawerBalance = cashTills
+    .filter((t) => selectedBranchId === 'all' || t.branchId === selectedBranchId)
+    .reduce((acc, t) => acc + t.currentBalanceYER, 0);
+
+  const totalBankBalance = bankAccounts.reduce((acc, b) => acc + b.currentBalanceYER, 0);
+
+  // Workshop active tickets
+  const activeTicketsCount = filteredTickets.filter(
+    (t) => t.status === 'قيد الفحص بالورشة' || t.status === 'بانتظار قطع الغيار'
+  ).length;
+
+  const inWorkshopInvoicesCount = filteredInvoices.filter(
+    (i) => i.status === 'قيد التجهيز في الورشة'
+  ).length;
+
+  // Audit computations
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const overdueInvoicesCount = filteredInvoices.filter(
+    (i) => i.remainingYER > 0 && i.paymentTerm !== 'نقداً' && i.dueDate && i.dueDate <= todayStr
+  ).length;
+  const unconfirmedDepositsCount = bankDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Top Welcome / Branch Headline */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
+        <div className="absolute top-0 left-0 w-96 h-96 bg-sky-600/5 rounded-full blur-3xl -translate-y-1/2 -translate-x-1/2 pointer-events-none" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+          <div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <Badge variant="sky">
+                {selectedBranchId === 'all'
+                  ? 'كافة فروع صنعاء'
+                  : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المحدد'}
+              </Badge>
+              <span className="text-xs text-slate-400">· تقرير العمليات المالية التراكمية</span>
+            </div>
+            <h3 className="text-lg sm:text-2xl font-black text-white">
+              مركز صدى للبصريات والسمعيات
+            </h3>
+            <p className="text-xs text-slate-400 mt-1 max-w-xl">
+              إدارة احترافية متكاملة للمبيعات وفحوصات النظر الكمبيوتري وتخطيط السمع وتجهيزات الورشة.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-center">
+            <button
+              onClick={onOpenNewInvoice}
+              className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold text-xs shadow-lg shadow-sky-600/20 transition cursor-pointer flex items-center gap-2 active:scale-95"
+            >
+              <Receipt className="w-4 h-4" />
+              <span>إصدار فاتورة جديدة</span>
+            </button>
+            <button
+              onClick={onOpenNewCustomer}
+              className="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+            >
+              <Users className="w-4 h-4 text-sky-400" />
+              <span>+ عميل وفحص</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Smart Control & Audit Alert Banner */}
+      {(overdueInvoicesCount > 0 || unconfirmedDepositsCount > 0 || auditAlerts.filter((a) => !a.isResolved).length > 0) && (
+        <div className="bg-gradient-to-r from-amber-950/40 via-slate-900 to-rose-950/40 border border-amber-600/30 rounded-3xl p-3.5 sm:p-4 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/25 shrink-0">
+              <ShieldAlert className="w-5 h-5 animate-pulse" />
+            </div>
+            <div>
+              <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                <span>تنبيهات الرقابة المالية الفورية</span>
+                <span className="bg-rose-500 text-white font-mono text-[10px] px-2 py-0.5 rounded-full font-bold">
+                  {overdueInvoicesCount + unconfirmedDepositsCount + auditAlerts.filter((a) => !a.isResolved).length} إشعارات
+                </span>
+              </h4>
+              <p className="text-slate-300 text-[11px] mt-0.5">
+                {overdueInvoicesCount > 0 && `• ${overdueInvoicesCount} فواتير آجلة متأخرة عن موعد السداد `}
+                {unconfirmedDepositsCount > 0 && `• ${unconfirmedDepositsCount} تحويلات بنكية بانتظار المطابقة `}
+              </p>
+            </div>
+          </div>
+
+          {onOpenAuditModal && (
+            <button
+              onClick={onOpenAuditModal}
+              className="py-1.5 px-3.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 shrink-0 self-stretch sm:self-auto justify-center"
+            >
+              <span>فتح مركز الرقابة الذكي</span>
+              <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* KPI Stat Cards Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard
+          title="إجمالي المبيعات (الفواتير)"
+          value={totalSalesYER}
+          unit="ر.ي"
+          subtitle={`${filteredInvoices.length} فواتير مسجلة`}
+          icon={<DollarSign className="w-5 h-5" />}
+          color="sky"
+          onClick={() => onNavigateTab('sales')}
+        />
+
+        <StatCard
+          title="المبالغ الواصلة (المحصلة)"
+          value={totalPaidYER}
+          unit="ر.ي"
+          subtitle="توريد نقدي وبنكي مؤكد"
+          icon={<TrendingUp className="w-5 h-5" />}
+          color="emerald"
+          onClick={() => onNavigateTab('sales')}
+        />
+
+        <StatCard
+          title="المبالغ المتبقية (ذمم وأقساط)"
+          value={totalRemainingYER}
+          unit="ر.ي"
+          subtitle={totalRemainingYER > 0 ? 'مستحقات آجلة قيد التحصيل' : 'كافة الفواتير مسددة'}
+          icon={<Clock className="w-5 h-5" />}
+          color="amber"
+          onClick={() => onNavigateTab('sales')}
+        />
+
+        <StatCard
+          title="صافي الربح التقديري"
+          value={estimatedProfitYER}
+          unit="ر.ي"
+          subtitle={`هامش ربح إجمالي ~${marginPercentage}%`}
+          icon={<Receipt className="w-5 h-5" />}
+          color="purple"
+          onClick={() => onNavigateTab('sales')}
+        />
+      </div>
+
+      {/* Second Row: Balances & Operations Workflow */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Liquid Cash & Bank Balances */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-teal-400" />
+              <h4 className="font-bold text-white text-sm">أرصدة الصناديق والمصارف</h4>
+            </div>
+            <button
+              onClick={() => onNavigateTab('branches')}
+              className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-semibold cursor-pointer"
+            >
+              <span>التفاصيل</span>
+              <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {/* Cash Drawer Total */}
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20">
+                  <Wallet className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-xs font-bold text-white block">صناديق الفروع النقدية</span>
+                  <span className="text-[10px] text-slate-400">سيولة الكاش لدى الأمناء</span>
+                </div>
+              </div>
+              <div className="text-left font-mono tabular-nums">
+                <span className="text-sm font-black text-emerald-400">
+                  {totalCashDrawerBalance.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500 block">ر.ي</span>
+              </div>
+            </div>
+
+            {/* Bank Accounts Total */}
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-xs font-bold text-white block">الحسابات والمحافظ البنكية</span>
+                  <span className="text-[10px] text-slate-400">الكريمي، التضامن، ون كاش، جيب</span>
+                </div>
+              </div>
+              <div className="text-left font-mono tabular-nums">
+                <span className="text-sm font-black text-sky-400">
+                  {totalBankBalance.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500 block">ر.ي</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Workshop & Laboratory Workflow Status */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-amber-400" />
+              <h4 className="font-bold text-white text-sm">حالة الورشة والتجهيز الطبي</h4>
+            </div>
+            <button
+              onClick={() => onNavigateTab('expenses')}
+              className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-semibold cursor-pointer"
+            >
+              <span>فتح الورشة</span>
+              <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">طلبات فواتير قيد التجهيز</span>
+                <span className="text-[10px] text-slate-400">قص وتركيب عدسات بالورشة</span>
+              </div>
+              <span className="text-sm font-black text-amber-400 font-mono tabular-nums">
+                {inWorkshopInvoicesCount} طلبات
+              </span>
+            </div>
+
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">صيانة نظارات وسماعات نشطة</span>
+                <span className="text-[10px] text-slate-400">تحت الفحص أو انتظار قطع غيار</span>
+              </div>
+              <span className="text-sm font-black text-purple-400 font-mono tabular-nums">
+                {activeTicketsCount} أوامر
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Clinical Overview: Eye & Hearing Exams */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Eye className="w-4 h-4 text-sky-400" />
+              <h4 className="font-bold text-white text-sm">سجل الفحوصات الطبية</h4>
+            </div>
+            <button
+              onClick={() => onNavigateTab('customers')}
+              className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-semibold cursor-pointer"
+            >
+              <span>ملف المرضى</span>
+              <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-sky-400" />
+                <div>
+                  <span className="text-xs font-bold text-white block">فحوصات نظر كمبيوترية</span>
+                  <span className="text-[10px] text-slate-400">أجهزة الأوتورفراكتور بالزبيري</span>
+                </div>
+              </div>
+              <span className="text-sm font-black text-sky-300 font-mono tabular-nums">
+                {filteredExams.filter((e) => e.examType === 'optics_computer').length}
+              </span>
+            </div>
+
+            <div className="p-3 bg-slate-950 rounded-2xl border border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Ear className="w-4 h-4 text-teal-400" />
+                <div>
+                  <span className="text-xs font-bold text-white block">مخططات سمعية عتبية</span>
+                  <span className="text-[10px] text-slate-400">كابينة فحص السمع المعزولة</span>
+                </div>
+              </div>
+              <span className="text-sm font-black text-teal-300 font-mono tabular-nums">
+                {filteredExams.filter((e) => e.examType === 'audiometry_hearing').length}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Recent Invoices Table / Feed */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-sky-400" />
+            <h4 className="font-bold text-white text-sm">أحدث فواتير المبيعات الصادرة</h4>
+          </div>
+          <button
+            onClick={() => onNavigateTab('sales')}
+            className="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-semibold cursor-pointer"
+          >
+            <span>استعراض كافة الفواتير</span>
+            <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+          </button>
+        </div>
+
+        {filteredInvoices.length === 0 ? (
+          <div className="p-8 text-center text-slate-500 text-xs">
+            لا توجد فواتير صادرة لهذا الفرع حتى الآن.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs">
+              <thead>
+                <tr className="text-slate-400 border-b border-slate-800 pb-2">
+                  <th className="py-2.5 px-3 font-semibold">رقم الفاتورة</th>
+                  <th className="py-2.5 px-3 font-semibold">العميل</th>
+                  <th className="py-2.5 px-3 font-semibold">الفرع</th>
+                  <th className="py-2.5 px-3 font-semibold">طبيعة السداد</th>
+                  <th className="py-2.5 px-3 font-semibold">المبلغ الكلي</th>
+                  <th className="py-2.5 px-3 font-semibold">المبلغ الواصل</th>
+                  <th className="py-2.5 px-3 font-semibold">المتبقي</th>
+                  <th className="py-2.5 px-3 font-semibold">الحالة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 font-mono tabular-nums text-slate-300">
+                {filteredInvoices.slice(0, 5).map((inv) => (
+                  <tr key={inv.id} className="hover:bg-slate-800/40 transition">
+                    <td className="py-3 px-3 font-bold text-white">{inv.invoiceNumber}</td>
+                    <td className="py-3 px-3 font-sans font-semibold text-slate-200">
+                      {inv.customerName}
+                    </td>
+                    <td className="py-3 px-3 font-sans text-slate-400 text-[11px]">
+                      {inv.branchName?.split('-')[0] || inv.branchName}
+                    </td>
+                    <td className="py-3 px-3 font-sans">
+                      <span className="text-[11px] text-slate-300">
+                        {inv.paymentTerm}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 font-bold text-white">
+                      {inv.totalYER.toLocaleString()} ر.ي
+                    </td>
+                    <td className="py-3 px-3 text-emerald-400 font-bold">
+                      {inv.paidYER.toLocaleString()} ر.ي
+                    </td>
+                    <td className="py-3 px-3">
+                      {inv.remainingYER > 0 ? (
+                        <span className="text-amber-400 font-bold">
+                          {inv.remainingYER.toLocaleString()} ر.ي
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 font-sans text-[11px]">مسدد</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-sans">
+                      <Badge
+                        variant={
+                          inv.status === 'جاهز للتسليم'
+                            ? 'emerald'
+                            : inv.status === 'تم الاستلام بالكامل'
+                            ? 'blue'
+                            : 'amber'
+                        }
+                      >
+                        {inv.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
