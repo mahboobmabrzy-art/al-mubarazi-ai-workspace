@@ -19,6 +19,7 @@ import {
   BankDepositConfirmation,
   AuditAlert
 } from '../types';
+import { ENV_CONFIG } from '../config/envConfig';
 
 export const INITIAL_BRANCHES: BranchItem[] = [
   {
@@ -186,12 +187,12 @@ export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
 ];
 
 export const SADA_CENTER_INFO: CenterInfo = {
-  name: 'مركز صدى للبصريات والسمعيات',
+  name: ENV_CONFIG.storeName,
   shortName: 'صدى للبصريات',
-  city: 'صنعاء',
-  address: 'صنعاء - شارع الزبيري (بجانب كبرى المستشفيات والمراكز التخصصية)',
-  phone: '733367588',
-  whatsapp: '770375650',
+  city: ENV_CONFIG.city,
+  address: `${ENV_CONFIG.city} - ${ENV_CONFIG.location} (بجانب كبرى المستشفيات والمراكز التخصصية)`,
+  phone: ENV_CONFIG.phone,
+  whatsapp: ENV_CONFIG.whatsapp,
   workingHours: 'السبت - الخميس: 9:00 صباحاً - 9:30 مساءً | الجمعة: 4:00 عصراً - 9:00 مساءً'
 };
 
