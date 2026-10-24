@@ -131,6 +131,47 @@ export interface InvoiceRecord {
   // Dual spec notes
   isAudiologyOrder?: boolean;
   isOpticsOrder?: boolean;
+
+  // Multi-Currency fields
+  currency?: CurrencyCode;
+  exchangeRate?: number;
+  totalInCurrency?: number;
+  paidInCurrency?: number;
+  remainingInCurrency?: number;
+
+  // Manual & Flexible Discount
+  discountType?: 'amount' | 'percentage';
+  discountValueInput?: number;
+
+  // Staff Commission (مرونة كاملة في عمولات الموظفين)
+  salesStaffId?: string;
+  salesStaffName?: string;
+  commissionType?: 'percentage' | 'fixed' | 'none';
+  commissionRate?: number;
+  commissionAmountYER?: number;
+
+  // OCR & Image Capture fields
+  invoiceImageUrl?: string;
+  ocrExtractedData?: {
+    extractedAt: string;
+    rawText?: string;
+    detectedCustomerName?: string;
+    detectedPhone?: string;
+    detectedAmount?: number;
+    detectedDate?: string;
+    confidenceScore?: number;
+  };
+}
+
+export type CurrencyCode = 'YER' | 'SAR' | 'USD';
+
+export interface CurrencyConfig {
+  code: CurrencyCode;
+  name: string;
+  symbol: string;
+  rateToYER: number; // For YER: 1, For SAR: e.g. 140, For USD: e.g. 535
+  isBase?: boolean;
+  updatedAt?: string;
 }
 
 export interface ReceiptVoucher {
@@ -162,6 +203,8 @@ export interface MaintenanceTicket {
   status: 'قيد الفحص بالورشة' | 'بانتظار قطع الغيار' | 'تمت الصيانة وجاهز للتسليم' | 'تم التسليم للعميل';
   urgency: 'عادي' | 'عاجل ومستعجل';
   warrantyStatus: 'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)';
+  branchId?: string;
+  branchName?: string;
 }
 
 export interface AIDACampaign {
@@ -253,10 +296,18 @@ export interface StaffMember {
   phone: string;
   email?: string;
   salaryYER: number;
+  baseSalaryYER?: number;
+  allowancesYER?: number;
+  deductionsYER?: number;
+  supervisorManagerName?: string; // اسم المدير المشرف المعتمد
+  permissions?: any; // صلاحيات الموظف الحية
   shift: StaffShift;
   workingHours: string;
   maxAdvanceLimitYER: number; // السقف المحدد للسلف والمسحوبات
   currentAdvanceBalanceYER: number; // رصيد السلف والمسحوبات الحالية
+  commissionType?: 'percentage' | 'fixed' | 'none'; // نمط العمولة المرن
+  commissionValue?: number; // القيمة أو النسبة المحددة يدوياً بحرية
+  totalCommissionsEarnedYER?: number; // إجمالي العمولات المستحقة
   active: boolean;
 }
 
@@ -317,11 +368,17 @@ export interface AuditAlert {
   isResolved: boolean;
 }
 
+export interface ExpenseCategoryItem {
+  id: string;
+  name: string;
+  description?: string;
+}
+
 export interface ExpenseItem {
   id: string;
   date: string;
   title: string;
-  category: 'قص وتركيب عدسات بالورشة' | 'صيانة ومعدات' | 'إيجار ومرافق' | 'ضيافة وتسويق' | 'نثريات';
+  category: string;
   amountYER: number;
   branchId: string;
   branchName: string;

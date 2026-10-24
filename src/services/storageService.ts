@@ -18,7 +18,10 @@ import {
   StaffAttendanceRecord,
   StaffAdvanceRecord,
   BankDepositConfirmation,
-  AuditAlert
+  AuditAlert,
+  CurrencyConfig,
+  CurrencyCode,
+  ExpenseCategoryItem
 } from '../types';
 import {
   SADA_CENTER_INFO,
@@ -32,6 +35,7 @@ import {
   INITIAL_CASH_TILLS,
   INITIAL_BANK_ACCOUNTS,
   INITIAL_CUSTOMER_GROUPS,
+  INITIAL_EXPENSE_CATEGORIES,
   INITIAL_CUSTOMERS,
   INITIAL_SUPPLIERS,
   INITIAL_STAFF,
@@ -39,32 +43,88 @@ import {
   INITIAL_ATTENDANCE,
   INITIAL_ADVANCES,
   INITIAL_BANK_DEPOSITS,
-  INITIAL_AUDIT_ALERTS
+  INITIAL_AUDIT_ALERTS,
+  DEFAULT_CURRENCY_CONFIGS
 } from '../data/mockData';
 
-const STORAGE_KEYS = {
-  CENTER_INFO: 'sada_center_info_v1',
-  PRODUCTS: 'sada_products_v1',
-  EXAMS: 'sada_exams_v1',
-  INVOICES: 'sada_invoices_v1',
-  RECEIPTS: 'sada_receipts_v1',
-  CAMPAIGNS: 'sada_campaigns_v1',
-  MAINTENANCE: 'sada_maintenance_v1',
-  BRANCHES: 'sada_branches_v1',
-  CASH_TILLS: 'sada_cash_tills_v1',
-  BANK_ACCOUNTS: 'sada_bank_accounts_v1',
-  CUSTOMER_GROUPS: 'sada_customer_groups_v1',
-  CUSTOMERS: 'sada_customers_v1',
-  SUPPLIERS: 'sada_suppliers_v1',
-  STAFF: 'sada_staff_v1',
-  EXPENSES: 'sada_expenses_v1',
-  USER_ROLE: 'sada_user_role_v1',
-  BRANCH_FILTER: 'sada_branch_filter_v1',
-  ATTENDANCE: 'sada_attendance_v1',
-  ADVANCES: 'sada_advances_v1',
-  BANK_DEPOSITS: 'sada_bank_deposits_v1',
-  AUDIT_ALERTS: 'sada_audit_alerts_v1'
+export const STORAGE_KEYS = {
+  CENTER_INFO: 'mabarzi_center_info_v2',
+  PRODUCTS: 'mabarzi_products_v2',
+  EXAMS: 'mabarzi_exams_v2',
+  INVOICES: 'mabarzi_invoices_v2',
+  RECEIPTS: 'mabarzi_receipts_v2',
+  CAMPAIGNS: 'mabarzi_campaigns_v2',
+  MAINTENANCE: 'mabarzi_maintenance_v2',
+  BRANCHES: 'mabarzi_branches_v2',
+  CASH_TILLS: 'mabarzi_cash_tills_v2',
+  BANK_ACCOUNTS: 'mabarzi_bank_accounts_v2',
+  CUSTOMER_GROUPS: 'mabarzi_customer_groups_v2',
+  EXPENSE_CATEGORIES: 'mabarzi_expense_categories_v2',
+  CUSTOMERS: 'mabarzi_customers_v2',
+  SUPPLIERS: 'mabarzi_suppliers_v2',
+  STAFF: 'mabarzi_staff_v2',
+  EXPENSES: 'mabarzi_expenses_v2',
+  USER_ROLE: 'mabarzi_user_role_v2',
+  BRANCH_FILTER: 'mabarzi_branch_filter_v2',
+  ATTENDANCE: 'mabarzi_attendance_v2',
+  ADVANCES: 'mabarzi_advances_v2',
+  BANK_DEPOSITS: 'mabarzi_bank_deposits_v2',
+  AUDIT_ALERTS: 'mabarzi_audit_alerts_v2',
+  CURRENCY_SETTINGS: 'mabarzi_currency_settings_v2',
+  ACTIVE_CURRENCY: 'mabarzi_active_currency_v2'
 };
+
+// IndexedDB Dual Storage Engine
+const IDB_NAME = 'AlMubaraziStorageDB';
+const IDB_VERSION = 1;
+const IDB_STORE = 'key_value_store';
+
+function openStorageDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.indexedDB) {
+      resolve(null);
+      return;
+    }
+    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+  });
+}
+
+async function saveToIndexedDB<T>(key: string, value: T): Promise<void> {
+  try {
+    const db = await openStorageDB();
+    if (!db) return;
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    store.put({ key, value, updatedAt: new Date().toISOString() });
+  } catch (err) {
+    console.warn(`IndexedDB write error for ${key}:`, err);
+  }
+}
+
+async function getFromIndexedDB<T>(key: string): Promise<T | null> {
+  try {
+    const db = await openStorageDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result ? (req.result.value as T) : null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (err) {
+    console.warn(`IndexedDB read error for ${key}:`, err);
+    return null;
+  }
+}
 
 function safeGet<T>(key: string, fallback: T): T {
   try {
@@ -81,16 +141,85 @@ function safeGet<T>(key: string, fallback: T): T {
 function safeSet<T>(key: string, value: T): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    // Asynchronously replicate to IndexedDB for dual persistence
+    saveToIndexedDB(key, value);
     return true;
   } catch (err) {
     console.error(`Storage write error for key "${key}":`, err);
+    saveToIndexedDB(key, value);
     return false;
   }
 }
 
 export const storageService = {
+  // Purge legacy rigid dropdown stores from localStorage
+  purgeLegacyDropdowns(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith('sada_') || key.includes('_v1'))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (e) {
+      console.warn('Purge legacy keys warning:', e);
+    }
+  },
+
+  // Dual Persistence Engine initialization
+  async initDualPersistence(): Promise<void> {
+    try {
+      this.purgeLegacyDropdowns();
+      const db = await openStorageDB();
+      if (!db) return;
+      for (const key of Object.values(STORAGE_KEYS)) {
+        const lsVal = localStorage.getItem(key);
+        if (!lsVal) {
+          const idbVal = await getFromIndexedDB(key);
+          if (idbVal !== null && idbVal !== undefined) {
+            localStorage.setItem(key, JSON.stringify(idbVal));
+          }
+        } else {
+          try {
+            const parsed = JSON.parse(lsVal);
+            saveToIndexedDB(key, parsed);
+          } catch {}
+        }
+      }
+    } catch (err) {
+      console.warn('Dual persistence initialization error:', err);
+    }
+  },
+
+  async clearIndexedDB(): Promise<void> {
+    try {
+      const db = await openStorageDB();
+      if (!db) return;
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+    } catch (err) {
+      console.warn('IndexedDB clear error:', err);
+    }
+  },
+
   getCenterInfo(): CenterInfo {
-    return safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
+    const info = safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
+    if (!info.name || info.name.includes('صدى') || !info.name.includes('المبرزي')) {
+      const updatedInfo: CenterInfo = {
+        ...info,
+        name: 'المبرزي للبصريات والسمعيات',
+        shortName: 'المبرزي للبصريات',
+        address: 'صنعاء - المركز الرئيسي الزبيري / فرع شميلة / فرع الذهبي / فرع حدة',
+        phone: '733367588',
+        whatsapp: '967770375650'
+      };
+      safeSet(STORAGE_KEYS.CENTER_INFO, updatedInfo);
+      return updatedInfo;
+    }
+    return info;
   },
   saveCenterInfo(info: CenterInfo): boolean {
     return safeSet(STORAGE_KEYS.CENTER_INFO, info);
@@ -139,7 +268,16 @@ export const storageService = {
   },
 
   getBranches(): BranchItem[] {
-    return safeGet<BranchItem[]>(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
+    const item = localStorage.getItem(STORAGE_KEYS.BRANCHES);
+    if (item === null) {
+      safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
+      return INITIAL_BRANCHES;
+    }
+    try {
+      return JSON.parse(item) as BranchItem[];
+    } catch {
+      return INITIAL_BRANCHES;
+    }
   },
   saveBranches(branches: BranchItem[]): boolean {
     return safeSet(STORAGE_KEYS.BRANCHES, branches);
@@ -160,10 +298,35 @@ export const storageService = {
   },
 
   getCustomerGroups(): CustomerGroupItem[] {
-    return safeGet<CustomerGroupItem[]>(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
+    const item = localStorage.getItem(STORAGE_KEYS.CUSTOMER_GROUPS);
+    if (item === null) {
+      safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
+      return INITIAL_CUSTOMER_GROUPS;
+    }
+    try {
+      return JSON.parse(item) as CustomerGroupItem[];
+    } catch {
+      return INITIAL_CUSTOMER_GROUPS;
+    }
   },
   saveCustomerGroups(groups: CustomerGroupItem[]): boolean {
     return safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, groups);
+  },
+
+  getExpenseCategories(): ExpenseCategoryItem[] {
+    const item = localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES);
+    if (item === null) {
+      safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
+      return INITIAL_EXPENSE_CATEGORIES;
+    }
+    try {
+      return JSON.parse(item) as ExpenseCategoryItem[];
+    } catch {
+      return INITIAL_EXPENSE_CATEGORIES;
+    }
+  },
+  saveExpenseCategories(categories: ExpenseCategoryItem[]): boolean {
+    return safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, categories);
   },
 
   getCustomers(): CustomerItem[] {
@@ -236,7 +399,31 @@ export const storageService = {
     return safeSet(STORAGE_KEYS.AUDIT_ALERTS, alerts);
   },
 
-  // Reset to initial Sada Center defaults
+  getCurrencySettings(): CurrencyConfig[] {
+    return safeGet<CurrencyConfig[]>(STORAGE_KEYS.CURRENCY_SETTINGS, DEFAULT_CURRENCY_CONFIGS);
+  },
+  saveCurrencySettings(currencies: CurrencyConfig[]): boolean {
+    return safeSet(STORAGE_KEYS.CURRENCY_SETTINGS, currencies);
+  },
+
+  getActiveCurrency(): CurrencyCode {
+    return safeGet<CurrencyCode>(STORAGE_KEYS.ACTIVE_CURRENCY, 'YER');
+  },
+  saveActiveCurrency(currency: CurrencyCode): boolean {
+    return safeSet(STORAGE_KEYS.ACTIVE_CURRENCY, currency);
+  },
+
+  // Reset only master dropdowns to clean dynamic state (without deleting business data)
+  resetDropdownsToCleanSlate(): void {
+    safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
+    safeSet(STORAGE_KEYS.CASH_TILLS, INITIAL_CASH_TILLS);
+    safeSet(STORAGE_KEYS.BANK_ACCOUNTS, INITIAL_BANK_ACCOUNTS);
+    safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
+    safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
+    this.purgeLegacyDropdowns();
+  },
+
+  // Reset to initial Al-Mubarazi defaults
   resetToDefaults() {
     safeSet(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
     safeSet(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
@@ -249,6 +436,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.CASH_TILLS, INITIAL_CASH_TILLS);
     safeSet(STORAGE_KEYS.BANK_ACCOUNTS, INITIAL_BANK_ACCOUNTS);
     safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
+    safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
     safeSet(STORAGE_KEYS.CUSTOMERS, INITIAL_CUSTOMERS);
     safeSet(STORAGE_KEYS.SUPPLIERS, INITIAL_SUPPLIERS);
     safeSet(STORAGE_KEYS.STAFF, INITIAL_STAFF);
@@ -259,7 +447,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.ADVANCES, INITIAL_ADVANCES);
     safeSet(STORAGE_KEYS.BANK_DEPOSITS, INITIAL_BANK_DEPOSITS);
     safeSet(STORAGE_KEYS.AUDIT_ALERTS, INITIAL_AUDIT_ALERTS);
+    this.purgeLegacyDropdowns();
+    this.clearIndexedDB();
   }
 };
-
-

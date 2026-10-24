@@ -9,9 +9,11 @@ import {
   ShieldCheck,
   Search,
   Bell,
-  ShieldAlert
+  ShieldAlert,
+  Coins,
+  FileSpreadsheet
 } from 'lucide-react';
-import { AppNavTab, BranchItem, CenterInfo, UserRole } from '../../types';
+import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode } from '../../types';
 
 interface AppHeaderProps {
   currentTab: AppNavTab;
@@ -31,6 +33,10 @@ interface AppHeaderProps {
   searchPlaceholder?: string;
   alertsCount?: number;
   onOpenAuditModal?: () => void;
+  activeCurrency?: CurrencyCode;
+  onOpenCurrencyModal?: () => void;
+  pendingSyncCount?: number;
+  onOpenGoogleSheetsModal?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -50,7 +56,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onSearchChange,
   searchPlaceholder = 'بحث سريع...',
   alertsCount = 0,
-  onOpenAuditModal
+  onOpenAuditModal,
+  activeCurrency = 'YER',
+  onOpenCurrencyModal,
+  pendingSyncCount = 0,
+  onOpenGoogleSheetsModal
 }) => {
   const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
     dashboard: {
@@ -103,11 +113,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
 
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
-              <span>{currentMeta.title}</span>
-            </h2>
+            <div className="flex items-center gap-2">
+              <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[10px] font-bold">
+                المبرزي للبصريات VIP
+              </span>
+              <h2 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
+                <span>{currentMeta.title}</span>
+              </h2>
+            </div>
             <p className="text-[11px] text-slate-400 truncate hidden sm:block">
-              {currentMeta.subtitle}
+              {currentMeta.subtitle} • النظام المركزي الموحد: 733367588 / 770375650
             </p>
           </div>
         </div>
@@ -143,6 +158,36 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Currency Switcher & Rates Button */}
+          {onOpenCurrencyModal && (
+            <button
+              onClick={onOpenCurrencyModal}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-400 shrink-0"
+              title="إدارة العملات (ر.ي / ر.س / $) وتعديل أسعار الصرف يدوياً"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span className="font-mono">{activeCurrency === 'YER' ? 'ر.ي' : activeCurrency === 'SAR' ? 'ر.س' : '$'}</span>
+              <span className="hidden xl:inline text-[10px] text-slate-400 font-normal">سعر الصرف</span>
+            </button>
+          )}
+
+          {/* Google Sheets & Offline Sync Button */}
+          {onOpenGoogleSheetsModal && (
+            <button
+              onClick={onOpenGoogleSheetsModal}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-emerald-400 shrink-0"
+              title="مزامنة جدول بيانات جوجل المركزي (Offline-First Sync)"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden xl:inline">جدول جوجل</span>
+              {pendingSyncCount > 0 && (
+                <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-mono font-bold animate-pulse">
+                  {pendingSyncCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Smart Control & Audit Alerts Bell */}
           {onOpenAuditModal && (

@@ -281,12 +281,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         <div>
           <h4 className="font-bold text-white text-sm">استعادة البيانات الافتراضية للنظام</h4>
           <p className="text-xs text-slate-500 mt-0.5">
-            إعادة تهيئة نماذج الفواتير التجريبية والفروع ومجموعات العملاء لمركز صدى.
+            إعادة تهيئة نماذج الفواتير التجريبية والفروع ومجموعات العملاء لنظام المبرزي للبصريات والسمعيات.
           </p>
         </div>
 
         <button
-          onClick={() => setShowResetConfirmModal(true)}
+          onClick={() => {
+            if (currentUserRole !== 'admin') {
+              onShowToast('عذراً: استعادة ضبط النظام محصورة حصرياً بالمدير العام والمحاسب المالي منعاً لفقدان البيانات', 'error');
+              return;
+            }
+            setShowResetConfirmModal(true);
+          }}
           className="py-2 px-3.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-400 border border-rose-500/20 font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -304,7 +310,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         >
           <div className="space-y-4 text-xs text-right">
             <p className="text-slate-300">
-              سيتم إعادة تعيين قاعدة البيانات المحلية لمركز صدى إلى حالتها الأولية المعتمدة. هل ترغب بالاستمرار؟
+              سيتم إعادة تعيين قاعدة البيانات المحلية لـ (المبرزي للبصريات والسمعيات) إلى حالتها الأولية المعتمدة. هل ترغب بالاستمرار؟
             </p>
 
             <div className="flex gap-2 pt-2 border-t border-slate-800">

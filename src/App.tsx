@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Plus, RotateCcw, ChevronDown, Layers, LayoutGrid, Pin } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
@@ -11,10 +12,13 @@ import { BranchesBanksView } from './components/views/BranchesBanksView';
 import { StaffAttendanceAdvancesView } from './components/views/StaffAttendanceAdvancesView';
 import { SettingsRolesView } from './components/views/SettingsRolesView';
 import { AuditControlCenterModal } from './components/modals/AuditControlCenterModal';
+import { CurrencyManagerModal } from './components/modals/CurrencyManagerModal';
+import { ReceiptVoucherModal } from './components/modals/ReceiptVoucherModal';
 import { ThermalReceiptModal } from './components/ThermalReceiptModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
+import { GoogleSheetsSyncModal } from './components/modals/GoogleSheetsSyncModal';
 import { storageService } from './services/storageService';
-import { usePWAInstall } from './hooks/usePWAInstall';
+import { syncQueueService } from './services/syncQueueService';
 import {
   AppNavTab,
   UserRole,
@@ -35,8 +39,120 @@ import {
   StaffAttendanceRecord,
   StaffAdvanceRecord,
   BankDepositConfirmation,
-  AuditAlert
+  AuditAlert,
+  CurrencyConfig,
+  CurrencyCode,
+  ExpenseCategoryItem
 } from './types';
+
+export type TabKey = AppNavTab | 'receipt';
+
+export interface DynamicTabItem {
+  id: TabKey;
+  label: string;
+  isPinned?: boolean;
+}
+
+export const ALL_SYSTEM_TABS: DynamicTabItem[] = [
+  { id: 'sales', label: 'المبيعات', isPinned: true },
+  { id: 'dashboard', label: '📊 التقارير', isPinned: true },
+  { id: 'branches', label: '⚙️ لوحة التحكم', isPinned: true },
+  { id: 'receipt', label: 'سند قبض', isPinned: false },
+  { id: 'suppliers', label: 'المشتريات', isPinned: false },
+  { id: 'expenses', label: 'المصروفات والسُلف', isPinned: false },
+  { id: 'staff', label: 'الموظفون', isPinned: false },
+  { id: 'customers', label: 'العملاء والفحوصات', isPinned: false },
+  { id: 'settings', label: 'الإعدادات والصلاحيات', isPinned: false }
+];
+
+const DEFAULT_OPEN_TABS: DynamicTabItem[] = [
+  { id: 'sales', label: 'المبيعات', isPinned: true },
+  { id: 'dashboard', label: '📊 التقارير', isPinned: true },
+  { id: 'branches', label: '⚙️ لوحة التحكم', isPinned: true },
+  { id: 'receipt', label: 'سند قبض', isPinned: false },
+  { id: 'suppliers', label: 'المشتريات', isPinned: false },
+  { id: 'expenses', label: 'المصروفات والسُلف', isPinned: false },
+  { id: 'staff', label: 'الموظفون', isPinned: false }
+];
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+function usePWAInstall() {
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstallable, setIsInstallable] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+
+  useEffect(() => {
+    const checkStandalone = () => {
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+        document.referrer.includes('android-app://');
+      setIsInstalled(isStandalone);
+    };
+
+    checkStandalone();
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+      setIsInstallable(true);
+    };
+
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setIsInstallable(false);
+      setDeferredPrompt(null);
+    };
+
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const installApp = async (): Promise<boolean> => {
+    if (!deferredPrompt) {
+      return false;
+    }
+
+    try {
+      await deferredPrompt.prompt();
+      const choiceResult = await deferredPrompt.userChoice;
+      if (choiceResult.outcome === 'accepted') {
+        setIsInstalled(true);
+        setIsInstallable(false);
+        setDeferredPrompt(null);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error('Error during PWA installation:', err);
+      return false;
+    }
+  };
+
+  return {
+    isInstallable,
+    isInstalled,
+    isOnline,
+    installApp
+  };
+}
 
 export default function App() {
   // Core Entities State from storageService
@@ -54,13 +170,14 @@ export default function App() {
   const [suppliers, setSuppliers] = useState<SupplierItem[]>(storageService.getSuppliers());
   const [staff, setStaff] = useState<StaffMember[]>(storageService.getStaff());
   const [expenses, setExpenses] = useState<ExpenseItem[]>(storageService.getExpenses());
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>(storageService.getExpenseCategories());
   const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>(storageService.getAttendance());
   const [advances, setAdvances] = useState<StaffAdvanceRecord[]>(storageService.getAdvances());
   const [bankDeposits, setBankDeposits] = useState<BankDepositConfirmation[]>(storageService.getBankDeposits());
   const [auditAlerts, setAuditAlerts] = useState<AuditAlert[]>(storageService.getAuditAlerts());
 
   // Navigation & User Role State
-  const [currentTab, setCurrentTab] = useState<AppNavTab>('dashboard');
+  const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>(storageService.getUserRole());
   const [selectedBranchId, setSelectedBranchId] = useState<string>(storageService.getBranchFilter());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -72,8 +189,8 @@ export default function App() {
   const [selectedReceiptInvoice, setSelectedReceiptInvoice] = useState<InvoiceRecord | null>(null);
   const [showPWAInstallModal, setShowPWAInstallModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
-
-  const { isInstallable, isInstalled, isOnline, installApp } = usePWAInstall();
+  const [showCurrencyModal, setShowCurrencyModal] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
 
   // Toast Helper
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -83,6 +200,159 @@ export default function App() {
       type
     });
   };
+
+  // Multi-Currency & Exchange Rates State
+  const [currencies, setCurrencies] = useState<CurrencyConfig[]>(storageService.getCurrencySettings());
+  const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>(storageService.getActiveCurrency());
+
+  const handleSaveCurrencySettings = (newConfigs: CurrencyConfig[], newActiveCode: CurrencyCode) => {
+    setCurrencies(newConfigs);
+    setActiveCurrency(newActiveCode);
+    storageService.saveCurrencySettings(newConfigs);
+    storageService.saveActiveCurrency(newActiveCode);
+    showToast(`تم حفظ وتحديث أسعار الصرف واعتماد (${newActiveCode}) كعملة نشطة بنجاح`, 'success');
+  };
+
+  const { isInstallable, isInstalled, isOnline, installApp } = usePWAInstall();
+
+  // Dynamic Tabs State & Management (نظام إدارة وإغلاق التبويبات)
+  const [openTabs, setOpenTabs] = useState<DynamicTabItem[]>(DEFAULT_OPEN_TABS);
+  const [showAddTabDropdown, setShowAddTabDropdown] = useState(false);
+  const addTabDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Google Sheets & Offline Sync Queue State
+  const [showGoogleSheetsModal, setShowGoogleSheetsModal] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(syncQueueService.getPendingCount());
+
+  useEffect(() => {
+    const unsub = syncQueueService.subscribe((q) => {
+      const pending = q.filter((i) => i.status === 'pending' || i.status === 'failed').length;
+      setPendingSyncCount(pending);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    // Initialise dual-tier IndexedDB + LocalStorage sync
+    storageService.initDualPersistence();
+  }, []);
+
+  useEffect(() => {
+    const handleOnlineEvent = () => {
+      showToast('تمت استعادة الاتصال بالإنترنت - طابور المزامنة جاهز للتسجيل في جدول Google', 'info');
+    };
+    window.addEventListener('online', handleOnlineEvent);
+    return () => window.removeEventListener('online', handleOnlineEvent);
+  }, []);
+
+  // Close Tab Mechanism:
+  // زر إغلاق مرئي ✕، التحول التلقائي للتبويب النشط المجاور، مع تثبيت التبويبات الأساسية ومنع إغلاقها
+  const closeTab = (tabId: TabKey | string) => {
+    const tabToClose = openTabs.find((t) => t.id === tabId);
+    if (!tabToClose) return;
+
+    // منع إغلاق التبويبات الأساسية المثبتة
+    if (tabToClose.isPinned) {
+      showToast(`تبويب (${tabToClose.label}) أساسي ومثبت في النظام لا يمكن إغلاقه`, 'info');
+      return;
+    }
+
+    const currentIndex = openTabs.findIndex((t) => t.id === tabId);
+    const remainingTabs = openTabs.filter((t) => t.id !== tabId);
+    setOpenTabs(remainingTabs);
+
+    const isCurrentActive =
+      (tabId === 'receipt' && showReceiptModal) ||
+      (currentTab === tabId && !showReceiptModal);
+
+    if (isCurrentActive) {
+      if (tabId === 'receipt') {
+        setShowReceiptModal(false);
+      }
+      if (remainingTabs.length > 0) {
+        // التحول التلقائي للتبويب النشط المجاور (السابق أو التالي)
+        const adjacentIndex = currentIndex > 0 ? currentIndex - 1 : 0;
+        const adjacentTab = remainingTabs[Math.min(adjacentIndex, remainingTabs.length - 1)];
+        if (adjacentTab.id === 'receipt') {
+          setShowReceiptModal(true);
+        } else {
+          setCurrentTab(adjacentTab.id as AppNavTab);
+          setShowReceiptModal(false);
+        }
+      }
+    }
+
+    showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
+  };
+
+  // Open or switch to a tab
+  const openTab = (tabId: TabKey) => {
+    if (!openTabs.some((t) => t.id === tabId)) {
+      const tabMeta = ALL_SYSTEM_TABS.find((t) => t.id === tabId) || { id: tabId, label: tabId };
+      setOpenTabs((prev) => [...prev, tabMeta]);
+    }
+
+    if (tabId === 'receipt') {
+      setShowReceiptModal(true);
+    } else {
+      setCurrentTab(tabId as AppNavTab);
+      setShowReceiptModal(false);
+    }
+    setShowAddTabDropdown(false);
+  };
+
+  const handleSelectTab = (tab: AppNavTab) => {
+    openTab(tab);
+  };
+
+  const restoreAllTabs = () => {
+    setOpenTabs(DEFAULT_OPEN_TABS);
+    openTab('sales');
+    setShowAddTabDropdown(false);
+    showToast('تمت استعادة كافة التبويبات الأساسية بنجاح', 'success');
+  };
+
+  const closeOtherTabs = (keepTabId: TabKey) => {
+    const tabToKeep = openTabs.find((t) => t.id === keepTabId) || ALL_SYSTEM_TABS.find((t) => t.id === keepTabId);
+    if (tabToKeep) {
+      setOpenTabs([tabToKeep]);
+      openTab(keepTabId);
+      setShowAddTabDropdown(false);
+      showToast(`تم إبقاء تبويب (${tabToKeep.label}) وإغلاق بقية التبويبات`, 'info');
+    }
+  };
+
+  // Expose closeTab on window matching user function signature and exact DOM logic
+  useEffect(() => {
+    (window as any).closeTab = (tabId: string) => {
+      const tabElement = document.getElementById(`tab-${tabId}`);
+      const contentElement = document.getElementById(`content-${tabId}`);
+      if (tabElement && contentElement) {
+        tabElement.remove();
+        contentElement.remove();
+        const remainingTabs = document.querySelectorAll('.tab-item');
+        if (remainingTabs.length > 0) {
+          const lastTab = remainingTabs[remainingTabs.length - 1] as HTMLElement;
+          lastTab?.click();
+        }
+      }
+      closeTab(tabId as TabKey);
+    };
+    return () => {
+      delete (window as any).closeTab;
+    };
+  }, [openTabs, currentTab, showReceiptModal]);
+
+  // Handle outside click for Add Tab dropdown
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (addTabDropdownRef.current && !addTabDropdownRef.current.contains(e.target as Node)) {
+        setShowAddTabDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   // User Role Switcher
   const handleRoleChange = (role: UserRole) => {
@@ -101,6 +371,22 @@ export default function App() {
     const updated = [newInv, ...invoices];
     setInvoices(updated);
     storageService.saveInvoices(updated);
+    syncQueueService.enqueue('invoice', 'create', newInv);
+
+    // Update staff earned commissions if assigned to this invoice
+    if (newInv.salesStaffId && newInv.commissionAmountYER && newInv.commissionAmountYER > 0) {
+      const updatedStaff = staff.map((s) => {
+        if (s.id === newInv.salesStaffId) {
+          return {
+            ...s,
+            totalCommissionsEarnedYER: (s.totalCommissionsEarnedYER || 0) + (newInv.commissionAmountYER || 0)
+          };
+        }
+        return s;
+      });
+      setStaff(updatedStaff);
+      storageService.saveStaff(updatedStaff);
+    }
 
     // Record receipt voucher automatically if paid > 0
     if (newInv.paidYER > 0) {
@@ -114,13 +400,21 @@ export default function App() {
         category: newInv.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات',
         referenceInvoiceId: newInv.invoiceNumber,
         branchName: newInv.branchName,
-        receivedBy: 'أمين الصندوق - صدى الزبيري',
+        receivedBy: 'أمين الصندوق - المبرزي',
         notes: `دفعة عن فاتورة ${newInv.invoiceNumber}`
       };
       const updatedVouchers = [newVoucher, ...receipts];
       setReceipts(updatedVouchers);
       storageService.saveReceipts(updatedVouchers);
+      syncQueueService.enqueue('receipt', 'create', newVoucher);
     }
+  };
+
+  const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
+    const updated = [newVoucher, ...receipts];
+    setReceipts(updated);
+    storageService.saveReceipts(updated);
+    syncQueueService.enqueue('receipt', 'create', newVoucher);
   };
 
   const handleDeleteInvoice = (id: string) => {
@@ -200,12 +494,14 @@ export default function App() {
     const updated = [newExp, ...expenses];
     setExpenses(updated);
     storageService.saveExpenses(updated);
+    syncQueueService.enqueue('expense', 'create', newExp);
   };
 
   const handleDeleteExpense = (id: string) => {
     const updated = expenses.filter((e) => e.id !== id);
     setExpenses(updated);
     storageService.saveExpenses(updated);
+    syncQueueService.enqueue('expense', 'delete', { id });
   };
 
   // Branches Handlers
@@ -213,18 +509,27 @@ export default function App() {
     const updated = [...branches, newBranch];
     setBranches(updated);
     storageService.saveBranches(updated);
+    syncQueueService.enqueue('branch', 'create', newBranch);
   };
 
   const handleUpdateBranch = (updatedB: BranchItem) => {
     const updated = branches.map((b) => (b.id === updatedB.id ? updatedB : b));
     setBranches(updated);
     storageService.saveBranches(updated);
+    syncQueueService.enqueue('branch', 'update', updatedB);
   };
 
   const handleDeleteBranch = (id: string) => {
+    const target = branches.find((b) => b.id === id);
     const updated = branches.filter((b) => b.id !== id);
     setBranches(updated);
     storageService.saveBranches(updated);
+    syncQueueService.enqueue('branch', 'delete', { id });
+    if (selectedBranchId === id) {
+      setSelectedBranchId('all');
+      storageService.saveBranchFilter('all');
+    }
+    showToast(`تم حذف الفرع (${target?.name || ''}) وتحديث جميع القوائم المنسدلة فوراً`, 'info');
   };
 
   // Cash Tills Handlers
@@ -253,11 +558,61 @@ export default function App() {
     storageService.saveBankAccounts(updated);
   };
 
-  // Customer Groups
+  // Customer Groups Handlers
   const handleAddCustomerGroup = (newGrp: CustomerGroupItem) => {
     const updated = [...customerGroups, newGrp];
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
+    showToast(`تمت إضافة تصنيف العملاء (${newGrp.name}) وتحديث القوائم المنسدلة فوراً`, 'success');
+  };
+
+  const handleUpdateCustomerGroup = (updatedGrp: CustomerGroupItem) => {
+    const updated = customerGroups.map((g) => (g.id === updatedGrp.id ? updatedGrp : g));
+    setCustomerGroups(updated);
+    storageService.saveCustomerGroups(updated);
+    showToast(`تم تحديث تصنيف العملاء (${updatedGrp.name}) في جميع شاشات النظام`, 'success');
+  };
+
+  const handleDeleteCustomerGroup = (id: string) => {
+    const target = customerGroups.find((g) => g.id === id);
+    const updated = customerGroups.filter((g) => g.id !== id);
+    setCustomerGroups(updated);
+    storageService.saveCustomerGroups(updated);
+    showToast(`تم حذف تصنيف العملاء (${target?.name || ''}) وإزالته من كافة القوائم المنسدلة`, 'info');
+  };
+
+  // Expense Categories Handlers (ديناميكية ومرنة بالكامل)
+  const handleAddExpenseCategory = (cat: ExpenseCategoryItem) => {
+    const updated = [...expenseCategories, cat];
+    setExpenseCategories(updated);
+    storageService.saveExpenseCategories(updated);
+    showToast(`تمت إضافة تصنيف المصروفات (${cat.name}) وتحديث القوائم المنسدلة فوراً`, 'success');
+  };
+
+  const handleUpdateExpenseCategory = (updatedCat: ExpenseCategoryItem) => {
+    const updated = expenseCategories.map((c) => (c.id === updatedCat.id ? updatedCat : c));
+    setExpenseCategories(updated);
+    storageService.saveExpenseCategories(updated);
+    showToast(`تم تحديث تصنيف المصروفات (${updatedCat.name}) بنجاح`, 'success');
+  };
+
+  const handleDeleteExpenseCategory = (id: string) => {
+    const target = expenseCategories.find((c) => c.id === id);
+    const updated = expenseCategories.filter((c) => c.id !== id);
+    setExpenseCategories(updated);
+    storageService.saveExpenseCategories(updated);
+    showToast(`تم حذف تصنيف المصروفات (${target?.name || ''}) وإزالته من القوائم`, 'info');
+  };
+
+  // Master Dropdown Reset & Clean Slate
+  const handleResetAllDropdowns = () => {
+    storageService.resetDropdownsToCleanSlate();
+    setBranches(storageService.getBranches());
+    setCashTills(storageService.getCashTills());
+    setBankAccounts(storageService.getBankAccounts());
+    setCustomerGroups(storageService.getCustomerGroups());
+    setExpenseCategories(storageService.getExpenseCategories());
+    showToast('تم بنجاح تطهير وإعادة ضبط كافة القوائم المنسدلة وفق هوية المبرزي للبصريات والسمعيات', 'success');
   };
 
   // Staff Handlers
@@ -490,6 +845,7 @@ export default function App() {
     setSuppliers(storageService.getSuppliers());
     setStaff(storageService.getStaff());
     setExpenses(storageService.getExpenses());
+    setExpenseCategories(storageService.getExpenseCategories());
     setAttendance(storageService.getAttendance());
     setAdvances(storageService.getAdvances());
     setBankDeposits(storageService.getBankDeposits());
@@ -548,13 +904,14 @@ export default function App() {
   const unconfirmedDepositsCount = bankDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
   const unresolvedAlertsCount = auditAlerts.filter((a) => !a.isResolved).length;
   const totalActiveAlertsCount = overdueDebtCount + unconfirmedDepositsCount + unresolvedAlertsCount;
+  const closedTabs = ALL_SYSTEM_TABS.filter((t) => !openTabs.some((ot) => ot.id === t.id));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right" dir="rtl">
       {/* 1. Collapsible Responsive Sidebar */}
       <Sidebar
         currentTab={currentTab}
-        onSelectTab={setCurrentTab}
+        onSelectTab={handleSelectTab}
         currentUserRole={currentUserRole}
         onChangeUserRole={handleRoleChange}
         center={centerInfo}
@@ -587,10 +944,175 @@ export default function App() {
           searchPlaceholder="بحث في الفواتير والعملاء والمرضى..."
           alertsCount={totalActiveAlertsCount}
           onOpenAuditModal={() => setShowAuditModal(true)}
+          activeCurrency={activeCurrency}
+          onOpenCurrencyModal={() => setShowCurrencyModal(true)}
+          pendingSyncCount={pendingSyncCount}
+          onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
         />
 
         {/* View Content Viewport */}
-        <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-6 pb-20 sm:pb-8">
+        <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-20 sm:pb-8">
+          {/* Quick Nav Tabs Bar - Interactive Dynamic Closable Tabs */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 flex items-center justify-between gap-1.5 shadow-lg">
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0 py-0.5">
+              {openTabs.map((tab) => {
+                const isActive = tab.id === 'receipt' ? showReceiptModal : (currentTab === tab.id && !showReceiptModal);
+                return (
+                  <button
+                    key={tab.id}
+                    id={`tab-${tab.id}`}
+                    type="button"
+                    onClick={() => openTab(tab.id)}
+                    className={`tab-item group relative flex items-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition text-center whitespace-nowrap cursor-pointer select-none border ${
+                      isActive
+                        ? 'bg-sky-600 text-white border-sky-400 shadow-md shadow-sky-600/30'
+                        : 'bg-slate-950/70 text-slate-300 hover:text-white hover:bg-slate-800 border-slate-800/80'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.isPinned && (
+                      <span
+                        className="text-sky-300/70 p-0.5"
+                        title="تبويب أساسي مثبت لا يمكن إغلاقه"
+                      >
+                        <Pin className="w-3 h-3 rotate-45 inline-block" />
+                      </span>
+                    )}
+                    {tab.id === 'receipt' && (
+                      <span className="text-[10px] bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded-full font-mono">
+                        {receipts.length}
+                      </span>
+                    )}
+                    {!tab.isPinned && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title={`إغلاق تبويب ${tab.label}`}
+                        aria-label={`إغلاق تبويب ${tab.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tab.id);
+                        }}
+                        className="p-1 rounded-md hover:bg-rose-500/30 hover:text-rose-200 text-slate-400 opacity-80 group-hover:opacity-100 transition-all flex items-center justify-center cursor-pointer ml-0.5"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {openTabs.length === 0 && (
+                <div className="text-xs text-slate-400 px-3 py-1.5 flex items-center gap-2">
+                  <span>كافة التبويبات مغلقة</span>
+                  <button
+                    type="button"
+                    onClick={restoreAllTabs}
+                    className="text-sky-400 hover:underline font-bold cursor-pointer"
+                  >
+                    استعادة التبويبات
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Add Tab & Tabs Management Dropdown */}
+            <div className="relative shrink-0" ref={addTabDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setShowAddTabDropdown(!showAddTabDropdown)}
+                title="إدارة وإضافة التبويبات"
+                className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 text-slate-400 hover:text-sky-400 hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+
+              {showAddTabDropdown && (
+                <div className="absolute left-0 mt-2 w-56 bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl p-2 z-50 text-right text-xs divide-y divide-slate-800">
+                  <div className="pb-2">
+                    <span className="text-[11px] font-bold text-slate-400 block px-2 mb-1.5">
+                      التبويبات المتاحة ({closedTabs.length}):
+                    </span>
+                    {closedTabs.length > 0 ? (
+                      <div className="space-y-1 max-h-48 overflow-y-auto">
+                        {closedTabs.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => openTab(t.id)}
+                            className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-200 hover:bg-sky-600/20 hover:text-sky-300 transition flex items-center justify-between cursor-pointer"
+                          >
+                            <span>{t.label}</span>
+                            <Plus className="w-3.5 h-3.5 text-sky-400" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 px-2 py-1">جميع التبويبات مفتوحة حالياً</p>
+                    )}
+                  </div>
+
+                  <div className="pt-2 space-y-1">
+                    <button
+                      type="button"
+                      onClick={restoreAllTabs}
+                      className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition flex items-center gap-2 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                      <span>استعادة التبويبات الافتراضية</span>
+                    </button>
+                    {openTabs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => closeOtherTabs(currentTab)}
+                        className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition flex items-center gap-2 cursor-pointer"
+                      >
+                        <Layers className="w-3.5 h-3.5 text-sky-400" />
+                        <span>إغلاق التبويبات الأخرى</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Placeholders for inactive open tabs so document.getElementById(`content-${tab.id}`) always resolves for all open tabs */}
+          {openTabs
+            .filter((t) => t.id !== currentTab)
+            .map((t) => (
+              <div key={`content-holder-${t.id}`} id={`content-${t.id}`} className="tab-content hidden" />
+            ))}
+
+          {/* Empty state when all tabs are closed */}
+          {openTabs.length === 0 && (
+            <div className="p-8 text-center bg-slate-900/60 border border-dashed border-slate-800 rounded-2xl my-6">
+              <LayoutGrid className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-slate-300 mb-1">كافة التبويبات مغلقة</h3>
+              <p className="text-xs text-slate-500 mb-4">يمكنك استعادة التبويبات الافتراضية أو فتح قسم المبيعات للمتابعة</p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={restoreAllTabs}
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-lg shadow-sky-600/20 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>استعادة التبويبات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTab('sales')}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+                >
+                  فتح المبيعات
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Active Content Container */}
+          <div id={`content-${currentTab}`} className="tab-content w-full">
+
           {currentTab === 'dashboard' && (
             <DashboardView
               invoices={invoices}
@@ -599,6 +1121,7 @@ export default function App() {
               cashTills={cashTills}
               bankAccounts={bankAccounts}
               branches={branches}
+              customerGroups={customerGroups}
               auditAlerts={auditAlerts}
               bankDeposits={bankDeposits}
               advances={advances}
@@ -619,9 +1142,12 @@ export default function App() {
               cashTills={cashTills}
               bankAccounts={bankAccounts}
               customerGroups={customerGroups}
+              staff={staff}
               selectedBranchId={selectedBranchId}
               center={centerInfo}
               currentUserRole={currentUserRole}
+              currencyConfigs={currencies}
+              activeCurrency={activeCurrency}
               onAddInvoice={handleAddInvoice}
               onDeleteInvoice={handleDeleteInvoice}
               onUpdateInvoiceStatus={handleUpdateInvoiceStatus}
@@ -667,6 +1193,7 @@ export default function App() {
             <ExpensesWorkshopView
               tickets={tickets}
               expenses={expenses}
+              expenseCategories={expenseCategories}
               branches={branches}
               cashTills={cashTills}
               bankAccounts={bankAccounts}
@@ -688,6 +1215,8 @@ export default function App() {
               cashTills={cashTills}
               bankAccounts={bankAccounts}
               bankDeposits={bankDeposits}
+              customerGroups={customerGroups}
+              expenseCategories={expenseCategories}
               center={centerInfo}
               currentUserRole={currentUserRole}
               onAddBranch={handleAddBranch}
@@ -699,6 +1228,13 @@ export default function App() {
               onUpdateBankAccount={handleUpdateBankAccount}
               onConfirmDeposit={handleConfirmDeposit}
               onAddBankDeposit={handleAddBankDeposit}
+              onAddCustomerGroup={handleAddCustomerGroup}
+              onUpdateCustomerGroup={handleUpdateCustomerGroup}
+              onDeleteCustomerGroup={handleDeleteCustomerGroup}
+              onAddExpenseCategory={handleAddExpenseCategory}
+              onUpdateExpenseCategory={handleUpdateExpenseCategory}
+              onDeleteExpenseCategory={handleDeleteExpenseCategory}
+              onResetAllDropdowns={handleResetAllDropdowns}
               onRegisterTillVariance={handleRegisterTillVariance}
               onShowToast={showToast}
             />
@@ -725,16 +1261,17 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'settings' && (
-            <SettingsRolesView
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              onChangeUserRole={handleRoleChange}
-              onUpdateCenterInfo={handleUpdateCenterInfo}
-              onResetDefaults={handleResetDefaults}
-              onShowToast={showToast}
-            />
-          )}
+            {currentTab === 'settings' && (
+              <SettingsRolesView
+                center={centerInfo}
+                currentUserRole={currentUserRole}
+                onChangeUserRole={handleRoleChange}
+                onUpdateCenterInfo={handleUpdateCenterInfo}
+                onResetDefaults={handleResetDefaults}
+                onShowToast={showToast}
+              />
+            )}
+          </div>
         </main>
       </div>
 
@@ -769,6 +1306,52 @@ export default function App() {
         onInstall={installApp}
         isInstallable={isInstallable}
         isInstalled={isInstalled}
+      />
+
+      {/* Multi-Currency & Exchange Rates Manager Modal */}
+      <CurrencyManagerModal
+        isOpen={showCurrencyModal}
+        onClose={() => setShowCurrencyModal(false)}
+        currencyConfigs={currencies}
+        activeCurrency={activeCurrency}
+        onUpdateCurrencies={(newConfigs) => {
+          setCurrencies(newConfigs);
+          storageService.saveCurrencySettings(newConfigs);
+          showToast('تم تحديث أسعار الصرف بنجاح', 'success');
+        }}
+        onSelectActiveCurrency={(code) => {
+          setActiveCurrency(code);
+          storageService.saveActiveCurrency(code);
+          showToast(`تم تعيين العملة النشطة إلى (${code}) بنجاح`, 'success');
+        }}
+        onShowToast={showToast}
+      />
+
+      {/* Receipt Vouchers (سند قبض) Modal */}
+      <ReceiptVoucherModal
+        isOpen={showReceiptModal}
+        onClose={() => setShowReceiptModal(false)}
+        receipts={receipts}
+        branches={branches}
+        cashTills={cashTills}
+        bankAccounts={bankAccounts}
+        currencyConfigs={currencies}
+        activeCurrency={activeCurrency}
+        center={centerInfo}
+        onAddReceipt={handleAddReceipt}
+        onShowToast={showToast}
+      />
+
+      {/* Central Google Sheets & Offline-First Sync Queue Modal */}
+      <GoogleSheetsSyncModal
+        isOpen={showGoogleSheetsModal}
+        onClose={() => setShowGoogleSheetsModal(false)}
+        invoices={invoices}
+        receipts={receipts}
+        branches={branches}
+        expenses={expenses}
+        isOnline={isOnline}
+        onShowToast={showToast}
       />
 
       {/* Toast Notification Banner */}

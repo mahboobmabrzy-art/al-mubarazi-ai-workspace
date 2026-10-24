@@ -10,6 +10,7 @@ import {
   CashTillItem,
   BankAccountItem,
   CustomerGroupItem,
+  ExpenseCategoryItem,
   CustomerItem,
   SupplierItem,
   StaffMember,
@@ -17,87 +18,67 @@ import {
   StaffAttendanceRecord,
   StaffAdvanceRecord,
   BankDepositConfirmation,
-  AuditAlert
+  AuditAlert,
+  CurrencyConfig
 } from '../types';
 import { ENV_CONFIG } from '../config/envConfig';
 
+// Dynamic Initial Branches (Fully editable and deletable via Dashboard / Branches view)
 export const INITIAL_BRANCHES: BranchItem[] = [
   {
-    id: 'br-zubairi',
-    name: 'فرع الزبيري الرئيسي - صنعاء',
-    code: 'ZUB-01',
+    id: 'br-mabarzi-main',
+    name: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    code: 'MAB-01',
     city: 'صنعاء',
-    address: 'شارع الزبيري - تقاطع المستشفيات والمراكز التخصصية',
+    address: 'شارع الزبيري - تقاطع المراكز الطبية التخصصية',
     phone: '733367588',
     isMain: true
   },
   {
-    id: 'br-hadda',
-    name: 'فرع حدة - صنعاء',
-    code: 'HAD-02',
+    id: 'br-mabarzi-hadda',
+    name: 'فرع حدة - المبرزي للبصريات',
+    code: 'MAB-02',
     city: 'صنعاء',
-    address: 'شارع حدة - جوار بريد حدة والمجمعات التجارية',
+    address: 'شارع حدة - جوار المجمعات التجارية',
     phone: '770375650'
-  },
-  {
-    id: 'br-hodeidah',
-    name: 'فرع الحديدة - شارع الميناء',
-    code: 'HOD-03',
-    city: 'الحديدة',
-    address: 'شارع الميناء - جوار جولة كمران والمجمع الطبي',
-    phone: '771239988'
-  },
-  {
-    id: 'br-taiz',
-    name: 'فرع شارع تعز - صنعاء',
-    code: 'TAZ-04',
-    city: 'صنعاء',
-    address: 'شارع تعز - جولة 45',
-    phone: '772334455'
   }
 ];
 
+// Dynamic Initial Cash Tills (Filtered automatically by active branch)
 export const INITIAL_CASH_TILLS: CashTillItem[] = [
   {
-    id: 'till-zubairi-main',
-    name: 'صندوق فرع الزبيري الرئيسي (كاشير المبيعات)',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
-    currentBalanceYER: 685000,
-    custodianName: 'أمين الصندوق - الزبيري'
+    id: 'till-mabarzi-main',
+    name: 'صندوق كاشير المبيعات الرئيسي - الزبيري',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    currentBalanceYER: 850000,
+    custodianName: 'أمين الصندوق'
   },
   {
-    id: 'till-workshop',
+    id: 'till-mabarzi-workshop',
     name: 'صندوق ورشة الصيانة والدعم الفني',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
-    currentBalanceYER: 145000,
-    custodianName: 'مهندس الورشة'
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    currentBalanceYER: 175000,
+    custodianName: 'مسؤول الورشة'
   },
   {
-    id: 'till-hadda',
+    id: 'till-mabarzi-hadda',
     name: 'صندوق فرع حدة',
-    branchId: 'br-hadda',
-    branchName: 'فرع حدة - صنعاء',
-    currentBalanceYER: 320000,
+    branchId: 'br-mabarzi-hadda',
+    branchName: 'فرع حدة - المبرزي للبصريات',
+    currentBalanceYER: 420000,
     custodianName: 'كاشير فرع حدة'
-  },
-  {
-    id: 'till-hodeidah',
-    name: 'صندوق فرع الحديدة الرئيسي',
-    branchId: 'br-hodeidah',
-    branchName: 'فرع الحديدة - شارع الميناء',
-    currentBalanceYER: 295000,
-    custodianName: 'كاشير فرع الحديدة'
   }
 ];
 
+// Dynamic Initial Bank & Wallet Accounts for "المبرزي للبصريات والسمعيات"
 export const INITIAL_BANK_ACCOUNTS: BankAccountItem[] = [
   {
     id: 'bank-kuraimi',
     bankName: 'بنك الكريمي للتمويل الأصغر الإسلامي',
     accountNumber: '300123456',
-    accountHolder: 'مركز صدى للبصريات والسمعيات',
+    accountHolder: 'المبرزي للبصريات والسمعيات',
     branchName: 'صنعاء - الزبيري',
     currentBalanceYER: 2450000
   },
@@ -105,7 +86,7 @@ export const INITIAL_BANK_ACCOUNTS: BankAccountItem[] = [
     id: 'bank-tadamon',
     bankName: 'بنك التضامن الإسلامي',
     accountNumber: '1045882',
-    accountHolder: 'صدى للبصريات والسمعيات',
+    accountHolder: 'المبرزي للبصريات والسمعيات',
     branchName: 'صنعاء',
     currentBalanceYER: 1280000
   },
@@ -113,7 +94,7 @@ export const INITIAL_BANK_ACCOUNTS: BankAccountItem[] = [
     id: 'bank-onecash',
     bankName: 'محفظة ون كاش الإلكترونية (OneCash)',
     accountNumber: '770375650',
-    accountHolder: 'صدى للبصريات',
+    accountHolder: 'المبرزي للبصريات والسمعيات',
     branchName: 'محفظة رقمية',
     currentBalanceYER: 420000
   },
@@ -121,78 +102,56 @@ export const INITIAL_BANK_ACCOUNTS: BankAccountItem[] = [
     id: 'bank-jeeb',
     bankName: 'محفظة جيب الإلكترونية (Jeeb)',
     accountNumber: '733367588',
-    accountHolder: 'صدى للبصريات والسمعيات',
+    accountHolder: 'المبرزي للبصريات والسمعيات',
     branchName: 'محفظة رقمية',
     currentBalanceYER: 310000
-  },
-  {
-    id: 'bank-ykb',
-    bankName: 'بنك اليمن والكويت (YKB)',
-    accountNumber: '220914',
-    accountHolder: 'مركز صدى التخصصي',
-    branchName: 'صنعاء - الزبيري',
-    currentBalanceYER: 890000
   }
 ];
 
+// Dynamic Initial Customer Groups (Non-rigid, freely editable and deletable)
 export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
   {
-    id: 'grp-zubairi-retail',
-    name: 'عملاء تجزئة ونقدي (الزبيري)',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    id: 'grp-retail',
+    name: 'عملاء تجزئة ونقدي',
+    branchId: 'all',
+    branchName: 'كافة الفروع',
     discountPercentage: 0,
-    description: 'الزبائن الأفراد والمراجعون اليوميون لمركز الزبيري'
+    description: 'الزبائن الأفراد والمراجعون اليوميون لخدمات البصريات والسمعيات'
   },
   {
-    id: 'grp-hodeidah',
-    name: 'مجموعة عملاء فرع الحديدة والساحل',
-    branchId: 'br-hodeidah',
-    branchName: 'فرع الحديدة - شارع الميناء',
-    discountPercentage: 5,
-    description: 'عملاء فرع الحديدة وزبائن الساحل الغربي'
-  },
-  {
-    id: 'grp-hadda',
-    name: 'مجموعة عملاء فرع حدة',
-    branchId: 'br-hadda',
-    branchName: 'فرع حدة - صنعاء',
-    discountPercentage: 5,
-    description: 'عملاء فرع حدة والمجمعات المجاورة'
+    id: 'grp-vip',
+    name: 'عملاء VIP ومتميزون',
+    branchId: 'all',
+    branchName: 'كافة الفروع',
+    discountPercentage: 0,
+    description: 'عملاء المركز الدائمون وحاملو بطاقات التميز'
   },
   {
     id: 'grp-insurance',
-    name: 'عملاء تأمين صحي ونقابات (شامل الفروع)',
+    name: 'عملاء تأمين صحي ونقابات',
     branchId: 'all',
     branchName: 'كافة الفروع',
-    discountPercentage: 15,
-    description: 'منتسبو شركات التأمين الصحي ونقابة الأطباء والمعلمين'
-  },
-  {
-    id: 'grp-audiology',
-    name: 'عملاء السمعيات وكبار السن (شامل الفروع)',
-    branchId: 'all',
-    branchName: 'كافة الفروع',
-    discountPercentage: 10,
-    description: 'مرضى تخطيط السمع ومستعملو السماعات الرقمية وصيانتها الدورية'
-  },
-  {
-    id: 'grp-wholesale',
-    name: 'عملاء جملة وتعاقدات مراكز',
-    branchId: 'all',
-    branchName: 'كافة الفروع',
-    discountPercentage: 20,
-    description: 'مراكز العيون المتعاقدة والطلبيات المجمعة'
+    discountPercentage: 0,
+    description: 'منتسبو شركات التأمين والنقابات المهنية'
   }
 ];
 
+// Dynamic Initial Operating Expense Categories
+export const INITIAL_EXPENSE_CATEGORIES: ExpenseCategoryItem[] = [
+  { id: 'exp-cat-1', name: 'قص وتركيب عدسات بالورشة', description: 'أجور الورشة ومعامل قص وتصليب العدسات' },
+  { id: 'exp-cat-2', name: 'صيانة ومعدات الورشة', description: 'أدوات الصيانة، المفكات، قطع الغيار والمستهلكات' },
+  { id: 'exp-cat-3', name: 'إيجار ومرافق المقر', description: 'إيجارات الفروع، كهرباء ومولدات، إنترنت، ومياه' },
+  { id: 'exp-cat-4', name: 'مشتريات مستهلكات ونثريات', description: 'علب النظارات، مناديل تنظيف، أكياس، ومطبوعات' },
+  { id: 'exp-cat-5', name: 'ضيافة وتسويق', description: 'ضيافة العملاء وإعلانات المركز الترويجية' }
+];
+
 export const SADA_CENTER_INFO: CenterInfo = {
-  name: ENV_CONFIG.storeName,
-  shortName: 'صدى للبصريات',
-  city: ENV_CONFIG.city,
-  address: `${ENV_CONFIG.city} - ${ENV_CONFIG.location} (بجانب كبرى المستشفيات والمراكز التخصصية)`,
-  phone: ENV_CONFIG.phone,
-  whatsapp: ENV_CONFIG.whatsapp,
+  name: 'المبرزي للبصريات والسمعيات',
+  shortName: 'المبرزي للبصريات والسمعيات',
+  city: 'صنعاء',
+  address: 'صنعاء - شارع الزبيري (المركز الرئيسي) / فرع حدة',
+  phone: '733367588',
+  whatsapp: '967770375650',
   workingHours: 'السبت - الخميس: 9:00 صباحاً - 9:30 مساءً | الجمعة: 4:00 عصراً - 9:00 مساءً'
 };
 
@@ -478,7 +437,7 @@ export const INITIAL_RECEIPTS: ReceiptVoucher[] = [
     amountYER: 20000,
     category: 'مبيعات نظارات',
     referenceInvoiceId: 'INV-2026-089',
-    receivedBy: 'أمين الصندوق - صدى الزبيري',
+    receivedBy: 'أمين الصندوق - المبرزي الزبيري',
     notes: 'دفعة مقدمة لنظارة طبية'
   },
   {
@@ -505,13 +464,13 @@ export const INITIAL_CAMPAIGNS: AIDACampaign[] = [
     aidaContent: {
       attention: 'هل تشعر بصداع مسائي وحرقة في العين بعد ساعات العمل على الجوال واللابتوب؟',
       interest: 'أكثر من 80% من سكان صنعاء يقضون أكثر من 7 ساعات أمام الشاشات مما يجهد شبكية العين ويسرع ضعف البصر.',
-      desire: 'في مركز صدى للبصريات (شارع الزبيري)، نوفر لك عدسات الحماية الرقمية الأصلية Blue-Cut مع فحص كمبيوتري دقيق يعيد لعينيك الراحة التامة وخفة الوزن الفائقة.',
+      desire: 'في المبرزي للبصريات (شارع الزبيري)، نوفر لك عدسات الحماية الرقمية الأصلية Blue-Cut مع فحص كمبيوتري دقيق يعيد لعينيك الراحة التامة وخفة الوزن الفائقة.',
       action: 'احجز فحصك الآن عبر واتساب 770375650 واحصل على خصم 20% على الإطارات الطبية المرنة هذا الأسبوع!'
     },
     socialCopy: {
-      whatsappStatus: '👓 عينك أمانتك! تخلص من إجهاد الشاشات والصداع مع عدسات Blue-Cut الأصلية في مركز صدى للبصريات (صنعاء - شارع الزبيري). احجز فحصك الكمبيوتري الآن: 770375650 📲',
-      facebookPost: 'لأن ساعات العمل والدراسة في صنعاء تطلب تركيزاً بصرياً عالياً.. لا تدع إجهاد الشاشات يسرق راحتك!\nفي مركز صدى للبصريات والسمعيات نوفر لك:\n✅ فحص نظر كمبيوتري فائق الدقة\n✅ عدسات حماية رقمية Blue-Cut ألمانية مانعة للانعكاس\n✅ إطارات مرنة وخفيفة الوزن لكافة الأذواق\n📍 زورونا في صنعاء - شارع الزبيري\n📞 للاستفسار والحجز: 733367588 | واتساب: 770375650',
-      instagramCaption: 'أناقة الرؤية وراحة عينيك تبدأ من هنا ✨👓 تشكيلة حديثة من الإطارات الطبية وعدسات الحماية الرقمية لدى #مركز_صدى_للبصريات_والسمعيات في #صنعاء شارع الزبيري. تواصل معنا عبر الواتساب 770375650'
+      whatsappStatus: '👓 عينك أمانتك! تخلص من إجهاد الشاشات والصداع مع عدسات Blue-Cut الأصلية في المبرزي للبصريات (صنعاء - شارع الزبيري). احجز فحصك الكمبيوتري الآن: 770375650 📲',
+      facebookPost: 'لأن ساعات العمل والدراسة في صنعاء تطلب تركيزاً بصرياً عالياً.. لا تدع إجهاد الشاشات يسرق راحتك!\nفي المبرزي للبصريات والسمعيات نوفر لك:\n✅ فحص نظر كمبيوتري فائق الدقة\n✅ عدسات حماية رقمية Blue-Cut ألمانية مانعة للانعكاس\n✅ إطارات مرنة وخفيفة الوزن لكافة الأذواق\n📍 زورونا في صنعاء - شارع الزبيري\n📞 للاستفسار والحجز: 733367588 | واتساب: 770375650',
+      instagramCaption: 'أناقة الرؤية وراحة عينيك تبدأ من هنا ✨👓 تشكيلة حديثة من الإطارات الطبية وعدسات الحماية الرقمية لدى #المبرزي_للبصريات_والسمعيات في #صنعاء شارع الزبيري. تواصل معنا عبر الواتساب 770375650'
     },
     financials: {
       campaignBudgetYER: 35000,
@@ -535,13 +494,13 @@ export const INITIAL_CAMPAIGNS: AIDACampaign[] = [
     aidaContent: {
       attention: 'كم من لحظة عائلية وضحكة دافئة تفوتك في مجالس الأهل بسبب صعوبة تمييز الكلمات؟',
       interest: 'ضعف السمع ليس قدراً محتوماً، ومع التطور التكنولوجي لم تعد بحاجة لأجهزة ظاهرة أو مزعجة.',
-      desire: 'سماعات صدى الرقمية المخفية تماماً (CIC) تصمم بقياس مجرى أذنك بدقة، لا يراها أحد وتمنحك صوتاً طبيعياً ونقياً كأنك تسمع للمرة الأولى.',
-      action: 'أعد وصل ما انقطع.. زُر مركز صدى للسمعيات في شارع الزبيري لإجراء تخطيط سمع مجاني واستشارة فنية متخصصة. واتساب: 770375650'
+      desire: 'سماعات المبرزي الرقمية المخفية تماماً (CIC) تصمم بقياس مجرى أذنك بدقة، لا يراها أحد وتمنحك صوتاً طبيعياً ونقياً كأنك تسمع للمرة الأولى.',
+      action: 'أعد وصل ما انقطع.. زُر المبرزي للسمعيات في شارع الزبيري لإجراء تخطيط سمع مجاني واستشارة فنية متخصصة. واتساب: 770375650'
     },
     socialCopy: {
-      whatsappStatus: '🦻 لا تجعل من تحب يشعر بالعزلة.. سماعات صدى الرقمية المخفية تماماً تعيد صوت الحياة بأعلى نقاء. فحص تخطيط سمع وتجربة مجانية. صنعاء - شارع الزبيري 📞 733367588 / واتساب: 770375650',
-      facebookPost: 'لآبائنا وأمهاتنا وكل غالي على قلوبنا.. صوتكم هو بهجة البيت!\nإذا لاحظت أن والدك يطلب تكرار الكلام أو يرفع صوت التلفاز، فنحن في مركز صدى للبصريات والسمعيات نقدم لكم الحل الإنساني الأرقى:\n⭐ سماعات رقمية مخفية تماماً داخل مجرى الأذن (CIC)\n⭐ تقنية عزل الضوضاء والتركيز على صوت المتحدث\n⭐ فحص وتخطيط سمع نقي داخل غرفة معزولة\n📍 صنعاء - شارع الزبيري\n📲 احجز موعد الاستشارة الفنية: 770375650 | 733367588',
-      instagramCaption: 'استمع لصوت الحياة من جديد 🤍 سماعات طبية رقمية مخفية تماماً بدون إحراج، مع ضمان وصيانة متكاملة. #مركز_صدى_للبصريات_والسمعيات #صنعاء #شارع_الزبيري'
+      whatsappStatus: '🦻 لا تجعل من تحب يشعر بالعزلة.. سماعات المبرزي الرقمية المخفية تماماً تعيد صوت الحياة بأعلى نقاء. فحص تخطيط سمع وتجربة مجانية. صنعاء - شارع الزبيري 📞 733367588 / واتساب: 770375650',
+      facebookPost: 'لآبائنا وأمهاتنا وكل غالي على قلوبنا.. صوتكم هو بهجة البيت!\nإذا لاحظت أن والدك يطلب تكرار الكلام أو يرفع صوت التلفاز، فنحن في المبرزي للبصريات والسمعيات نقدم لكم الحل الإنساني الأرقى:\n⭐ سماعات رقمية مخفية تماماً داخل مجرى الأذن (CIC)\n⭐ تقنية عزل الضوضاء والتركيز على صوت المتحدث\n⭐ فحص وتخطيط سمع نقي داخل غرفة معزولة\n📍 صنعاء - شارع الزبيري\n📲 احجز موعد الاستشارة الفنية: 770375650 | 733367588',
+      instagramCaption: 'استمع لصوت الحياة من جديد 🤍 سماعات طبية رقمية مخفية تماماً بدون إحراج، مع ضمان وصيانة متكاملة. #المبرزي_للبصريات_والسمعيات #صنعاء #شارع_الزبيري'
     },
     financials: {
       campaignBudgetYER: 50000,
@@ -730,10 +689,10 @@ export const INITIAL_STAFF: StaffMember[] = [
     name: 'محسن السقاف (المدير والمحاسب المالي)',
     role: 'admin',
     roleLabel: 'مدير عام ومحاسب مالي',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     phone: '733367588',
-    email: 'admin@sada-optics.ye',
+    email: 'admin@mabarzi-optics.ye',
     salaryYER: 380000,
     shift: 'دوام كامل',
     workingHours: '9:00 ص - 9:00 م',
@@ -745,11 +704,11 @@ export const INITIAL_STAFF: StaffMember[] = [
     id: 'staff-02',
     name: 'د. فهد عبدالجليل العبسي',
     role: 'branch_manager',
-    roleLabel: 'مدير فرع الزبيري واستشاري بصريات',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    roleLabel: 'مدير الفرع واستشاري بصريات',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     phone: '770375650',
-    email: 'zubairi.mgr@sada-optics.ye',
+    email: 'mgr@mabarzi-optics.ye',
     salaryYER: 320000,
     shift: 'دوام كامل',
     workingHours: '9:30 ص - 8:30 م',
@@ -762,8 +721,8 @@ export const INITIAL_STAFF: StaffMember[] = [
     name: 'أحمد عبدالكريم الصبري',
     role: 'sales',
     roleLabel: 'مسؤول مبيعات وكاشير',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     phone: '774411223',
     salaryYER: 180000,
     shift: 'فترة صباحية',
@@ -777,8 +736,8 @@ export const INITIAL_STAFF: StaffMember[] = [
     name: 'المهندس وسيم قائد الحبيشي',
     role: 'technician',
     roleLabel: 'فني ورشة وتجهيز عدسات وصيانة سمعيات',
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     phone: '775588990',
     salaryYER: 220000,
     shift: 'فترة مسائية',
@@ -792,29 +751,14 @@ export const INITIAL_STAFF: StaffMember[] = [
     name: 'ماجد علي الذماري',
     role: 'branch_manager',
     roleLabel: 'مدير فرع حدة',
-    branchId: 'br-hadda',
-    branchName: 'فرع حدة - صنعاء',
+    branchId: 'br-mabarzi-hadda',
+    branchName: 'فرع حدة - المبرزي للبصريات',
     phone: '772233114',
     salaryYER: 280000,
     shift: 'دوام كامل',
     workingHours: '10:00 ص - 9:00 م',
     maxAdvanceLimitYER: 100000,
     currentAdvanceBalanceYER: 0,
-    active: true
-  },
-  {
-    id: 'staff-06',
-    name: 'منير سلطان التهامي',
-    role: 'branch_manager',
-    roleLabel: 'مدير فرع الحديدة',
-    branchId: 'br-hodeidah',
-    branchName: 'فرع الحديدة - شارع الميناء',
-    phone: '771239988',
-    salaryYER: 260000,
-    shift: 'دوام كامل',
-    workingHours: '8:30 ص - 8:30 م',
-    maxAdvanceLimitYER: 90000,
-    currentAdvanceBalanceYER: 25000,
     active: true
   }
 ];
@@ -826,9 +770,9 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     title: 'أجور قص وتركيب عدسات بالورشة (دفعة 15 إطار)',
     category: 'قص وتركيب عدسات بالورشة',
     amountYER: 18000,
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
-    paidFromChannel: 'صندوق فرع الزبيري الرئيسي (كاشير المبيعات)',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    paidFromChannel: 'صندوق كاشير المبيعات الرئيسي - الزبيري',
     recordedBy: 'المهندس وسيم الحبيشي',
     notes: 'قص عدسات بلوكت وفوتوغراي لإطارات الحفظ'
   },
@@ -836,10 +780,10 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     id: 'exp-02',
     date: '2026-10-14',
     title: 'شراء أدوات صيانة ومفكات دقيقة ومسامير تثبيت شنابر',
-    category: 'صيانة ومعدات',
+    category: 'صيانة ومعدات الورشة',
     amountYER: 9500,
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     paidFromChannel: 'صندوق ورشة الصيانة والدعم الفني',
     recordedBy: 'أمين الصندوق',
     notes: 'علبة مسامير متنوعة ومفكات مغناطيسية للنظارات بدون إطار'
@@ -847,11 +791,11 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
   {
     id: 'exp-03',
     date: '2026-10-12',
-    title: 'سداد فاتورة الإنترنت والمولد الكهربائي للفرع',
-    category: 'إيجار ومرافق',
+    title: 'سداد فاتورة الإنترنت والمولد الكهربائي للمقر',
+    category: 'إيجار ومرافق المقر',
     amountYER: 35000,
-    branchId: 'br-zubairi',
-    branchName: 'فرع الزبيري الرئيسي - صنعاء',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     paidFromChannel: 'بنك الكريمي للتمويل الأصغر الإسلامي',
     recordedBy: 'المحاسب المالي',
     notes: 'اشتراك نت ألياف ومولد خط تجاري لضمان استمرار أجهزة الفحص'
@@ -862,11 +806,11 @@ export const INITIAL_EXPENSES: ExpenseItem[] = [
     title: 'طباعة بروشورات توعية بحماية العين وفحص السمع',
     category: 'ضيافة وتسويق',
     amountYER: 14000,
-    branchId: 'br-hadda',
-    branchName: 'فرع حدة - صنعاء',
+    branchId: 'br-mabarzi-hadda',
+    branchName: 'فرع حدة - المبرزي للبصريات',
     paidFromChannel: 'صندوق فرع حدة',
     recordedBy: 'ماجد الذماري',
-    notes: 'بروشورات إرشادية لزوار المركز ونقابة المعلمين'
+    notes: 'بروشورات إرشادية لزوار المركز'
   }
 ];
 
@@ -1071,5 +1015,33 @@ export const INITIAL_AUDIT_ALERTS: AuditAlert[] = [
     isResolved: false
   }
 ];
+
+export const DEFAULT_CURRENCY_CONFIGS: CurrencyConfig[] = [
+  {
+    code: 'YER',
+    name: 'ريال يمني',
+    symbol: 'ر.ي',
+    rateToYER: 1,
+    isBase: true,
+    updatedAt: '2026-10-18'
+  },
+  {
+    code: 'SAR',
+    name: 'ريال سعودي',
+    symbol: 'ر.س',
+    rateToYER: 140, // صنعاء - سعر الصرف الافتراضي للريال السعودي
+    isBase: false,
+    updatedAt: '2026-10-18'
+  },
+  {
+    code: 'USD',
+    name: 'دولار أمريكي',
+    symbol: '$',
+    rateToYER: 535, // صنعاء - سعر الصرف الافتراضي للدولار الأمريكي
+    isBase: false,
+    updatedAt: '2026-10-18'
+  }
+];
+
 
 

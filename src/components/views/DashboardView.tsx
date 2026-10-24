@@ -29,6 +29,7 @@ import {
   AuditAlert,
   BankDepositConfirmation,
   StaffAdvanceRecord,
+  CustomerGroupItem,
   AppNavTab,
   UserRole
 } from '../../types';
@@ -40,6 +41,7 @@ interface DashboardViewProps {
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   branches: BranchItem[];
+  customerGroups?: CustomerGroupItem[];
   auditAlerts?: AuditAlert[];
   bankDeposits?: BankDepositConfirmation[];
   advances?: StaffAdvanceRecord[];
@@ -58,6 +60,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   cashTills,
   bankAccounts,
   branches,
+  customerGroups = [],
   auditAlerts = [],
   bankDeposits = [],
   advances = [],
@@ -122,20 +125,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2 mb-1.5">
               <Badge variant="sky">
                 {selectedBranchId === 'all'
-                  ? 'كافة فروع صنعاء'
+                  ? 'كافة فروع المبرزي المعتمدة'
                   : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المحدد'}
               </Badge>
               <span className="text-xs text-slate-400">· تقرير العمليات المالية التراكمية</span>
             </div>
             <h3 className="text-lg sm:text-2xl font-black text-white">
-              مركز صدى للبصريات والسمعيات
+              نظام المبرزي للبصريات والسمعيات
             </h3>
             <p className="text-xs text-slate-400 mt-1 max-w-xl">
               إدارة احترافية متكاملة للمبيعات وفحوصات النظر الكمبيوتري وتخطيط السمع وتجهيزات الورشة.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-center">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            <button
+              onClick={() => onNavigateTab('branches')}
+              className="py-2.5 px-3 rounded-2xl bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              title="إدارة وتعديل الفروع ومجموعات العملاء والقوائم المنسدلة"
+            >
+              <Building2 className="w-4 h-4 text-indigo-400" />
+              <span>إدارة القوائم ({branches.length} فروع / {customerGroups.length} مجموعات)</span>
+            </button>
             <button
               onClick={onOpenNewInvoice}
               className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold text-xs shadow-lg shadow-sky-600/20 transition cursor-pointer flex items-center gap-2 active:scale-95"
@@ -369,6 +380,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-sm font-black text-teal-300 font-mono tabular-nums">
                 {filteredExams.filter((e) => e.examType === 'audiometry_hearing').length}
               </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Master Data & Dropdowns Manager Hub */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="font-bold text-white text-sm">إدارة القوائم المنسدلة والعناصر الأساسية للنظام</h4>
+              <p className="text-[11px] text-slate-400">
+                التحكم المرن في الفروع، الصناديق النقدية، وتصنيفات ومجموعات العملاء مع التحديث الفوري للتخزين المحلي
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigateTab('branches')}
+            className="py-1.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto shadow-md active:scale-95"
+          >
+            <span>فتح لوحة إدارة القوائم المنسدلة</span>
+            <ArrowRight className="w-3.5 h-3.5 rotate-180" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+          {/* Active Branches */}
+          <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-white flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-sky-400" />
+                <span>الفروع المعتمدة والنشطة حالياً ({branches.length})</span>
+              </span>
+              <button
+                onClick={() => onNavigateTab('branches')}
+                className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+              >
+                + إضافة / تعديل / حذف
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {branches.map((b) => (
+                <span
+                  key={b.id}
+                  className="px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-[11px] font-medium flex items-center gap-1.5"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span>{b.name}</span>
+                  {b.isMain && <span className="text-[9px] text-sky-400 font-bold">(رئيسي)</span>}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Customer Groups */}
+          <div className="bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-white flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-indigo-400" />
+                <span>مجموعات وتصنيفات العملاء وسياسات الخصم ({customerGroups.length})</span>
+              </span>
+              <button
+                onClick={() => onNavigateTab('branches')}
+                className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer"
+              >
+                + إضافة / تعديل / حذف
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {customerGroups.map((g) => (
+                <span
+                  key={g.id}
+                  className="px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-[11px] font-medium flex items-center gap-1.5"
+                >
+                  <span>{g.name}</span>
+                  <span className="text-[10px] text-emerald-400 font-mono font-bold">({g.discountPercentage || 0}%)</span>
+                </span>
+              ))}
             </div>
           </div>
         </div>

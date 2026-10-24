@@ -15,7 +15,10 @@ import {
   RefreshCw,
   Search,
   Check,
-  X
+  X,
+  Users,
+  Tag,
+  RotateCcw
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
@@ -25,6 +28,8 @@ import {
   CashTillItem,
   BankAccountItem,
   BankDepositConfirmation,
+  CustomerGroupItem,
+  ExpenseCategoryItem,
   UserRole,
   CenterInfo
 } from '../../types';
@@ -34,6 +39,8 @@ interface BranchesBanksViewProps {
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   bankDeposits: BankDepositConfirmation[];
+  customerGroups?: CustomerGroupItem[];
+  expenseCategories?: ExpenseCategoryItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
   onAddBranch: (b: BranchItem) => void;
@@ -45,6 +52,13 @@ interface BranchesBanksViewProps {
   onUpdateBankAccount: (a: BankAccountItem) => void;
   onConfirmDeposit: (id: string) => void;
   onAddBankDeposit: (dep: BankDepositConfirmation) => void;
+  onAddCustomerGroup?: (g: CustomerGroupItem) => void;
+  onUpdateCustomerGroup?: (g: CustomerGroupItem) => void;
+  onDeleteCustomerGroup?: (id: string) => void;
+  onAddExpenseCategory?: (c: ExpenseCategoryItem) => void;
+  onUpdateExpenseCategory?: (c: ExpenseCategoryItem) => void;
+  onDeleteExpenseCategory?: (id: string) => void;
+  onResetAllDropdowns?: () => void;
   onRegisterTillVariance?: (tillName: string, expected: number, actual: number, note: string) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -54,6 +68,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   cashTills,
   bankAccounts,
   bankDeposits,
+  customerGroups = [],
+  expenseCategories = [],
   center,
   currentUserRole,
   onAddBranch,
@@ -65,10 +81,27 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onUpdateBankAccount,
   onConfirmDeposit,
   onAddBankDeposit,
+  onAddCustomerGroup,
+  onUpdateCustomerGroup,
+  onDeleteCustomerGroup,
+  onAddExpenseCategory,
+  onUpdateExpenseCategory,
+  onDeleteExpenseCategory,
+  onResetAllDropdowns,
   onRegisterTillVariance,
   onShowToast
 }) => {
-  const [activeTab, setActiveTab] = useState<'branches' | 'tills' | 'banks' | 'deposits'>('branches');
+  const [activeTab, setActiveTab] = useState<'branches' | 'tills' | 'banks' | 'deposits' | 'groups' | 'expense_cats'>('branches');
+
+  // Expense Categories State
+  const [showAddExpenseCatModal, setShowAddExpenseCatModal] = useState(false);
+  const [editingExpenseCat, setEditingExpenseCat] = useState<ExpenseCategoryItem | null>(null);
+  const [expenseCatToDelete, setExpenseCatToDelete] = useState<ExpenseCategoryItem | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+
+  // Dropdown Reset Modal State
+  const [showResetDropdownsConfirmModal, setShowResetDropdownsConfirmModal] = useState(false);
 
   // Branch Modals
   const [showAddBranchModal, setShowAddBranchModal] = useState(false);
@@ -112,12 +145,96 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Bank Form Fields
   const [bankName, setBankName] = useState('');
   const [bankAccNum, setBankAccNum] = useState('');
-  const [bankHolder, setBankHolder] = useState('مركز صدى للبصريات والسمعيات');
+  const [bankHolder, setBankHolder] = useState('المبرزي للبصريات والسمعيات');
   const [bankBalance, setBankBalance] = useState<number>(0);
 
   // Filter for deposits screen
   const [depositFilterStatus, setDepositFilterStatus] = useState<'all' | 'مؤكد ومطابق' | 'بانتظار التأكيد' | 'مرفوض/غير مطابق'>('all');
   const [depositSearch, setDepositSearch] = useState('');
+
+  // Customer Group Form & Modals State
+  const [showAddGroupModal, setShowAddGroupModal] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<CustomerGroupItem | null>(null);
+  const [groupToDelete, setGroupToDelete] = useState<CustomerGroupItem | null>(null);
+  const [gName, setGName] = useState('');
+  const [gDiscount, setGDiscount] = useState<number>(0);
+  const [gBranchId, setGBranchId] = useState('all');
+  const [gDescription, setGDescription] = useState('');
+
+  const handleOpenEditGroup = (g: CustomerGroupItem) => {
+    setEditingGroup(g);
+    setGName(g.name);
+    setGDiscount(g.discountPercentage || 0);
+    setGBranchId(g.branchId || 'all');
+    setGDescription(g.description || '');
+  };
+
+  const handleSaveGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gName.trim()) return;
+
+    const b = branches.find((item) => item.id === gBranchId);
+    const branchName = gBranchId === 'all' ? 'كافة الفروع' : b?.name || 'فرع محدد';
+
+    if (editingGroup) {
+      const updated: CustomerGroupItem = {
+        ...editingGroup,
+        name: gName.trim(),
+        discountPercentage: gDiscount,
+        branchId: gBranchId,
+        branchName,
+        description: gDescription.trim()
+      };
+      if (onUpdateCustomerGroup) onUpdateCustomerGroup(updated);
+      onShowToast(`تم تحديث مجموعة العملاء: ${updated.name}`, 'success');
+      setEditingGroup(null);
+    } else {
+      const newG: CustomerGroupItem = {
+        id: `grp-${Date.now()}`,
+        name: gName.trim(),
+        discountPercentage: gDiscount,
+        branchId: gBranchId,
+        branchName,
+        description: gDescription.trim()
+      };
+      if (onAddCustomerGroup) onAddCustomerGroup(newG);
+      onShowToast(`تمت إضافة مجموعة العملاء الجديدة: ${newG.name}`, 'success');
+      setShowAddGroupModal(false);
+    }
+
+    setGName('');
+    setGDiscount(0);
+    setGBranchId('all');
+    setGDescription('');
+  };
+
+  const handleSaveExpenseCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catName.trim()) return;
+
+    if (editingExpenseCat) {
+      const updated: ExpenseCategoryItem = {
+        ...editingExpenseCat,
+        name: catName.trim(),
+        description: catDesc.trim() || undefined
+      };
+      if (onUpdateExpenseCategory) onUpdateExpenseCategory(updated);
+      onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name}`, 'success');
+      setEditingExpenseCat(null);
+    } else {
+      const newCat: ExpenseCategoryItem = {
+        id: `cat-${Date.now()}`,
+        name: catName.trim(),
+        description: catDesc.trim() || undefined
+      };
+      if (onAddExpenseCategory) onAddExpenseCategory(newCat);
+      onShowToast(`تمت إضافة تصنيف المصروفات: ${newCat.name}`, 'success');
+      setShowAddExpenseCatModal(false);
+    }
+
+    setCatName('');
+    setCatDesc('');
+  };
 
   // Open Edit Branch
   const handleOpenEditBranch = (b: BranchItem) => {
@@ -314,7 +431,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     <div className="space-y-4">
       {/* Top Segmented Navigation */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto">
           <button
             onClick={() => setActiveTab('branches')}
             className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
@@ -324,6 +441,17 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             }`}
           >
             <span>الفروع ({branches.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('groups')}
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+              activeTab === 'groups'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white bg-slate-950/60'
+            }`}
+          >
+            <span>مجموعات العملاء ({customerGroups.length})</span>
           </button>
 
           <button
@@ -349,6 +477,17 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('expense_cats')}
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+              activeTab === 'expense_cats'
+                ? 'bg-rose-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white bg-slate-950/60'
+            }`}
+          >
+            <span>تصنيفات المصروفات ({expenseCategories.length})</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('deposits')}
             className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
               activeTab === 'deposits'
@@ -360,8 +499,19 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           </button>
         </div>
 
-        {/* Primary Action Button by Tab */}
-        <div>
+        {/* Action Controls & Master Dropdown Reset */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {currentUserRole === 'admin' && onResetAllDropdowns && (
+            <button
+              onClick={() => setShowResetDropdownsConfirmModal(true)}
+              className="py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 transition cursor-pointer text-xs flex items-center gap-1.5 font-bold shadow-sm"
+              title="تطهير القوائم القديمة وتهيئتها وفق هوية المبرزي للبصريات والسمعيات"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+              <span className="hidden sm:inline">تطهير وتهيئة القوائم (المبرزي)</span>
+              <span className="sm:hidden">تهيئة القوائم</span>
+            </button>
+          )}
           {activeTab === 'branches' && currentUserRole === 'admin' && (
             <button
               onClick={() => {
@@ -377,6 +527,23 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>إضافة فرع جديد</span>
+            </button>
+          )}
+
+          {activeTab === 'groups' && (
+            <button
+              onClick={() => {
+                setEditingGroup(null);
+                setGName('');
+                setGDiscount(0);
+                setGBranchId('all');
+                setGDescription('');
+                setShowAddGroupModal(true);
+              }}
+              className="py-2 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة تصنيف / مجموعة عملاء</span>
             </button>
           )}
 
@@ -409,6 +576,21 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>إضافة حساب مصرفي</span>
+            </button>
+          )}
+
+          {activeTab === 'expense_cats' && (
+            <button
+              onClick={() => {
+                setEditingExpenseCat(null);
+                setCatName('');
+                setCatDesc('');
+                setShowAddExpenseCatModal(true);
+              }}
+              className="py-2 px-4 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة تصنيف مصروف</span>
             </button>
           )}
 
@@ -476,15 +658,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
-                    {!b.isMain && (
-                      <button
-                        onClick={() => setBranchToDelete(b)}
-                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
-                        title="حذف الفرع"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      onClick={() => setBranchToDelete(b)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                      title="حذف الفرع نهائياً من القوائم"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 )}
               </div>
@@ -727,6 +907,169 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. Customer Groups Management Section */}
+      {activeTab === 'groups' && (
+        <div className="space-y-4">
+          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div>
+              <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                <span>إدارة مجموعات وتصنيفات العملاء وسياسات الخصم في القوائم المنسدلة</span>
+              </h4>
+              <p className="text-slate-400 text-xs mt-1">
+                تتيح لك هذه الواجهة إضافة تصنيفات جديدة، تعديل نسب الخصم التلقائي، أو حذف أي تصنيف قديم وغير مطلوب لتختفي فوراً من جميع شاشات النظام وفواتير المبيعات.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge variant="indigo">{customerGroups.length} تصنيفات معتمدة</Badge>
+              <button
+                onClick={() => {
+                  setEditingGroup(null);
+                  setGName('');
+                  setGDiscount(0);
+                  setGBranchId('all');
+                  setGDescription('');
+                  setShowAddGroupModal(true);
+                }}
+                className="py-1.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ إضافة تصنيف</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {customerGroups.map((g) => (
+              <div
+                key={g.id}
+                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                        <Users className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-white text-sm">{g.name}</h4>
+                        <span className="text-[10px] text-slate-400">
+                          {g.branchName || (g.branchId === 'all' ? 'شامل لكافة الفروع' : 'فرع محدد')}
+                        </span>
+                      </div>
+                    </div>
+                    <Badge variant={g.discountPercentage && g.discountPercentage > 0 ? 'emerald' : 'slate'}>
+                      خصم {g.discountPercentage || 0}%
+                    </Badge>
+                  </div>
+
+                  <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60 text-xs text-slate-400 min-h-[50px]">
+                    <p className="line-clamp-2 text-[11px] text-slate-300">
+                      {g.description || 'لا يوجد وصف مخصص لهذه المجموعة'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-2">
+                  <button
+                    onClick={() => handleOpenEditGroup(g)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-sky-300 transition cursor-pointer"
+                    title="تعديل تصنيف المجموعة"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setGroupToDelete(g)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    title="حذف المجموعة من القوائم"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 6. EXPENSE CATEGORIES TAB */}
+      {activeTab === 'expense_cats' && (
+        <div className="space-y-4">
+          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+            <div>
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Tag className="w-4 h-4 text-rose-400" />
+                <span>إدارة تصنيفات المصروفات الحرة والديناميكية</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                جميع التصنيفات مفتوحة بالكامل بدون أي قيود مسبقة. يمكنك إضافة وتعديل وحذف أي تصنيف فوراً ليظهر في شاشة المصروفات وسندات الصرف لكافة الفروع.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setEditingExpenseCat(null);
+                setCatName('');
+                setCatDesc('');
+                setShowAddExpenseCatModal(true);
+              }}
+              className="py-2 px-3.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ إضافة تصنيف</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+            {expenseCategories.map((cat) => (
+              <div
+                key={cat.id}
+                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                        <Tag className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-white text-sm">{cat.name}</h4>
+                        <span className="text-[10px] text-slate-400">تصنيف تشغيلي ديناميكي</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60 text-xs text-slate-400 min-h-[50px]">
+                    <p className="line-clamp-2 text-[11px] text-slate-300">
+                      {cat.description || 'تصنيف مصروفات مفتوح ومرن لعمليات المركز'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-2">
+                  <button
+                    onClick={() => {
+                      setEditingExpenseCat(cat);
+                      setCatName(cat.name);
+                      setCatDesc(cat.description || '');
+                    }}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-sky-300 transition cursor-pointer"
+                    title="تعديل التصنيف"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setExpenseCatToDelete(cat)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    title="حذف التصنيف"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -1024,7 +1367,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="text"
               value={bankHolder}
               onChange={(e) => setBankHolder(e.target.value)}
-              placeholder="مركز صدى للبصريات والسمعيات"
+              placeholder="المبرزي للبصريات والسمعيات"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             />
           </div>
@@ -1173,7 +1516,201 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           }}
           title="حذف الفرع"
           itemName={branchToDelete.name}
-          warningText="هل أنت متأكد من حذف هذا الفرع؟ يرجى التأكد من تسوية ونقل أي صناديق أو أرصدة مرتبطة به مسبقاً."
+          warningText="هل أنت متأكد من حذف هذا الفرع؟ سيتم حذفه من كافة القوائم المنسدلة وشاشات النظام فوراً."
+        />
+      )}
+
+      {/* Modal: Add/Edit Customer Group */}
+      <Modal
+        isOpen={showAddGroupModal || !!editingGroup}
+        onClose={() => {
+          setShowAddGroupModal(false);
+          setEditingGroup(null);
+        }}
+        title={editingGroup ? 'تعديل مجموعة العملاء' : 'إضافة تصنيف / مجموعة عملاء جديدة'}
+        subtitle="تظهر الخيارات المضافة هنا تلقائياً في جميع القوائم المنسدلة وشاشات الفواتير"
+        maxWidth="sm"
+      >
+        <form onSubmit={handleSaveGroup} className="space-y-3 text-right text-xs">
+          <div>
+            <label className="block text-slate-300 mb-1">اسم المجموعة / التصنيف:</label>
+            <input
+              type="text"
+              required
+              value={gName}
+              onChange={(e) => setGName(e.target.value)}
+              placeholder="مثال: عملاء تأمين صحي، عملاء VIP، عملاء كبار السن..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white focus:outline-none focus:border-indigo-500 font-bold"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-slate-300 mb-1">نسبة الخصم التلقائي (%):</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={gDiscount}
+                onChange={(e) => setGDiscount(Number(e.target.value))}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-300 mb-1">الفرع المتاح فيه:</label>
+              <select
+                value={gBranchId}
+                onChange={(e) => setGBranchId(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+              >
+                <option value="all">كافة الفروع</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">الوصف والشروط (اختياري):</label>
+            <textarea
+              rows={2}
+              value={gDescription}
+              onChange={(e) => setGDescription(e.target.value)}
+              placeholder="مثال: خصم خاص لمنتسبي النقابة، أو الشركاء المتعاقدين..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddGroupModal(false);
+                setEditingGroup(null);
+              }}
+              className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+            >
+              {editingGroup ? 'حفظ التعديلات' : 'إضافة المجموعة'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Customer Group Confirm Modal */}
+      {groupToDelete && (
+        <ConfirmDeleteModal
+          isOpen={!!groupToDelete}
+          onClose={() => setGroupToDelete(null)}
+          onConfirm={() => {
+            if (onDeleteCustomerGroup) {
+              onDeleteCustomerGroup(groupToDelete.id);
+            }
+            onShowToast(`تم حذف مجموعة العملاء: ${groupToDelete.name}`, 'info');
+            setGroupToDelete(null);
+          }}
+          title="حذف تصنيف مجموعة العملاء"
+          itemName={groupToDelete.name}
+          warningText="هل أنت متأكد من حذف هذه المجموعة؟ سيتم حذفها نهائياً وإزالتها من جميع القوائم المنسدلة في الفواتير وشاشات النظام."
+        />
+      )}
+
+      {/* Modal: Add/Edit Expense Category */}
+      <Modal
+        isOpen={showAddExpenseCatModal || !!editingExpenseCat}
+        onClose={() => {
+          setShowAddExpenseCatModal(false);
+          setEditingExpenseCat(null);
+        }}
+        title={editingExpenseCat ? 'تعديل تصنيف المصروفات' : 'إضافة تصنيف مصروفات جديد'}
+        subtitle="تظهر الخيارات المضافة هنا تلقائياً في قائمة تصنيفات المصروفات مع إمكانية التحرير الحر"
+        maxWidth="sm"
+      >
+        <form onSubmit={handleSaveExpenseCategory} className="space-y-3 text-right text-xs">
+          <div>
+            <label className="block text-slate-300 mb-1">اسم تصنيف المصروف:</label>
+            <input
+              type="text"
+              required
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              placeholder="مثال: إيجار المقرات، فواتير كهرباء وطاقة، أدوات ورشة..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white focus:outline-none focus:border-rose-500 font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">وصف التصنيف (اختياري):</label>
+            <textarea
+              rows={2}
+              value={catDesc}
+              onChange={(e) => setCatDesc(e.target.value)}
+              placeholder="وصف طبيعة البنود المندرجة تحت هذا التصنيف..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddExpenseCatModal(false);
+                setEditingExpenseCat(null);
+              }}
+              className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="py-2 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+            >
+              {editingExpenseCat ? 'حفظ التعديلات' : 'إضافة التصنيف'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Expense Category Confirm Modal */}
+      {expenseCatToDelete && (
+        <ConfirmDeleteModal
+          isOpen={!!expenseCatToDelete}
+          onClose={() => setExpenseCatToDelete(null)}
+          onConfirm={() => {
+            if (onDeleteExpenseCategory) {
+              onDeleteExpenseCategory(expenseCatToDelete.id);
+            }
+            onShowToast(`تم حذف تصنيف المصروفات: ${expenseCatToDelete.name}`, 'info');
+            setExpenseCatToDelete(null);
+          }}
+          title="حذف تصنيف المصروفات"
+          itemName={expenseCatToDelete.name}
+          warningText="هل أنت متأكد من حذف هذا التصنيف؟ سيتم إزالته من القائمة المنسدلة للمصروفات، ويمكنك كتابته يدوياً في أي وقت."
+        />
+      )}
+
+      {/* Reset All Dropdowns Confirmation Modal */}
+      {showResetDropdownsConfirmModal && (
+        <ConfirmDeleteModal
+          isOpen={showResetDropdownsConfirmModal}
+          onClose={() => setShowResetDropdownsConfirmModal(false)}
+          onConfirm={() => {
+            if (onResetAllDropdowns) {
+              onResetAllDropdowns();
+            }
+            setShowResetDropdownsConfirmModal(false);
+          }}
+          title="تطهير وتهيئة القوائم المنسدلة (المبرزي للبصريات والسمعيات)"
+          itemName="جميع القوائم المنسدلة"
+          warningText="سيتم مسح أي بقايا للقوائم القديمة المقيدة وإعادة ضبط خيارات الفروع والمجموعات والصناديق والمصارف وتصنيفات المصروفات بهوية نقية ومرنة تابعة لـ (المبرزي للبصريات والسمعيات). لن يتم حذف أي فواتير أو سندات مسجلة."
         />
       )}
     </div>

@@ -27,6 +27,7 @@ import {
   BranchItem,
   CashTillItem,
   BankAccountItem,
+  ExpenseCategoryItem,
   CenterInfo,
   UserRole
 } from '../../types';
@@ -37,6 +38,7 @@ interface ExpensesWorkshopViewProps {
   branches: BranchItem[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
+  expenseCategories?: ExpenseCategoryItem[];
   selectedBranchId: string;
   center: CenterInfo;
   currentUserRole: UserRole;
@@ -54,6 +56,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   branches,
   cashTills,
   bankAccounts,
+  expenseCategories = [],
   selectedBranchId,
   center,
   currentUserRole,
@@ -72,10 +75,12 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [ticketToDelete, setTicketToDelete] = useState<MaintenanceTicket | null>(null);
 
-  // New Ticket Form State
+  // New Ticket Form State with direct manual entry support
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
-  const [itemType, setItemType] = useState<MaintenanceTicket['itemType']>('نظارة طبية');
+  const [itemType, setItemType] = useState<string>('نظارة طبية');
+  const [isCustomItemType, setIsCustomItemType] = useState(false);
+  const [customItemType, setCustomItemType] = useState('');
   const [issueDesc, setIssueDesc] = useState('');
   const [techNotes, setTechNotes] = useState('');
   const [costEstimate, setCostEstimate] = useState<number>(3000);
@@ -83,12 +88,18 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [urgency, setUrgency] = useState<'عادي' | 'عاجل ومستعجل'>('عادي');
   const [warrantyStatus, setWarrantyStatus] = useState<'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)'>('خارج الضمان (مدفوع)');
 
-  // New Expense Form State
+  // New Expense Form State with full open manual typing support
   const [expTitle, setExpTitle] = useState('');
-  const [expCategory, setExpCategory] = useState<ExpenseItem['category']>('قص وتركيب عدسات بالورشة');
+  const [expCategory, setExpCategory] = useState<string>(expenseCategories[0]?.name || 'قص وتركيب عدسات بالورشة');
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [customCategory, setCustomCategory] = useState('');
   const [expAmount, setExpAmount] = useState<number>(5000);
-  const [expBranchId, setExpBranchId] = useState(branches[0]?.id || 'br-zubairi');
-  const [expChannel, setExpChannel] = useState(cashTills[0]?.name || 'صندوق الفرع');
+  const [expBranchId, setExpBranchId] = useState(branches[0]?.id || '');
+  const [isCustomExpBranch, setIsCustomExpBranch] = useState(false);
+  const [customExpBranch, setCustomExpBranch] = useState('');
+  const [expChannel, setExpChannel] = useState(cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي');
+  const [isCustomExpChannel, setIsCustomExpChannel] = useState(false);
+  const [customExpChannel, setCustomExpChannel] = useState('');
   const [expNotes, setExpNotes] = useState('');
 
   // Financial totals
@@ -101,13 +112,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     e.preventDefault();
     if (!custName.trim() || !issueDesc.trim()) return;
 
+    const finalItemType = (isCustomItemType && customItemType.trim() ? customItemType.trim() : itemType) as any;
+
     const newTicket: MaintenanceTicket = {
       id: `maint-${Date.now()}`,
       ticketNumber: `MNT-2026-${Math.floor(100 + Math.random() * 900)}`,
       customerName: custName.trim(),
       customerPhone: custPhone.trim() || '770375650',
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      itemType,
+      itemType: finalItemType,
       issueDescription: issueDesc.trim(),
       technicianNotes: techNotes.trim() || undefined,
       costEstimateYER: costEstimate,
@@ -128,6 +141,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     setTechNotes('');
     setCostEstimate(3000);
     setAdvancePaid(0);
+    setIsCustomItemType(false);
+    setCustomItemType('');
   };
 
   const handleCreateExpense = (e: React.FormEvent) => {
@@ -135,15 +150,20 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     if (!expTitle.trim() || expAmount <= 0) return;
 
     const b = branches.find((item) => item.id === expBranchId) || branches[0];
+    const finalBranchName = isCustomExpBranch && customExpBranch.trim() ? customExpBranch.trim() : (b?.name || 'المركز الرئيسي');
+    const finalBranchId = isCustomExpBranch ? `custom-br-${Date.now()}` : (b?.id || 'br-mabarzi-main');
+    const finalCategory = isCustomCategory && customCategory.trim() ? customCategory.trim() : expCategory;
+    const finalChannel = isCustomExpChannel && customExpChannel.trim() ? customExpChannel.trim() : expChannel;
+
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
       date: new Date().toISOString().slice(0, 10),
       title: expTitle.trim(),
-      category: expCategory,
+      category: finalCategory,
       amountYER: expAmount,
-      branchId: b.id,
-      branchName: b.name,
-      paidFromChannel: expChannel,
+      branchId: finalBranchId,
+      branchName: finalBranchName,
+      paidFromChannel: finalChannel,
       recordedBy: 'المحاسب المالي',
       notes: expNotes.trim() || undefined
     };
@@ -156,6 +176,12 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     setExpTitle('');
     setExpAmount(5000);
     setExpNotes('');
+    setIsCustomCategory(false);
+    setCustomCategory('');
+    setIsCustomExpBranch(false);
+    setCustomExpBranch('');
+    setIsCustomExpChannel(false);
+    setCustomExpChannel('');
   };
 
   return (
@@ -307,8 +333,9 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     <button
                       onClick={() => {
                         const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
+                        const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
                         const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
-بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} بمركز صدى للبصريات والسمعيات (شارع الزبيري):
+بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} بالمبرزي للبصريات والسمعيات (${ticketBranchName}):
 الحالة الحالية: *${t.status}*
 التكلفة: ${t.costEstimateYER.toLocaleString()} ر.ي | المتبقي: ${remaining.toLocaleString()} ر.ي
 لأي استفسار: ${center.phone} أو واتساب 967770375650.`;
@@ -405,7 +432,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         isOpen={showAddTicketModal}
         onClose={() => setShowAddTicketModal(false)}
         title="فتح أمر صيانة وتجهيز جديد"
-        subtitle="مركز صدى للبصريات والسمعيات - الورشة الفنية"
+        subtitle="المبرزي للبصريات والسمعيات - الورشة الفنية والتجهيز"
         icon={<Wrench className="w-4 h-4 text-amber-400" />}
         maxWidth="md"
       >
@@ -435,17 +462,39 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">نوع الجهاز المستلم:</label>
-              <select
-                value={itemType}
-                onChange={(e) => setItemType(e.target.value as any)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-              >
-                <option value="نظارة طبية">نظارة طبية</option>
-                <option value="نظارة شمسية">نظارة شمسية</option>
-                <option value="سماعة رقمية">سماعة رقمية</option>
-                <option value="قالب أذن/ملحقات">قالب أذن / ملحقات</option>
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold">نوع الجهاز المستلم:</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomItemType(!isCustomItemType)}
+                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                >
+                  {isCustomItemType ? '📋 من القائمة' : '✏️ كتابة يدوية'}
+                </button>
+              </div>
+
+              {isCustomItemType ? (
+                <input
+                  type="text"
+                  value={customItemType}
+                  onChange={(e) => setCustomItemType(e.target.value)}
+                  placeholder="اكتب نوع الجهاز أو القطعة يدوياً..."
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white"
+                />
+              ) : (
+                <select
+                  value={itemType}
+                  onChange={(e) => setItemType(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  <option value="نظارة طبية">نظارة طبية</option>
+                  <option value="نظارة شمسية">نظارة شمسية</option>
+                  <option value="سماعة رقمية">سماعة رقمية</option>
+                  <option value="قالب أذن/ملحقات">قالب أذن / ملحقات</option>
+                  <option value="عدسات خاصة">عدسات خاصة</option>
+                  <option value="أخرى">أخرى</option>
+                </select>
+              )}
             </div>
           </div>
 
@@ -533,6 +582,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         isOpen={showAddExpenseModal}
         onClose={() => setShowAddExpenseModal(false)}
         title="تسجيل مصروف تشغيلي جديد"
+        subtitle="المبرزي للبصريات والسمعيات - النظام المحاسبي الموحد"
         icon={<DollarSign className="w-4 h-4 text-sky-400" />}
         maxWidth="md"
       >
@@ -551,18 +601,47 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">تصنيف المصروف:</label>
-              <select
-                value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value as any)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-              >
-                <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
-                <option value="صيانة ومعدات">صيانة ومعدات</option>
-                <option value="إيجار ومرافق">إيجار ومرافق</option>
-                <option value="ضيافة وتسويق">ضيافة وتسويق</option>
-                <option value="نثريات">نثريات</option>
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold">تصنيف وبند المصروف:</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomCategory(!isCustomCategory)}
+                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                >
+                  {isCustomCategory ? '📋 من القائمة' : '✏️ كتابة تصنيف'}
+                </button>
+              </div>
+
+              {isCustomCategory ? (
+                <input
+                  type="text"
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                  placeholder="اكتب تصنيف المصروف يدوياً بحرية..."
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-amber-400"
+                />
+              ) : (
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  {expenseCategories.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {expenseCategories.length === 0 && (
+                    <>
+                      <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
+                      <option value="صيانة ومعدات الورشة">صيانة ومعدات الورشة</option>
+                      <option value="إيجار ومرافق المقر">إيجار ومرافق المقر</option>
+                      <option value="ضيافة وتسويق">ضيافة وتسويق</option>
+                      <option value="نثريات ومستهلكات">نثريات ومستهلكات</option>
+                    </>
+                  )}
+                </select>
+              )}
             </div>
 
             <div>
@@ -580,38 +659,78 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">الفرع الصادر منه المصروف:</label>
-              <select
-                value={expBranchId}
-                onChange={(e) => setExpBranchId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold">الفرع الصادر منه:</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomExpBranch(!isCustomExpBranch)}
+                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                >
+                  {isCustomExpBranch ? '📋 من القائمة' : '✏️ كتابة فرع'}
+                </button>
+              </div>
+
+              {isCustomExpBranch ? (
+                <input
+                  type="text"
+                  value={customExpBranch}
+                  onChange={(e) => setCustomExpBranch(e.target.value)}
+                  placeholder="اكتب اسم الفرع يدوياً..."
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white"
+                />
+              ) : (
+                <select
+                  value={expBranchId}
+                  onChange={(e) => setExpBranchId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">جهة الصرف (الصندوق أو المصرف):</label>
-              <select
-                value={expChannel}
-                onChange={(e) => setExpChannel(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-              >
-                {cashTills.map((t) => (
-                  <option key={t.id} value={t.name}>
-                    صندوق: {t.name}
-                  </option>
-                ))}
-                {bankAccounts.map((b) => (
-                  <option key={b.id} value={b.bankName}>
-                    مصرف: {b.bankName}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold">جهة الصرف:</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomExpChannel(!isCustomExpChannel)}
+                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                >
+                  {isCustomExpChannel ? '📋 القائمة' : '✏️ كتابة يدوية'}
+                </button>
+              </div>
+
+              {isCustomExpChannel ? (
+                <input
+                  type="text"
+                  value={customExpChannel}
+                  onChange={(e) => setCustomExpChannel(e.target.value)}
+                  placeholder="اكتب جهة الصرف (مثال: عهدة المهندس فلان)..."
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white"
+                />
+              ) : (
+                <select
+                  value={expChannel}
+                  onChange={(e) => setExpChannel(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  {cashTills.map((t) => (
+                    <option key={t.id} value={t.name}>
+                      صندوق: {t.name}
+                    </option>
+                  ))}
+                  {bankAccounts.map((b) => (
+                    <option key={b.id} value={b.bankName}>
+                      مصرف: {b.bankName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 

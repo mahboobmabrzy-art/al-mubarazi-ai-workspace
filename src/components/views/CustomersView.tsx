@@ -164,7 +164,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       phone: selectedCustomer.phone,
       date: new Date().toISOString().slice(0, 10),
       examType: newExamType,
-      notes: examNotes || 'فحص دوري مسجل لدى مركز صدى - فرع الزبيري',
+      notes: examNotes || 'فحص دوري مسجل لدى المبرزي للبصريات والسمعيات',
       optics:
         newExamType === 'optics_computer'
           ? {

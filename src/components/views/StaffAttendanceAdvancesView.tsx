@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { SalesPermissionsModal, DEFAULT_SALES_PERMISSIONS, SalesStaffPermissions } from '../modals/SalesPermissionsModal';
 import {
   StaffMember,
   StaffAttendanceRecord,
@@ -87,9 +88,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [sPhone, setSPhone] = useState('');
   const [sEmail, setSEmail] = useState('');
   const [sSalary, setSSalary] = useState<number>(200000);
+  const [sBaseSalary, setSBaseSalary] = useState<number>(180000);
+  const [sAllowances, setSAllowances] = useState<number>(20000);
+  const [sDeductions, setSDeductions] = useState<number>(0);
+  const [sManagerName, setSManagerName] = useState('محسن السقاف (المدير العام والمحاسب المالي)');
   const [sShift, setSShift] = useState<StaffShift>('دوام كامل');
   const [sHours, setSHours] = useState('9:00 ص - 9:00 م');
   const [sMaxLimit, setSMaxLimit] = useState<number>(80000);
+  const [sCommissionType, setSCommissionType] = useState<'percentage' | 'fixed' | 'none'>('none');
+  const [sCommissionValue, setSCommissionValue] = useState<number>(0);
+
+  // Live Permissions Management Modal State
+  const [permissionsTargetStaff, setPermissionsTargetStaff] = useState<StaffMember | null>(null);
+  const [showPermissionsModal, setShowPermissionsModal] = useState(false);
 
   // Form State: Advance / Personal Drawing
   const [advStaffId, setAdvStaffId] = useState(staff[0]?.id || '');
@@ -129,6 +140,9 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     if (!sName.trim()) return;
 
     const b = branches.find((item) => item.id === sBranchId) || branches[0];
+    const totalCalculatedSalary = (sBaseSalary || 0) + (sAllowances || 0) - (sDeductions || 0);
+    const finalSalary = totalCalculatedSalary > 0 ? totalCalculatedSalary : sSalary;
+    const managerNameVal = sManagerName.trim() || 'محسن السقاف (المدير العام والمحاسب المالي)';
 
     if (editingStaff) {
       const updated: StaffMember = {
@@ -140,13 +154,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         branchName: b.name,
         phone: sPhone.trim() || center.phone,
         email: sEmail.trim() || undefined,
-        salaryYER: sSalary,
+        salaryYER: finalSalary,
+        baseSalaryYER: sBaseSalary,
+        allowancesYER: sAllowances,
+        deductionsYER: sDeductions,
+        supervisorManagerName: managerNameVal,
         shift: sShift,
         workingHours: sHours.trim(),
-        maxAdvanceLimitYER: sMaxLimit
+        maxAdvanceLimitYER: sMaxLimit,
+        commissionType: sCommissionType,
+        commissionValue: sCommissionValue
       };
       onUpdateStaff(updated);
-      onShowToast(`تم تحديث بيانات الموظف: ${updated.name}`, 'success');
+      onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name}`, 'success');
       setEditingStaff(null);
     } else {
       const newStaff: StaffMember = {
@@ -158,21 +178,40 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         branchName: b.name,
         phone: sPhone.trim() || center.phone,
         email: sEmail.trim() || undefined,
-        salaryYER: sSalary,
+        salaryYER: finalSalary,
+        baseSalaryYER: sBaseSalary,
+        allowancesYER: sAllowances,
+        deductionsYER: sDeductions,
+        supervisorManagerName: managerNameVal,
+        permissions: DEFAULT_SALES_PERMISSIONS,
         shift: sShift,
         workingHours: sHours.trim() || '9:00 ص - 9:00 م',
         maxAdvanceLimitYER: sMaxLimit,
         currentAdvanceBalanceYER: 0,
+        commissionType: sCommissionType,
+        commissionValue: sCommissionValue,
         active: true
       };
       onAddStaff(newStaff);
-      onShowToast(`تم تسجيل الموظف: ${newStaff.name} بنجاح`, 'success');
+      onShowToast(`تم تسجيل الموظف: ${newStaff.name} وتعيين الراتب والمدير المشرف بنجاح`, 'success');
       setShowAddStaffModal(false);
     }
 
     setSName('');
     setSPhone('');
     setSEmail('');
+  };
+
+  // Handle Save Staff Permissions
+  const handleSaveStaffPermissions = (updatedPerms: SalesStaffPermissions) => {
+    if (!permissionsTargetStaff) return;
+    const updated: StaffMember = {
+      ...permissionsTargetStaff,
+      permissions: updatedPerms
+    };
+    onUpdateStaff(updated);
+    onShowToast(`تم تحديث صلاحيات الموظف (${permissionsTargetStaff.name}) بنجاح`, 'success');
+    setShowPermissionsModal(false);
   };
 
   // Handle Create Advance
@@ -369,6 +408,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 setSEmail('');
                 setSSalary(200000);
                 setSMaxLimit(80000);
+                setSCommissionType('none');
+                setSCommissionValue(0);
                 setShowAddStaffModal(true);
               }}
               className="py-2 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
@@ -697,6 +738,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                       <span>الراتب الأساسي:</span>
                       <span className="text-emerald-400 font-bold">{s.salaryYER.toLocaleString()} ر.ي</span>
                     </div>
+                    {s.supervisorManagerName && (
+                      <div className="flex justify-between border-t border-slate-800/60 pt-1 text-slate-400">
+                        <span>المدير المشرف:</span>
+                        <span className="text-slate-300 font-medium truncate max-w-[150px]">{s.supervisorManagerName}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between font-mono border-t border-slate-800/60 pt-1">
                       <span>سقف السلف المسموح:</span>
                       <span className="text-slate-300 font-semibold">{s.maxAdvanceLimitYER.toLocaleString()} ر.ي</span>
@@ -708,10 +755,20 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                         {hasExceeded && ' (تجاوز السقف!)'}
                       </span>
                     </div>
+                    <div className="flex justify-between font-mono border-t border-slate-800/60 pt-1">
+                      <span>سياسة العمولة:</span>
+                      <span className="text-amber-400 font-semibold text-[11px]">
+                        {s.commissionType === 'percentage'
+                          ? `${s.commissionValue || 0}% على المبيعات`
+                          : s.commissionType === 'fixed'
+                          ? `${(s.commissionValue || 0).toLocaleString()} ر.ي / عملية`
+                          : 'بدون عمولة محددة (مرنة/حرة)'}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs gap-1 flex-wrap">
                   <a
                     href={`tel:${s.phone}`}
                     className="py-1 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 font-semibold transition"
@@ -719,26 +776,47 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                     اتصال: {s.phone}
                   </a>
 
-                  {currentUserRole === 'admin' && (
+                  <div className="flex items-center gap-1.5">
+                    {/* Live Permissions Button */}
                     <button
                       onClick={() => {
-                        setEditingStaff(s);
-                        setSName(s.name);
-                        setSRole(s.role);
-                        setSBranchId(s.branchId);
-                        setSPhone(s.phone);
-                        setSEmail(s.email || '');
-                        setSSalary(s.salaryYER);
-                        setSShift(s.shift);
-                        setSHours(s.workingHours);
-                        setSMaxLimit(s.maxAdvanceLimitYER);
-                        setShowAddStaffModal(true);
+                        setPermissionsTargetStaff(s);
+                        setShowPermissionsModal(true);
                       }}
-                      className="text-xs text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                      className="py-1 px-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 font-bold flex items-center gap-1 transition cursor-pointer"
+                      title="إدارة الصلاحيات الحية والمخصصة"
                     >
-                      تعديل البيانات
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>الصلاحيات</span>
                     </button>
-                  )}
+
+                    {currentUserRole === 'admin' && (
+                      <button
+                        onClick={() => {
+                          setEditingStaff(s);
+                          setSName(s.name);
+                          setSRole(s.role);
+                          setSBranchId(s.branchId);
+                          setSPhone(s.phone);
+                          setSEmail(s.email || '');
+                          setSSalary(s.salaryYER);
+                          setSBaseSalary(s.baseSalaryYER || s.salaryYER);
+                          setSAllowances(s.allowancesYER || 0);
+                          setSDeductions(s.deductionsYER || 0);
+                          setSManagerName(s.supervisorManagerName || 'محسن السقاف (المدير العام والمحاسب المالي)');
+                          setSShift(s.shift);
+                          setSHours(s.workingHours);
+                          setSMaxLimit(s.maxAdvanceLimitYER);
+                          setSCommissionType(s.commissionType || 'none');
+                          setSCommissionValue(s.commissionValue || 0);
+                          setShowAddStaffModal(true);
+                        }}
+                        className="py-1 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 font-semibold cursor-pointer transition"
+                      >
+                        تعديل
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -824,14 +902,80 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
           </div>
 
+          {/* Manager & Supervisor Name */}
+          <div>
+            <label className="block text-slate-300 mb-1">اسم المدير المشرف المعتمد:</label>
+            <input
+              type="text"
+              value={sManagerName}
+              onChange={(e) => setSManagerName(e.target.value)}
+              placeholder="مثال: محسن السقاف (المدير العام والمحاسب المالي)"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+            />
+          </div>
+
+          {/* Salary & Payroll Breakdown */}
+          <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2">
+            <h4 className="text-xs font-bold text-slate-200 flex items-center justify-between">
+              <span>تحديد تفاصيل الراتب والبدلات (HR & Payroll)</span>
+              <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                الصافي: {(((sBaseSalary || 0) + (sAllowances || 0) - (sDeductions || 0)) || 0).toLocaleString()} ر.ي
+              </span>
+            </h4>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-slate-400 text-[11px] mb-1">الأساسي (ر.ي):</label>
+                <input
+                  type="number"
+                  value={sBaseSalary}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSBaseSalary(val);
+                    setSSalary((val || 0) + (sAllowances || 0) - (sDeductions || 0));
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 text-[11px] mb-1">البدلات (ر.ي):</label>
+                <input
+                  type="number"
+                  value={sAllowances}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSAllowances(val);
+                    setSSalary((sBaseSalary || 0) + (val || 0) - (sDeductions || 0));
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 text-[11px] mb-1">الخصومات (ر.ي):</label>
+                <input
+                  type="number"
+                  value={sDeductions}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setSDeductions(val);
+                    setSSalary((sBaseSalary || 0) + (sAllowances || 0) - (val || 0));
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-slate-300 mb-1">الراتب الأساسي (ر.ي):</label>
+              <label className="block text-slate-300 mb-1">إجمالي الراتب المعتمد (ر.ي):</label>
               <input
                 type="number"
                 value={sSalary}
                 onChange={(e) => setSSalary(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-emerald-400 font-bold font-mono"
               />
             </div>
             <div>
@@ -866,6 +1010,70 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
+          </div>
+
+          {/* Flexible Commission Policy */}
+          <div className="bg-slate-950/70 border border-amber-500/20 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-amber-300 font-bold text-xs">
+                سياسة عمولة المبيعات للموظف (مرنة ومفتوحة):
+              </label>
+              <span className="text-[10px] text-slate-400">قابلة للتغيير أو التعديل بكل عملية</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSCommissionType('none');
+                  setSCommissionValue(0);
+                }}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  sCommissionType === 'none'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                بدون عمولة مسبقة
+              </button>
+              <button
+                type="button"
+                onClick={() => setSCommissionType('percentage')}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  sCommissionType === 'percentage'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                نسبة مئوية (%)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSCommissionType('fixed')}
+                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                  sCommissionType === 'fixed'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                مبلغ ثابت (ر.ي)
+              </button>
+            </div>
+
+            {sCommissionType !== 'none' && (
+              <div className="pt-1.5 flex items-center gap-2">
+                <label className="text-slate-300 text-xs whitespace-nowrap">
+                  {sCommissionType === 'percentage' ? 'نسبة العمولة الافتراضية (%):' : 'مبلغ العمولة الثابت (ر.ي):'}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step={sCommissionType === 'percentage' ? '0.1' : '100'}
+                  value={sCommissionValue}
+                  onChange={(e) => setSCommissionValue(Math.max(0, Number(e.target.value)))}
+                  className="flex-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-xs"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
@@ -1048,6 +1256,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           </div>
         </form>
       </Modal>
+
+      {/* Live Permissions Management Modal */}
+      <SalesPermissionsModal
+        isOpen={showPermissionsModal}
+        onClose={() => {
+          setShowPermissionsModal(false);
+          setPermissionsTargetStaff(null);
+        }}
+        staffName={permissionsTargetStaff?.name}
+        currentPermissions={permissionsTargetStaff?.permissions || DEFAULT_SALES_PERMISSIONS}
+        onSavePermissions={handleSaveStaffPermissions}
+        isManager={currentUserRole === 'admin'}
+      />
     </div>
   );
 };

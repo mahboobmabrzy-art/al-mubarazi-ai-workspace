@@ -19,11 +19,19 @@ import {
   Building2,
   AlertCircle,
   Eye,
-  X
+  X,
+  Camera,
+  Upload,
+  Coins,
+  Sparkles,
+  Image as ImageIcon
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import { InvoiceOCRModal, ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
+import { WhatsAppShareModal, WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
+import { InstallmentsReminderCenterModal } from '../modals/InstallmentsReminderCenterModal';
 import {
   InvoiceRecord,
   ProductItem,
@@ -31,11 +39,15 @@ import {
   CashTillItem,
   BankAccountItem,
   CustomerGroupItem,
+  StaffMember,
   PaymentTerm,
   PaymentChannelType,
   CenterInfo,
   UserRole,
-  BankDepositConfirmation
+  BankDepositConfirmation,
+  CurrencyConfig,
+  CurrencyCode,
+  ProductCategory
 } from '../../types';
 
 interface SalesInvoicesViewProps {
@@ -45,9 +57,12 @@ interface SalesInvoicesViewProps {
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   customerGroups: CustomerGroupItem[];
+  staff?: StaffMember[];
   selectedBranchId: string;
   center: CenterInfo;
   currentUserRole: UserRole;
+  currencyConfigs?: CurrencyConfig[];
+  activeCurrency?: CurrencyCode;
   onAddInvoice: (inv: InvoiceRecord) => void;
   onDeleteInvoice: (id: string) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceRecord['status']) => void;
@@ -67,9 +82,12 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   cashTills,
   bankAccounts,
   customerGroups,
+  staff = [],
   selectedBranchId,
   center,
   currentUserRole,
+  currencyConfigs = [],
+  activeCurrency = 'YER',
   onAddInvoice,
   onDeleteInvoice,
   onUpdateInvoiceStatus,
@@ -90,6 +108,25 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
   const [invoiceToDelete, setInvoiceToDelete] = useState<InvoiceRecord | null>(null);
 
+  // OCR & Image Capture States
+  const [showOCRModal, setShowOCRModal] = useState(false);
+  const [viewingInvoiceImage, setViewingInvoiceImage] = useState<string | null>(null);
+  const [attachedInvoiceImage, setAttachedInvoiceImage] = useState<string | null>(null);
+  const [ocrDataInfo, setOcrDataInfo] = useState<any | null>(null);
+
+  // WhatsApp Integration & Installments Due States
+  const [whatsAppModalInvoice, setWhatsAppModalInvoice] = useState<InvoiceRecord | null>(null);
+  const [whatsAppInitialTemplate, setWhatsAppInitialTemplate] = useState<WhatsAppTemplateType>('new_invoice');
+  const [showInstallmentsCenterModal, setShowInstallmentsCenterModal] = useState(false);
+  const [justIssuedInvoice, setJustIssuedInvoice] = useState<InvoiceRecord | null>(null);
+
+  // Multi-Currency State for Invoices
+  const [invoiceCurrency, setInvoiceCurrency] = useState<CurrencyCode>(activeCurrency || 'YER');
+  const currentCurrencyConfig = currencyConfigs.find((c) => c.code === invoiceCurrency);
+  const currentExchangeRate = currentCurrencyConfig?.rateToYER || (invoiceCurrency === 'SAR' ? 140 : invoiceCurrency === 'USD' ? 535 : 1);
+  const sarRate = currencyConfigs.find((c) => c.code === 'SAR')?.rateToYER || 140;
+  const usdRate = currencyConfigs.find((c) => c.code === 'USD')?.rateToYER || 535;
+
   // Sub-modals for quick addition
   const [showAddBranchModal, setShowAddBranchModal] = useState(false);
   const [showAddCashTillModal, setShowAddCashTillModal] = useState(false);
@@ -100,6 +137,12 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [branchId, setBranchId] = useState(branches[0]?.id || 'br-zubairi');
+
+  // Custom text typing states for open, dynamic dropdowns
+  const [isCustomBranch, setIsCustomBranch] = useState(false);
+  const [customBranchName, setCustomBranchName] = useState('');
+  const [isCustomGroup, setIsCustomGroup] = useState(false);
+  const [customGroupName, setCustomGroupName] = useState('');
 
   // Available cash tills and customer groups strictly filtered by branch
   const availableBranchTills = cashTills.filter((t) => t.branchId === branchId);
@@ -116,7 +159,21 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
-  const [customDiscount, setCustomDiscount] = useState(0);
+
+  // Custom text typing states for open, dynamic product entry
+  const [isCustomProduct, setIsCustomProduct] = useState(false);
+  const [customProductName, setCustomProductName] = useState('');
+  const [customProductPrice, setCustomProductPrice] = useState<number>(0);
+  const [customProductCategory, setCustomProductCategory] = useState<ProductCategory>('optics');
+
+  // 100% Free & Manual Discount (Amount or Percentage - No forced category discount)
+  const [discountType, setDiscountType] = useState<'amount' | 'percentage'>('amount');
+  const [discountValueInput, setDiscountValueInput] = useState<number>(0);
+
+  // Flexible Staff Commission state
+  const [salesStaffId, setSalesStaffId] = useState<string>('');
+  const [commissionType, setCommissionType] = useState<'percentage' | 'fixed' | 'none'>('none');
+  const [commissionRate, setCommissionRate] = useState<number>(0);
 
   // Supported payment terms strictly: (نقداً / أجل / دفعات مجدولة)
   const [paymentTerm, setPaymentTerm] = useState<'نقداً' | 'أجل' | 'دفعات مجدولة'>('نقداً');
@@ -148,7 +205,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   const [newBankName, setNewBankName] = useState('');
   const [newBankAccountNum, setNewBankAccountNum] = useState('');
-  const [newBankAccountHolder, setNewBankAccountHolder] = useState('مركز صدى للبصريات والسمعيات');
+  const [newBankAccountHolder, setNewBankAccountHolder] = useState('المبرزي للبصريات والسمعيات');
   const [newBankBalance, setNewBankBalance] = useState<number>(0);
 
   const [newGrpName, setNewGrpName] = useState('');
@@ -170,16 +227,40 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     }
   };
 
+  // Handle Staff Selection with auto-prefilling policy while allowing full manual edit
+  const handleSelectStaff = (stId: string) => {
+    setSalesStaffId(stId);
+    const member = staff.find((s) => s.id === stId);
+    if (member && member.commissionType && member.commissionType !== 'none') {
+      setCommissionType(member.commissionType);
+      setCommissionRate(member.commissionValue || 0);
+    } else {
+      setCommissionType('none');
+      setCommissionRate(0);
+    }
+  };
+
   // Calculations for active selection in New Invoice
   const selectedProduct = products.find((p) => p.id === selectedProdId) || products[0];
-  const unitPrice = selectedProduct?.sellingPriceYER || 0;
+  const unitPrice = isCustomProduct ? customProductPrice : (selectedProduct?.sellingPriceYER || 0);
   const rawTotal = unitPrice * quantity;
-  const activeGroup = customerGroups.find((g) => g.id === selectedGroupId);
-  const autoGroupDiscount = activeGroup?.discountPercentage
-    ? Math.round((rawTotal * activeGroup.discountPercentage) / 100)
-    : 0;
-  const totalDiscount = customDiscount > 0 ? customDiscount : autoGroupDiscount;
+
+  // 100% Free & Manual Discount Calculation (No forced auto discounts)
+  const totalDiscount =
+    discountType === 'percentage'
+      ? Math.round((rawTotal * Math.min(100, Math.max(0, discountValueInput))) / 100)
+      : Math.min(rawTotal, Math.max(0, discountValueInput));
+
   const currentTotal = Math.max(0, rawTotal - totalDiscount);
+
+  // Compute live staff commission
+  const selectedStaffMember = staff.find((s) => s.id === salesStaffId);
+  const calculatedCommission =
+    commissionType === 'percentage'
+      ? Math.round((currentTotal * Math.min(100, Math.max(0, commissionRate))) / 100)
+      : commissionType === 'fixed'
+      ? Math.max(0, commissionRate)
+      : 0;
 
   // Compute live current paid and remaining
   const currentPaid = paymentTerm === 'نقداً' ? (paidAmount > 0 ? paidAmount : currentTotal) : paidAmount;
@@ -224,18 +305,82 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     return matchBranch && matchSearch && matchTerm && matchStatus;
   });
 
+  // Calculate upcoming / overdue installments count for WhatsApp alerts (strictly filtered by branch)
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dueInstallmentsCount = invoices.filter(
+    (i) =>
+      (selectedBranchId === 'all' || i.branchId === selectedBranchId) &&
+      i.remainingYER > 0 &&
+      (i.paymentTerm === 'دفعات مجدولة' ||
+        i.paymentTerm === 'أقساط' ||
+        i.paymentTerm === 'أجل' ||
+        i.paymentTerm === 'آجل' ||
+        !!i.dueDate) &&
+      i.dueDate &&
+      i.dueDate <= todayStr
+  ).length;
+
+  // Handle smart OCR extraction application
+  const handleApplyOCRData = (data: ExtractedInvoiceData) => {
+    setCustomerName(data.customerName);
+    setCustomerPhone(data.customerPhone);
+    setAttachedInvoiceImage(data.imageUrl);
+    setOcrDataInfo({
+      extractedAt: data.date,
+      rawText: data.rawText,
+      detectedCustomerName: data.customerName,
+      detectedPhone: data.customerPhone,
+      detectedAmount: data.totalAmountYER,
+      detectedDate: data.date,
+      confidenceScore: 0.98
+    });
+    if (data.notes) {
+      setNotes((prev) => (prev ? `${prev} | ${data.notes}` : data.notes));
+    }
+    // Match product category
+    const matched = products.find(
+      (p) =>
+        (data.detectedCategory === 'audiology' && p.category === 'audiology') ||
+        (data.detectedCategory === 'optics' && p.category === 'optics')
+    );
+    if (matched) {
+      setSelectedProdId(matched.id);
+    }
+    if (data.paidAmountYER) {
+      setPaidAmount(data.paidAmountYER);
+    }
+    setShowNewInvoiceModal(true);
+    onShowToast('تم استخراج بيانات الفاتورة وإرفاق الصورة بنجاح! راجع البيانات قبل الحفظ', 'success');
+  };
+
   // Handle invoice submission
   const handleCreateInvoice = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName.trim() || !selectedProduct) return;
 
     const branch = branches.find((b) => b.id === branchId) || branches[0];
+    const finalBranchName = isCustomBranch && customBranchName.trim() ? customBranchName.trim() : (branch?.name || 'الفرع الرئيسي');
+    const finalBranchId = isCustomBranch ? `custom-br-${Date.now()}` : (branch?.id || 'br-main');
+
     const group = customerGroups.find((g) => g.id === selectedGroupId) || availableBranchGroups[0];
+    const finalGroupName = isCustomGroup && customGroupName.trim() ? customGroupName.trim() : (group?.name || 'كافة العملاء');
+    const finalGroupId = isCustomGroup ? `custom-grp-${Date.now()}` : group?.id;
+
     const till = cashTills.find((t) => t.id === selectedCashTillId) || availableBranchTills[0];
     const bank = bankAccounts.find((b) => b.id === selectedBankAccountId);
 
+    const finalProdName = isCustomProduct && customProductName.trim() ? customProductName.trim() : (selectedProduct?.name || 'صنف مخصص');
+    const finalProdId = isCustomProduct ? `custom-prod-${Date.now()}` : (selectedProduct?.id || 'prod-custom');
+    const finalProdCategory = isCustomProduct ? customProductCategory : (selectedProduct?.category || 'optics');
+    const finalUnitPrice = isCustomProduct ? customProductPrice : (selectedProduct?.sellingPriceYER || 0);
+    const finalCostPrice = isCustomProduct ? Math.round(customProductPrice * 0.7) : (selectedProduct?.costPriceYER || 0);
+
     const now = new Date();
     const invoiceNum = `INV-2026-${Math.floor(100 + Math.random() * 900)}`;
+
+    const totalInCurr = invoiceCurrency === 'YER' ? currentTotal : Number((currentTotal / currentExchangeRate).toFixed(2));
+    const paidInCurr = invoiceCurrency === 'YER' ? currentPaid : Number((currentPaid / currentExchangeRate).toFixed(2));
+    const remainingInCurr = invoiceCurrency === 'YER' ? currentRemaining : Math.max(0, Number((totalInCurr - paidInCurr).toFixed(2)));
 
     const newInvoice: InvoiceRecord = {
       id: `inv-${Date.now()}`,
@@ -243,23 +388,25 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       createdAt: now.toISOString().slice(0, 16).replace('T', ' '),
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || '770375650',
-      customerGroupId: group?.id,
-      customerGroupName: group?.name,
-      branchId: branch.id,
-      branchName: branch.name,
+      customerGroupId: finalGroupId,
+      customerGroupName: finalGroupName,
+      branchId: finalBranchId,
+      branchName: finalBranchName,
       items: [
         {
-          productId: selectedProduct.id,
-          productName: selectedProduct.name,
-          category: selectedProduct.category,
-          unitPriceYER: selectedProduct.sellingPriceYER,
-          costPriceYER: selectedProduct.costPriceYER,
+          productId: finalProdId,
+          productName: finalProdName,
+          category: finalProdCategory,
+          unitPriceYER: finalUnitPrice,
+          costPriceYER: finalCostPrice,
           quantity,
-          totalYER: selectedProduct.sellingPriceYER * quantity
+          totalYER: finalUnitPrice * quantity
         }
       ],
       subtotalYER: rawTotal,
       discountYER: totalDiscount,
+      discountType,
+      discountValueInput,
       totalYER: currentTotal,
       paidYER: currentPaid,
       remainingYER: currentRemaining,
@@ -283,7 +430,23 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       status: 'قيد التجهيز في الورشة',
       notes: bankReferenceNumber ? `مرجع الإشعار البنكي: ${bankReferenceNumber}. ${notes}` : notes,
       isOpticsOrder: selectedProduct.category === 'optics',
-      isAudiologyOrder: selectedProduct.category === 'audiology'
+      isAudiologyOrder: selectedProduct.category === 'audiology',
+
+      // Flexible Staff Commission Tracking
+      salesStaffId: selectedStaffMember?.id,
+      salesStaffName: selectedStaffMember?.name,
+      commissionType: commissionType,
+      commissionRate: commissionRate,
+      commissionAmountYER: calculatedCommission,
+
+      // Currency & OCR extensions
+      currency: invoiceCurrency,
+      exchangeRate: currentExchangeRate,
+      totalInCurrency: totalInCurr,
+      paidInCurrency: paidInCurr,
+      remainingInCurrency: remainingInCurr,
+      invoiceImageUrl: attachedInvoiceImage || undefined,
+      ocrExtractedData: ocrDataInfo || undefined
     };
 
     onAddInvoice(newInvoice);
@@ -306,16 +469,31 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       onAddBankDeposit(depositConfirmation);
     }
 
-    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} بنجاح`, 'success');
+    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} بنجاح!`, 'success');
+
+    // Automatically trigger WhatsApp share modal for customer notification
+    setJustIssuedInvoice(newInvoice);
+    setWhatsAppModalInvoice(newInvoice);
+    setWhatsAppInitialTemplate('new_invoice');
 
     // Reset Form
     setShowNewInvoiceModal(false);
     setCustomerName('');
     setCustomerPhone('');
-    setCustomDiscount(0);
+    setDiscountValueInput(0);
+    setDiscountType('amount');
     setPaidAmount(0);
     setBankReferenceNumber('');
     setNotes('');
+    setAttachedInvoiceImage(null);
+    setOcrDataInfo(null);
+    setSalesStaffId('');
+    setCommissionType('none');
+    setCommissionRate(0);
+    setIsCustomBranch(false);
+    setCustomBranchName('');
+    setIsCustomGroup(false);
+    setCustomGroupName('');
   };
 
   // WhatsApp formatted notification generator
@@ -386,6 +564,22 @@ ${itemsText}
             <option value="تم الاستلام بالكامل">تم الاستلام بالكامل</option>
           </select>
 
+          {/* WhatsApp Installments Due Center Button */}
+          <button
+            onClick={() => setShowInstallmentsCenterModal(true)}
+            className="py-1.5 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            title="متابعة أقساط العملاء المستحقة وإرسال تذكيرات واتساب فورية"
+          >
+            <Clock className="w-4 h-4 text-amber-400" />
+            <span className="hidden sm:inline">تذكيرات الأقساط</span>
+            <span className="sm:hidden">الأقساط</span>
+            {dueInstallmentsCount > 0 && (
+              <span className="w-5 h-5 rounded-full bg-rose-500 text-white font-mono text-[10px] flex items-center justify-center font-bold animate-pulse">
+                {dueInstallmentsCount}
+              </span>
+            )}
+          </button>
+
           <button
             onClick={() => {
               setPaidAmount(currentTotal);
@@ -398,6 +592,50 @@ ${itemsText}
           </button>
         </div>
       </div>
+
+      {/* Auto-Notification Alert Banner upon New Invoice Creation */}
+      {justIssuedInvoice && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-500/40 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fade-in">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30 shrink-0">
+              <MessageCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-white">
+                  تم إصدار الفاتورة رقم ({justIssuedInvoice.invoiceNumber}) بنجاح!
+                </span>
+                <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">
+                  إشعار واتساب تلقائي
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                العميل: <strong className="text-white">{justIssuedInvoice.customerName}</strong> ({justIssuedInvoice.customerPhone}) · يمكنك إرسال إشعار تفاصيل الفاتورة والمبالغ للعميل الآن بنقرة واحدة
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+            <button
+              onClick={() => {
+                setWhatsAppModalInvoice(justIssuedInvoice);
+                setWhatsAppInitialTemplate('new_invoice');
+              }}
+              className="py-1.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition cursor-pointer active:scale-95"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>مشاركة عبر واتساب</span>
+            </button>
+            <button
+              onClick={() => setJustIssuedInvoice(null)}
+              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer text-xs"
+              title="إغلاق التنبيه"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Invoices List / Table */}
       {filteredInvoices.length === 0 ? (
@@ -495,6 +733,25 @@ ${itemsText}
                     </span>
                   </div>
                 ))}
+                {(inv.discountYER > 0 || inv.salesStaffName) && (
+                  <div className="flex items-center justify-between border-t border-slate-800/70 pt-1.5 mt-1 text-[11px] flex-wrap gap-1">
+                    {inv.discountYER > 0 && (
+                      <span className="text-amber-400 font-mono font-semibold">
+                        خصم ممنوح: {inv.discountYER.toLocaleString()} ر.ي {inv.discountType === 'percentage' && inv.discountValueInput ? `(${inv.discountValueInput}%)` : ''}
+                      </span>
+                    )}
+                    {inv.salesStaffName && (
+                      <span className="text-sky-300 font-semibold flex items-center gap-1 mr-auto">
+                        <span>المبيعات: {inv.salesStaffName}</span>
+                        {inv.commissionAmountYER && inv.commissionAmountYER > 0 ? (
+                          <span className="text-amber-400 font-mono text-[10px]">
+                            (عمولة: {inv.commissionAmountYER.toLocaleString()} ر.ي)
+                          </span>
+                        ) : null}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Financial & Payment Channel Details */}
@@ -545,16 +802,39 @@ ${itemsText}
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {/* Direct WhatsApp Notification Button (Instant Auto-Notification) */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* Exact requested button: مشاركة عبر واتساب */}
                   <button
-                    onClick={() => handleSendWhatsAppNotification(inv)}
-                    className="py-1.5 px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                    title="إرسال إشعار فوري بحالة الفاتورة والمبلغ المتبقي عبر الواتساب"
+                    onClick={() => {
+                      setWhatsAppModalInvoice(inv);
+                      setWhatsAppInitialTemplate('new_invoice');
+                    }}
+                    className="py-1.5 px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-sm shadow-emerald-950"
+                    title="مشاركة الفاتورة وإرسال إشعار رسمي عبر واتساب"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    <span>إشعار واتساب للعميل</span>
+                    <span>مشاركة عبر واتساب</span>
                   </button>
+
+                  {/* Installment Due Reminder Button if customer has pending installments or credit */}
+                  {inv.remainingYER > 0 &&
+                    (inv.paymentTerm === 'دفعات مجدولة' ||
+                      inv.paymentTerm === 'أقساط' ||
+                      inv.paymentTerm === 'أجل' ||
+                      inv.paymentTerm === 'آجل' ||
+                      !!inv.dueDate) && (
+                      <button
+                        onClick={() => {
+                          setWhatsAppModalInvoice(inv);
+                          setWhatsAppInitialTemplate('due_reminder');
+                        }}
+                        className="py-1.5 px-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                        title="إرسال تذكير بموعد استحقاق القسط أو الرصيد المتبقي عبر واتساب"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-amber-400" />
+                        <span>تذكير بالقسط</span>
+                      </button>
+                    )}
 
                   {/* Thermal Receipt Print */}
                   <button
@@ -577,7 +857,7 @@ ${itemsText}
         isOpen={showNewInvoiceModal}
         onClose={() => setShowNewInvoiceModal(false)}
         title="إصدار فاتورة بيع جديدة"
-        subtitle="مركز صدى للبصريات والسمعيات - صنعاء"
+        subtitle="المبرزي للبصريات والسمعيات - النظام المؤسسي VIP"
         icon={<FileText className="w-4 h-4 text-sky-400" />}
         maxWidth="lg"
       >
@@ -592,32 +872,54 @@ ${itemsText}
               <span className="text-[10px] text-slate-400 font-mono">نظام تدقيق الفروع</span>
             </div>
 
-            {/* 1. Branch Selection */}
+            {/* 1. Branch Selection (Open / Manual or Dropdown) */}
             <div>
               <div className="flex items-center justify-between mb-1 text-xs">
                 <label className="text-slate-300 font-semibold">1. فرع المركز المنفذ للفاتورة:</label>
-                <button
-                  type="button"
-                  onClick={() => setShowAddBranchModal(true)}
-                  className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
-                >
-                  + فرع جديد
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomBranch(!isCustomBranch)}
+                    className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer transition flex items-center gap-0.5"
+                  >
+                    <span>{isCustomBranch ? '📋 اختيار من القائمة' : '✏️ كتابة فرع يدوياً'}</span>
+                  </button>
+                  {!isCustomBranch && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddBranchModal(true)}
+                      className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                    >
+                      + فرع جديد
+                    </button>
+                  )}
+                </div>
               </div>
-              <select
-                value={branchId}
-                onChange={(e) => handleBranchChange(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-bold"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name} ({b.city}) {b.isMain ? '★ الفرع الرئيسي' : ''}
-                  </option>
-                ))}
-              </select>
+
+              {isCustomBranch ? (
+                <input
+                  type="text"
+                  value={customBranchName}
+                  onChange={(e) => setCustomBranchName(e.target.value)}
+                  placeholder="اكتب اسم الفرع أو نقطة البيع يدوياً وبحرية كاملة..."
+                  className="w-full bg-slate-900 border border-amber-500/40 rounded-xl px-3 py-2 text-white text-xs font-bold focus:outline-none focus:border-amber-400 placeholder:text-slate-600"
+                />
+              ) : (
+                <select
+                  value={branches.some((b) => b.id === branchId) ? branchId : (branches[0]?.id || '')}
+                  onChange={(e) => handleBranchChange(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-bold"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.city}) {b.isMain ? '★ الفرع الرئيسي' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            {/* 2. Branch Cash Till & 3. Customer Group */}
+            {/* 2. Branch Cash Till & 3. Customer Group (Open / Manual) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -650,29 +952,51 @@ ${itemsText}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-slate-300 font-semibold">3. فئة ومجموعة عملاء الفرع:</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddCustomerGroupModal(true)}
-                    className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
-                  >
-                    + إضافة فئة
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCustomGroup(!isCustomGroup)}
+                      className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer transition flex items-center gap-0.5"
+                    >
+                      <span>{isCustomGroup ? '📋 القائمة' : '✏️ كتابة فئة'}</span>
+                    </button>
+                    {!isCustomGroup && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddCustomerGroupModal(true)}
+                        className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                      >
+                        + إضافة فئة
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <select
-                  value={selectedGroupId}
-                  onChange={(e) => setSelectedGroupId(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer"
-                >
-                  {availableBranchGroups.length === 0 ? (
-                    <option value="">كافة العملاء</option>
-                  ) : (
-                    availableBranchGroups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} {g.discountPercentage ? `(خصم ${g.discountPercentage}%)` : ''}
-                      </option>
-                    ))
-                  )}
-                </select>
+
+                {isCustomGroup ? (
+                  <input
+                    type="text"
+                    value={customGroupName}
+                    onChange={(e) => setCustomGroupName(e.target.value)}
+                    placeholder="اكتب تصنيف العميل يدوياً (مثال: عملاء VIP، جهة متعاقدة)..."
+                    className="w-full bg-slate-900 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white text-xs focus:outline-none focus:border-amber-400 placeholder:text-slate-600"
+                  />
+                ) : (
+                  <select
+                    value={availableBranchGroups.some((g) => g.id === selectedGroupId) ? selectedGroupId : (availableBranchGroups[0]?.id || '')}
+                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer"
+                  >
+                    {availableBranchGroups.length === 0 ? (
+                      <option value="">كافة العملاء</option>
+                    ) : (
+                      availableBranchGroups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                )}
               </div>
             </div>
           </div>
@@ -708,19 +1032,64 @@ ${itemsText}
           {/* Product and Quantity */}
           <div className="p-3 bg-slate-950/70 border border-slate-800/80 rounded-2xl space-y-2.5 text-xs">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">المنتج / الصنف المطلوب:</label>
-              <select
-                value={selectedProdId}
-                onChange={(e) => setSelectedProdId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.category === 'optics' ? 'بصريات' : p.category === 'audiology' ? 'سمعيات' : 'خدمات/أخرى'}]{' '}
-                    {p.name} - {p.sellingPriceYER.toLocaleString()} ر.ي
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold text-xs">المنتج / الصنف المطلوب:</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomProduct(!isCustomProduct)}
+                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold underline cursor-pointer"
+                >
+                  {isCustomProduct ? '📋 اختيار من القائمة' : '✏️ كتابة صنف مخصص'}
+                </button>
+              </div>
+
+              {isCustomProduct ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="اكتب اسم الصنف بحرية (مثل: إطار تيتانيوم VIP / سماعة خاصة)"
+                      value={customProductName}
+                      onChange={(e) => setCustomProductName(e.target.value)}
+                      className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-400"
+                    />
+                    <select
+                      value={customProductCategory}
+                      onChange={(e) => setCustomProductCategory(e.target.value as ProductCategory)}
+                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer"
+                    >
+                      <option value="optics">بصريات ونظارات</option>
+                      <option value="audiology">سمعيات وسماعات</option>
+                      <option value="services">فحوصات وخدمات وصيانة</option>
+                      <option value="accessories">إكسسوارات وبطاريات</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-slate-300 whitespace-nowrap">السعر الفردي (ر.ي):</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={customProductPrice || ''}
+                      onChange={(e) => setCustomProductPrice(Number(e.target.value))}
+                      placeholder="0"
+                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <select
+                  value={selectedProdId}
+                  onChange={(e) => setSelectedProdId(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.category === 'optics' ? 'بصريات' : p.category === 'audiology' ? 'سمعيات' : 'خدمات/أخرى'}]{' '}
+                      {p.name} - {p.sellingPriceYER.toLocaleString()} ر.ي
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -735,17 +1104,192 @@ ${itemsText}
                 />
               </div>
 
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">خصم يدوي إضافي (ر.ي):</label>
-                <input
-                  type="number"
-                  value={customDiscount || ''}
-                  onChange={(e) => setCustomDiscount(Math.max(0, Number(e.target.value) || 0))}
-                  placeholder="0"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
-                />
+              {/* 100% Free & Manual Discount Controller */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-slate-300 font-semibold text-xs">خصم يدوي حر للفاتورة:</label>
+                  <div className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('amount')}
+                      className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition cursor-pointer ${
+                        discountType === 'amount'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      مبلغ (ر.ي)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('percentage')}
+                      className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition cursor-pointer ${
+                        discountType === 'percentage'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      نسبة (%)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="0"
+                    step={discountType === 'percentage' ? '0.5' : '50'}
+                    value={discountValueInput || ''}
+                    onChange={(e) => setDiscountValueInput(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder="0"
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500 placeholder:text-slate-600"
+                  />
+                  <span className="absolute left-3 top-2.5 text-[11px] font-bold font-mono text-amber-400">
+                    {discountType === 'percentage' ? '%' : 'ر.ي'}
+                  </span>
+                </div>
+
+                {/* Quick Chips */}
+                <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDiscountValueInput(0)}
+                    className="px-1.5 py-0.5 bg-slate-900 hover:bg-slate-800 text-[10px] text-slate-400 rounded-md border border-slate-800 cursor-pointer"
+                  >
+                    بدون خصم
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountType('percentage');
+                      setDiscountValueInput(5);
+                    }}
+                    className="px-1.5 py-0.5 bg-slate-900 hover:bg-slate-800 text-[10px] text-amber-400 rounded-md border border-slate-800 cursor-pointer font-mono"
+                  >
+                    5%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountType('percentage');
+                      setDiscountValueInput(10);
+                    }}
+                    className="px-1.5 py-0.5 bg-slate-900 hover:bg-slate-800 text-[10px] text-amber-400 rounded-md border border-slate-800 cursor-pointer font-mono"
+                  >
+                    10%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountType('amount');
+                      setDiscountValueInput(1000);
+                    }}
+                    className="px-1.5 py-0.5 bg-slate-900 hover:bg-slate-800 text-[10px] text-emerald-400 rounded-md border border-slate-800 cursor-pointer font-mono"
+                  >
+                    1,000 ر.ي
+                  </button>
+                </div>
+
+                {totalDiscount > 0 && (
+                  <p className="text-[10px] text-amber-400 font-mono font-semibold pt-0.5">
+                    ✓ إجمالي الخصم المعتمد: {totalDiscount.toLocaleString()} ر.ي
+                  </p>
+                )}
               </div>
             </div>
+          </div>
+
+          {/* Flexible Staff Commission Controller */}
+          <div className="p-3 bg-slate-950/70 border border-amber-500/30 rounded-2xl space-y-2.5 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+              <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                <User className="w-4 h-4 text-amber-400" />
+                عمولة موظف المبيعات / الكاشير (مرنة وحرة لكل عملية)
+              </span>
+              <span className="text-[10px] text-slate-400">اختيارية وقابلة للتعديل</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 mb-1">موظف المبيعات المسؤول:</label>
+                <select
+                  value={salesStaffId}
+                  onChange={(e) => handleSelectStaff(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer font-semibold"
+                >
+                  <option value="">بدون تحديد موظف (مبيعات عامة)</option>
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.branchName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1">نوع العمولة لهذه العملية:</label>
+                <div className="grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommissionType('none');
+                      setCommissionRate(0);
+                    }}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-bold text-center cursor-pointer transition ${
+                      commissionType === 'none'
+                        ? 'bg-slate-700 text-white'
+                        : 'bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    بدون عمولة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCommissionType('percentage')}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-bold text-center cursor-pointer transition ${
+                      commissionType === 'percentage'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    نسبة (%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCommissionType('fixed')}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-bold text-center cursor-pointer transition ${
+                      commissionType === 'fixed'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    مبلغ (ر.ي)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {commissionType !== 'none' && (
+              <div className="flex items-center gap-2 pt-1">
+                <label className="text-slate-300 text-xs whitespace-nowrap">
+                  {commissionType === 'percentage' ? 'نسبة العمولة المطبقة (%):' : 'مبلغ العمولة الثابت (ر.ي):'}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step={commissionType === 'percentage' ? '0.1' : '100'}
+                  value={commissionRate || ''}
+                  onChange={(e) => setCommissionRate(Math.max(0, Number(e.target.value) || 0))}
+                  placeholder="0"
+                  className="w-28 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-xs focus:outline-none focus:border-amber-400"
+                />
+                <span className="text-amber-400 font-mono font-bold text-xs">
+                  {commissionType === 'percentage'
+                    ? `= ${calculatedCommission.toLocaleString()} ر.ي عمولة مستحقة`
+                    : `مبلغ العمولة: ${calculatedCommission.toLocaleString()} ر.ي`}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Financial Live Calculation Card */}
@@ -1055,7 +1599,7 @@ ${itemsText}
       <Modal
         isOpen={showAddBranchModal}
         onClose={() => setShowAddBranchModal(false)}
-        title="إضافة فرع جديد لمركز صدى"
+        title="إضافة فرع جديد - المبرزي للبصريات والسمعيات"
         maxWidth="sm"
       >
         <form
@@ -1338,6 +1882,29 @@ ${itemsText}
           }
         }}
         onClose={() => setInvoiceToDelete(null)}
+      />
+
+      {/* WhatsApp Share & Custom Notification Modal */}
+      <WhatsAppShareModal
+        isOpen={!!whatsAppModalInvoice}
+        onClose={() => setWhatsAppModalInvoice(null)}
+        invoice={whatsAppModalInvoice}
+        center={center}
+        initialTemplate={whatsAppInitialTemplate}
+        onShowToast={onShowToast}
+      />
+
+      {/* WhatsApp Installments Due Reminder Center Modal */}
+      <InstallmentsReminderCenterModal
+        isOpen={showInstallmentsCenterModal}
+        onClose={() => setShowInstallmentsCenterModal(false)}
+        invoices={invoices}
+        center={center}
+        onOpenWhatsAppShare={(inv, templateType) => {
+          setWhatsAppModalInvoice(inv);
+          setWhatsAppInitialTemplate(templateType || 'due_reminder');
+        }}
+        onShowToast={onShowToast}
       />
     </div>
   );

@@ -150,18 +150,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="p-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-600 via-teal-500 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30">
-                <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-400 font-black text-xs tracking-wider">
-                  صدى
+                <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-400 font-black text-[10px] tracking-tight">
+                  المبرزي
                 </div>
               </div>
 
               {(!isCollapsed || isMobileOpen) && (
                 <div className="min-w-0">
                   <h1 className="text-sm font-black text-white truncate leading-tight">
-                    {center.shortName}
+                    {center.name || 'المبرزي للبصريات والسمعيات'}
                   </h1>
                   <p className="text-[10px] text-sky-400/90 truncate font-semibold">
-                    صنعاء - شارع الزبيري
+                    النظام الموحد: 733367588 / 770375650
                   </p>
                 </div>
               )}

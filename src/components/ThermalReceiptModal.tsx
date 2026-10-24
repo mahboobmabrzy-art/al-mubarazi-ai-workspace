@@ -104,13 +104,13 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             {/* Thermal Header */}
             <div className="text-center pb-3 border-b-2 border-dashed border-slate-400 mb-3 space-y-1">
               <h2 className="font-black text-base text-slate-900 tracking-wide">
-                {center.name}
+                {center.name || 'المبرزي للبصريات والسمعيات'}
               </h2>
-              <p className="text-[11px] text-slate-700 font-bold">بصريات متقدمة • سماعات رقمية</p>
-              <p className="text-[10px] text-slate-600 font-sans">{center.address}</p>
-              <div className="text-[10px] text-slate-700 pt-1 font-sans flex justify-center gap-3">
-                <span>هاتف: {center.phone || '733367588'}</span>
-                <span>واتس: {center.whatsapp || OFFICIAL_STORE_WHATSAPP}</span>
+              <p className="text-[11px] text-sky-800 font-bold">النظام المؤسسي VIP - بصريات وسمعيات</p>
+              <p className="text-[10px] text-slate-600 font-sans">النظام المحاسبي المركزي الموحد</p>
+              <div className="text-[10px] text-slate-800 pt-1 font-sans flex justify-center gap-3 font-bold">
+                <span>هاتف: 733367588</span>
+                <span>خدمة العملاء: 770375650</span>
               </div>
             </div>
 
@@ -287,7 +287,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 </div>
               </div>
               <p className="text-[9px] text-slate-500 font-sans">
-                الضمان سارٍ بموجب هذه الفاتورة • شكراً لاختياركم مركز صدى
+                الضمان سارٍ بموجب هذه الفاتورة • شكراً لاختياركم المبرزي للبصريات والسمعيات
               </p>
               <p className="text-[8px] text-slate-400 font-sans">
                 صنعاء - شارع الزبيري | 733367588 - 770375650
