@@ -33,6 +33,8 @@ import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { InvoiceOCRModal, ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
 import { WhatsAppShareModal, WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
 import { InstallmentsReminderCenterModal } from '../modals/InstallmentsReminderCenterModal';
+import { BarcodeCameraScannerModal } from '../modals/BarcodeCameraScannerModal';
+import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import {
   InvoiceRecord,
   ProductItem,
@@ -50,11 +52,13 @@ import {
   CurrencyCode,
   ProductCategory,
   InsuranceCompanyItem,
-  InsuranceClaimRecord
+  InsuranceClaimRecord,
+  ExpenseItem
 } from '../../types';
 
 interface SalesInvoicesViewProps {
   invoices: InvoiceRecord[];
+  expenses?: ExpenseItem[];
   products: ProductItem[];
   branches: BranchItem[];
   cashTills: CashTillItem[];
@@ -113,6 +117,7 @@ const QUICK_POS_ITEMS = [
 
 export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   invoices,
+  expenses = [],
   products,
   branches,
   cashTills,
@@ -293,6 +298,41 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [bankReferenceNumber, setBankReferenceNumber] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'نقداً' | 'كريمي/حوالة' | 'شبكة نقاط بيع'>('نقداً');
   const [notes, setNotes] = useState('');
+
+  // Barcode Camera Scanner & Automatic WhatsApp States
+  const [showBarcodeScannerModal, setShowBarcodeScannerModal] = useState(false);
+  const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(true);
+  const [showExportAccountingModal, setShowExportAccountingModal] = useState(false);
+
+  // Handle barcode scanned product selection
+  const handleBarcodeProductScanned = (product: ProductItem, scannedCode: string) => {
+    setSelectedProdId(product.id);
+    setIsCustomProduct(false);
+    setCustomProductName('');
+    setCustomProductPrice(0);
+    const price = product.sellingPriceYER || 0;
+    const currentQ = quantity || 1;
+    const newTot = price * currentQ;
+    setManualTotalAmount(newTot);
+    setIsTotalManuallyEdited(false);
+    if (paymentTerm === 'نقداً') {
+      setPaidAmount(newTot);
+    } else if (paymentTerm === 'أقساط / دفعات') {
+      setPaidAmount(Math.round(newTot * 0.5));
+    }
+
+    if (!showNewInvoiceModal) {
+      resetForm();
+      setInvoiceDate(new Date().toISOString().split('T')[0]);
+      if (!salesStaffId && staff.length > 0) {
+        setSalesStaffId(staff[0].id);
+      }
+      setSelectedProdId(product.id);
+      setManualTotalAmount(price);
+      setPaidAmount(price);
+      setShowNewInvoiceModal(true);
+    }
+  };
 
   // Mobile Clipboard Paste Helper (Direct Paste from Clipboard)
   const handlePasteClipboard = async (setter: (val: string) => void, fieldName: string) => {
@@ -720,6 +760,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       onAddBankDeposit(depositConfirmation);
     }
 
+    // Automatic WhatsApp Notification if enabled and customer phone is provided
+    if (autoSendWhatsApp && customerPhone.trim()) {
+      handleSendWhatsAppNotification(newInvoice);
+    }
+
     if (shouldExportAndPrint) {
       // Export & Print Receipt Voucher immediately
       onOpenReceipt(newInvoice);
@@ -810,6 +855,31 @@ ${itemsText}
                   {dueInstallmentsCount}
                 </span>
               )}
+            </button>
+
+            {/* Export Accounting Data to Excel (CSV) */}
+            <button
+              id="btn-export-sales-csv"
+              type="button"
+              onClick={() => setShowExportAccountingModal(true)}
+              className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+              title="تصدير بيانات الفواتير والمصروفات إلى ملف Excel (CSV)"
+            >
+              <span>📊</span>
+              <span className="hidden sm:inline">تصدير Excel (CSV)</span>
+              <span className="sm:hidden">تصدير</span>
+            </button>
+
+            {/* Barcode Camera Scanner Quick Launch Button */}
+            <button
+              id="btn-scan-barcode-toolbar"
+              type="button"
+              onClick={() => setShowBarcodeScannerModal(true)}
+              className="py-1.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/25 transition cursor-pointer active:scale-95 shrink-0"
+              title="مسح باركود المنتج بكاميرا الجوال وجلب بياناته وسعره تلقائياً"
+            >
+              <Camera className="w-4 h-4 text-emerald-200" />
+              <span>📷 مسح باركود بالكاميرا</span>
             </button>
 
             <button
@@ -1158,6 +1228,15 @@ ${itemsText}
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     <span>مشاركة عبر واتساب</span>
+                  </button>
+
+                  {/* Instant WhatsApp Send Button */}
+                  <button
+                    onClick={() => handleSendWhatsAppNotification(inv)}
+                    className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950/40"
+                    title="فتح محادثة واتساب العميل وإرسال إشعار الفاتورة فوراً بلمسة واحدة"
+                  >
+                    <span>📲 إرسال فوري</span>
                   </button>
 
                   {/* Installment Due Reminder Button if customer has pending installments or credit */}
@@ -1708,19 +1787,30 @@ ${itemsText}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-slate-300 font-bold text-xs">المنتج / الصنف المطلوب:</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCustomProduct(!isCustomProduct);
-                      if (!isCustomProduct) {
-                        setCustomProductName('');
-                        setCustomProductPrice(0);
-                      }
-                    }}
-                    className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                  >
-                    {isCustomProduct ? '📋 اختيار من القائمة' : '✏️ كتابة صنف وسعر حر'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowBarcodeScannerModal(true)}
+                      className="text-[11px] bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-lg font-bold flex items-center gap-1 cursor-pointer transition active:scale-95"
+                      title="مسح باركود المنتج بكاميرا الجوال وجلب بياناته وسعره تلقائياً"
+                    >
+                      <Camera className="w-3 h-3 text-emerald-300" />
+                      <span>📷 مسح باركود</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomProduct(!isCustomProduct);
+                        if (!isCustomProduct) {
+                          setCustomProductName('');
+                          setCustomProductPrice(0);
+                        }
+                      }}
+                      className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                    >
+                      {isCustomProduct ? '📋 اختيار من القائمة' : '✏️ كتابة صنف وسعر حر'}
+                    </button>
+                  </div>
                 </div>
 
                 {isCustomProduct ? (
@@ -2052,6 +2142,24 @@ ${itemsText}
               placeholder="مقاسات العدسات، توصيات الفني، تفاصيل الاستلام..."
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-sky-500"
             />
+          </div>
+
+          {/* Automatic WhatsApp Notification Toggle */}
+          <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-2xl flex items-center justify-between gap-2 shadow-sm">
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-300">
+              <input
+                type="checkbox"
+                checked={autoSendWhatsApp}
+                onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
+                className="w-4 h-4 rounded text-emerald-600 accent-emerald-500 cursor-pointer"
+              />
+              <span>📲 إرسال إشعار الفاتورة للواتساب تلقائياً فور الحفظ</span>
+            </label>
+            {customerPhone && (
+              <span className="text-[10px] text-emerald-400 font-mono bg-emerald-900/50 px-2 py-0.5 rounded-full shrink-0">
+                {customerPhone}
+              </span>
+            )}
           </div>
 
           {/* Modal Actions */}
@@ -3025,18 +3133,49 @@ ${itemsText}
         </Modal>
       )}
 
-      {/* Mobile Floating Action Button (FAB) for Instant 1-Thumb Sales Invoice Creation */}
-      <div className="fixed bottom-6 left-5 z-40 sm:hidden">
+      {/* Mobile Camera Barcode Scanner Modal */}
+      <BarcodeCameraScannerModal
+        isOpen={showBarcodeScannerModal}
+        onClose={() => setShowBarcodeScannerModal(false)}
+        products={products}
+        onProductScanned={handleBarcodeProductScanned}
+        onShowToast={onShowToast}
+      />
+
+      {/* Export Accounting Data Modal (Excel / CSV) */}
+      <ExportAccountingDataModal
+        isOpen={showExportAccountingModal}
+        onClose={() => setShowExportAccountingModal(false)}
+        invoices={invoices}
+        expenses={expenses}
+        branches={branches}
+        currentBranchId={selectedBranchId}
+        currentUserRole={currentUserRole}
+        initialExportType="invoices"
+        onShowToast={onShowToast}
+      />
+
+      {/* Mobile Floating Action Buttons (FAB) for Instant 1-Thumb Barcode Scanning & Sales Invoice Creation */}
+      <div className="fixed bottom-6 left-5 z-40 sm:hidden flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setShowBarcodeScannerModal(true)}
+          className="w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xl shadow-2xl shadow-emerald-600/60 border border-emerald-300/40 active:scale-95 transition cursor-pointer flex items-center justify-center hover:brightness-110"
+          title="مسح باركود المنتج بكاميرا الجوال"
+        >
+          <span>📷</span>
+        </button>
+
         <button
           onClick={() => {
             resetForm();
             setShowNewInvoiceModal(true);
           }}
-          className="flex items-center gap-2 py-3.5 px-5 rounded-full bg-gradient-to-r from-sky-600 via-teal-500 to-emerald-500 text-white font-black text-sm shadow-2xl shadow-sky-600/50 border border-sky-300/40 active:scale-95 transition cursor-pointer hover:brightness-110"
+          className="flex items-center gap-2 py-3 px-4 rounded-full bg-gradient-to-r from-sky-600 via-teal-500 to-emerald-500 text-white font-black text-xs shadow-2xl shadow-sky-600/50 border border-sky-300/40 active:scale-95 transition cursor-pointer hover:brightness-110"
           title="إصدار فاتورة بيع جديدة"
         >
-          <Plus className="w-5 h-5 stroke-[3]" />
-          <span>+ فاتورة بيع</span>
+          <Plus className="w-4 h-4 stroke-[3]" />
+          <span>+ فاتورة</span>
         </button>
       </div>
     </div>

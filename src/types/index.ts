@@ -11,6 +11,8 @@ export interface ProductItem {
   description: string;
   features: string[];
   isHighMargin: boolean;
+  barcode?: string;
+  sku?: string;
 }
 
 export interface PatientExamRecord {

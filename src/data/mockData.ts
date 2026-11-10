@@ -196,7 +196,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 45,
     description: 'فلترة 99% من الضوء الأزرق الصادر من الشاشات مع طبقة نانو مانعة للخدش، مناسبة للطلاب والمبرمجين',
     features: ['حماية 420nm', 'مقاومة للبصمات', 'خفة وزن فائقة'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '628100123456',
+    sku: 'ZEISS-BC-420'
   },
   {
     id: 'prod-opt-02',
@@ -208,7 +210,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 30,
     description: 'حماية كاملة من الوهج الشمسي الحاد في شوارع صنعاء والمرتفعات الجبلية',
     features: ['عدسات مستقطبة', 'هيكل غير قابل للكسر', 'مظهر أنيق'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '628100234567',
+    sku: 'RAY-POL-UV400'
   },
   {
     id: 'prod-opt-03',
@@ -220,7 +224,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 18,
     description: 'رؤية واضحة للقريب والبعيد والمسافات المتوسطة بحل واحد لكبار السن والقراء',
     features: ['بدون خط فاصل', 'انتقال بصري سلس', 'طلاء مضاد للوهج'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '628100345678',
+    sku: 'ESSI-VAR-PROG'
   },
   {
     id: 'prod-opt-04',
@@ -232,7 +238,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 999,
     description: 'فحص محوسب بدرجة انكسار دقيقة لمحور الإستجماتزم مع فحص قاع العين وقراءة المسافات',
     features: ['جهاز أوتورفراكتور حديث', 'طباعة فورية للقياسات', 'استشارة فنية متخصصة'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '628100456789',
+    sku: 'SRV-EYE-EXAM'
   },
 
   // Audiology
@@ -246,7 +254,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 12,
     description: 'غير مرئية نهائياً من الخارج، تكنولوجيا متقدمة لعزل الضوضاء وتوضيح مخارج الحروف العربية',
     features: ['مخفية 100%', 'معالجة صوتية رقمية', 'برمجة كمبيوتر مخصصة'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '761100567890',
+    sku: 'PHO-CIC-MIC'
   },
   {
     id: 'prod-aud-02',
@@ -258,7 +268,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 16,
     description: 'مخصصة للفقد السمعي الشديد، نقاء صوتي استثنائي ومقاومة للرطوبة والعرق',
     features: ['تكبير عالي بدون تشويش', 'اتصال بلوتوث مباشر', 'بطارية تدوم طويلاً'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '570100678901',
+    sku: 'RES-BTE-PWR'
   },
   {
     id: 'prod-aud-03',
@@ -270,7 +282,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 120,
     description: 'شريط بطاريات خالية من الزئبق تضمن ثبات الفولتية وحماية الدوائر الحساسة للسماعة',
     features: ['صناعة ألمانية', 'عمر افتراضي ممتد', 'تغليف محكم الحماية'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '500100789012',
+    sku: 'BAT-RAY-MIX'
   },
   {
     id: 'prod-aud-04',
@@ -282,7 +296,9 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     stockQty: 999,
     description: 'تخطيط هوائي وعظمي دقيق داخل كابينة معزولة للصوت وتحديد العتبة السمعية بدقة',
     features: ['مخطط سمعي ملون معتمد', 'تحديد نوع ودرجة الضعف', 'توصية فنية للجهاز المناسب'],
-    isHighMargin: true
+    isHighMargin: true,
+    barcode: '570200890123',
+    sku: 'SRV-PTA-AUD'
   }
 ];
 

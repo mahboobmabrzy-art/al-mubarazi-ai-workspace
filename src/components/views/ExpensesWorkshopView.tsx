@@ -21,6 +21,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import {
   MaintenanceTicket,
   ExpenseItem,
@@ -29,12 +30,14 @@ import {
   BankAccountItem,
   ExpenseCategoryItem,
   CenterInfo,
-  UserRole
+  UserRole,
+  InvoiceRecord
 } from '../../types';
 
 interface ExpensesWorkshopViewProps {
   tickets: MaintenanceTicket[];
   expenses: ExpenseItem[];
+  invoices?: InvoiceRecord[];
   branches: BranchItem[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
@@ -53,6 +56,7 @@ interface ExpensesWorkshopViewProps {
 export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   tickets,
   expenses,
+  invoices = [],
   branches,
   cashTills,
   bankAccounts,
@@ -79,6 +83,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   // Modals
   const [showAddTicketModal, setShowAddTicketModal] = useState(false);
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const [ticketToDelete, setTicketToDelete] = useState<MaintenanceTicket | null>(null);
 
   // New Ticket Form State with direct manual entry support
@@ -259,13 +264,25 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
               <span>أمر صيانة جديد</span>
             </button>
           ) : (
-            <button
-              onClick={() => setShowAddExpenseModal(true)}
-              className="py-2 px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>تسجيل مصروف جديد</span>
-            </button>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowExportModal(true)}
+                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95"
+                title="تصدير بيانات المصروفات إلى ملف Excel (CSV)"
+              >
+                <span>📊</span>
+                <span className="hidden sm:inline">تصدير Excel (CSV)</span>
+                <span className="sm:hidden">تصدير</span>
+              </button>
+              <button
+                onClick={() => setShowAddExpenseModal(true)}
+                className="py-2 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>تسجيل مصروف جديد</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -924,6 +941,19 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           }
         }}
         onClose={() => setTicketToDelete(null)}
+      />
+
+      {/* Export Accounting Data Modal (Excel / CSV) */}
+      <ExportAccountingDataModal
+        isOpen={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        invoices={invoices}
+        expenses={expenses}
+        branches={branches}
+        currentBranchId={selectedBranchId}
+        currentUserRole={currentUserRole}
+        initialExportType="expenses"
+        onShowToast={onShowToast}
       />
     </div>
   );

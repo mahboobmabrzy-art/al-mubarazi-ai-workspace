@@ -1539,6 +1539,7 @@ export default function App() {
           {currentTab === 'sales' && (
             <SalesInvoicesView
               invoices={invoices}
+              expenses={expenses}
               products={products}
               branches={branches}
               cashTills={cashTills}
@@ -1643,6 +1644,7 @@ export default function App() {
             <ExpensesWorkshopView
               tickets={tickets}
               expenses={expenses}
+              invoices={invoices}
               expenseCategories={expenseCategories}
               branches={branches}
               cashTills={cashTills}
