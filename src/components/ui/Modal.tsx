@@ -57,23 +57,33 @@ export const Modal: React.FC<ModalProps> = ({
       aria-labelledby={title ? 'modal-title' : undefined}
     >
       <div
-        className={`w-full ${maxWidthClass} bg-slate-900 border border-slate-700/80 rounded-3xl p-4 sm:p-5 shadow-2xl text-right overflow-y-auto max-h-[90vh] space-y-4`}
+        className={`w-full ${maxWidthClass} bg-slate-900 border border-slate-700/80 rounded-3xl p-4 sm:p-5 shadow-2xl text-right overflow-y-auto max-h-[92vh] space-y-4 touch-pan-y overscroll-contain`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header if title is present */}
+        {/* Sticky Top Navigation Bar with ← رجوع and × Buttons */}
         {title && (
-          <div className="flex items-start justify-between border-b border-slate-800 pb-3 gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="sticky -top-4 sm:-top-5 z-30 bg-slate-900/98 backdrop-blur-md -mx-4 -mt-4 px-4 pt-3.5 pb-3 border-b border-slate-800 flex items-center justify-between gap-2 shadow-sm rounded-t-3xl sm:-mx-5 sm:-mt-5 sm:px-5">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="رجوع"
+                title="الرجوع وإغلاق النافذة (Esc)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer shrink-0 active:scale-95 shadow-sm"
+              >
+                <span>← رجوع</span>
+              </button>
+
               {icon && (
                 <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
                   {icon}
                 </div>
               )}
               <div className="min-w-0">
-                <h3 id="modal-title" className="font-bold text-white text-sm sm:text-base truncate">
+                <h3 id="modal-title" className="font-bold text-white text-xs sm:text-sm truncate">
                   {title}
                 </h3>
-                {subtitle && <p className="text-[11px] text-slate-400 truncate">{subtitle}</p>}
+                {subtitle && <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">{subtitle}</p>}
               </div>
             </div>
 
@@ -82,9 +92,9 @@ export const Modal: React.FC<ModalProps> = ({
               onClick={onClose}
               aria-label="إغلاق النافذة"
               title="إغلاق النافذة والتراجع (Esc)"
-              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white border border-slate-700/70 transition cursor-pointer shrink-0 active:scale-95"
+              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer shrink-0 active:scale-95 shadow-sm"
             >
-              <X className="w-5 h-5 stroke-[2.5]" />
+              <X className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
         )}

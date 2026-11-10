@@ -18,7 +18,14 @@ import {
   ChevronLeft,
   X,
   Stethoscope,
-  Activity
+  Activity,
+  Wallet,
+  Receipt,
+  DollarSign,
+  Clock,
+  Landmark,
+  CreditCard,
+  ShoppingBag
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
@@ -29,7 +36,14 @@ import {
   BranchItem,
   CustomerGroupItem,
   CenterInfo,
-  UserRole
+  UserRole,
+  ProductItem,
+  CashTillItem,
+  BankAccountItem,
+  ReceiptVoucher,
+  PaymentChannelType,
+  PaymentTerm,
+  ProductCategory
 } from '../../types';
 
 interface CustomersViewProps {
@@ -41,8 +55,22 @@ interface CustomersViewProps {
   selectedBranchId: string;
   center: CenterInfo;
   currentUserRole: UserRole;
+  products?: ProductItem[];
+  cashTills?: CashTillItem[];
+  bankAccounts?: BankAccountItem[];
+  receipts?: ReceiptVoucher[];
   onAddCustomer: (cust: CustomerItem) => void;
   onAddExam: (exam: PatientExamRecord) => void;
+  onAddInvoice?: (inv: InvoiceRecord) => void;
+  onPayInvoiceInstallment?: (
+    invoiceId: string,
+    amountYER: number,
+    channelType: 'صندوق_كاش' | 'حساب_مصرفي',
+    tillId?: string,
+    bankId?: string,
+    notes?: string
+  ) => void;
+  onOpenReceipt?: (inv: InvoiceRecord) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -55,8 +83,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   selectedBranchId,
   center,
   currentUserRole,
+  products = [],
+  cashTills = [],
+  bankAccounts = [],
+  receipts = [],
   onAddCustomer,
   onAddExam,
+  onAddInvoice,
+  onPayInvoiceInstallment,
+  onOpenReceipt,
   onShowToast
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -79,6 +114,30 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [custBranchId, setCustBranchId] = useState(branches[0]?.id || 'br-zubairi');
   const [custReferredBy, setCustReferredBy] = useState('');
   const [custNotes, setCustNotes] = useState('');
+
+  // Self-contained Customer Invoice issuance state (إصدار الفاتورة مباشرة من شاشة العملاء)
+  const [showCustomerInvoiceModal, setShowCustomerInvoiceModal] = useState(false);
+  const [invoiceTargetCustomer, setInvoiceTargetCustomer] = useState<CustomerItem | null>(null);
+  const [invCategory, setInvCategory] = useState<ProductCategory>('optics');
+  const [invIsCustom, setInvIsCustom] = useState(true);
+  const [invCustomName, setInvCustomName] = useState('نظارة طبية كاملة (إطار + عدسات)');
+  const [invCustomPrice, setInvCustomPrice] = useState<number>(18000);
+  const [invQuantity, setInvQuantity] = useState<number>(1);
+  const [invDiscount, setInvDiscount] = useState<number>(0);
+  const [invPaid, setInvPaid] = useState<number>(18000);
+  const [invPaymentTerm, setInvPaymentTerm] = useState<PaymentTerm>('نقداً');
+  const [invChannel, setInvChannel] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
+  const [invTillId, setInvTillId] = useState(cashTills[0]?.id || '');
+  const [invBankId, setInvBankId] = useState(bankAccounts[0]?.id || '');
+  const [invNotes, setInvNotes] = useState('');
+
+  // Self-contained Installment delivery state linking original invoice (توصيل قسط مع ذكر رقم الفاتورة الأصلية)
+  const [selectedInvoiceForInstallment, setSelectedInvoiceForInstallment] = useState<InvoiceRecord | null>(null);
+  const [installmentPayAmount, setInstallmentPayAmount] = useState<number>(0);
+  const [installmentPayChannel, setInstallmentPayChannel] = useState<'صندوق_كاش' | 'حساب_مصرفي'>('صندوق_كاش');
+  const [installmentTillId, setInstallmentTillId] = useState(cashTills[0]?.id || '');
+  const [installmentBankId, setInstallmentBankId] = useState(bankAccounts[0]?.id || '');
+  const [installmentNotes, setInstallmentNotes] = useState('');
 
   // New Exam Form State
   const [examSphR, setExamSphR] = useState('-1.50');
@@ -152,6 +211,88 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const linkedInvoices = selectedCustomer
     ? invoices.filter((i) => i.customerName.includes(selectedCustomer.name) || i.customerPhone === selectedCustomer.phone)
     : [];
+
+  const linkedReceipts = selectedCustomer
+    ? receipts.filter(
+        (r) =>
+          r.partyName.includes(selectedCustomer.name) ||
+          (r.referenceInvoiceId && linkedInvoices.some((inv) => inv.invoiceNumber === r.referenceInvoiceId))
+      )
+    : [];
+
+  // Open Direct New Invoice for a customer
+  const handleOpenNewInvoiceForCustomer = (c: CustomerItem) => {
+    setInvoiceTargetCustomer(c);
+    setInvCustomName('نظارة طبية كاملة (إطار + عدسات)');
+    setInvCustomPrice(18000);
+    setInvQuantity(1);
+    setInvDiscount(0);
+    setInvPaid(18000);
+    setInvPaymentTerm('نقداً');
+    setInvNotes(`فاتورة مبيعات مباشرة للعميل (${c.name})`);
+    setInvTillId(cashTills[0]?.id || '');
+    setInvBankId(bankAccounts[0]?.id || '');
+    setShowCustomerInvoiceModal(true);
+  };
+
+  // Submit Direct Customer Invoice
+  const handleCreateCustomerInvoice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoiceTargetCustomer || !onAddInvoice) return;
+
+    const totalBefore = invCustomPrice * invQuantity;
+    const finalTotal = Math.max(0, totalBefore - invDiscount);
+    const finalPaid = Math.min(invPaid, finalTotal);
+    const remaining = Math.max(0, finalTotal - finalPaid);
+    const invoiceNum = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const branch = branches.find((b) => b.id === invoiceTargetCustomer.branchId) || branches[0];
+    const till = cashTills.find((t) => t.id === invTillId) || cashTills[0];
+    const bank = bankAccounts.find((b) => b.id === invBankId) || bankAccounts[0];
+
+    const newInvoice: InvoiceRecord = {
+      id: `inv-${Date.now()}`,
+      invoiceNumber: invoiceNum,
+      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      branchId: branch?.id || 'br-zubairi',
+      branchName: branch?.name || 'المركز الرئيسي - الزبيري',
+      customerName: invoiceTargetCustomer.name,
+      customerPhone: invoiceTargetCustomer.phone,
+      customerGroupId: invoiceTargetCustomer.groupId,
+      customerGroupName: invoiceTargetCustomer.groupName,
+      items: [
+        {
+          productId: `prod-${Date.now()}`,
+          productName: invCustomName,
+          category: invCategory,
+          quantity: invQuantity,
+          unitPriceYER: invCustomPrice,
+          costPriceYER: Math.round(invCustomPrice * 0.5),
+          totalYER: totalBefore
+        }
+      ],
+      subtotalYER: totalBefore,
+      discountYER: invDiscount,
+      totalYER: finalTotal,
+      paidYER: finalPaid,
+      remainingYER: remaining,
+      paymentTerm: invPaymentTerm,
+      paymentChannelType: invChannel,
+      cashTillId: invChannel === 'صندوق_نقدي' ? till?.id : undefined,
+      cashTillName: invChannel === 'صندوق_نقدي' ? till?.name : undefined,
+      bankAccountId: invChannel === 'حساب_مصرفي' ? bank?.id : undefined,
+      bankAccountName: invChannel === 'حساب_مصرفي' ? bank?.bankName : undefined,
+      paymentMethod: invChannel === 'حساب_مصرفي' ? 'كريمي/حوالة' : 'نقداً',
+      status: 'قيد التجهيز في الورشة',
+      notes: invNotes,
+      isOpticsOrder: invCategory === 'optics',
+      isAudiologyOrder: invCategory === 'audiology'
+    };
+
+    onAddInvoice(newInvoice);
+    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} للعميل ${invoiceTargetCustomer.name} بنجاح`, 'success');
+    setShowCustomerInvoiceModal(false);
+  };
 
   // Submit Exam from Clinical Profile
   const handleCreateExam = (e: React.FormEvent) => {
@@ -247,7 +388,7 @@ ${clinicalBody}
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
       {/* Header Bar with Search, Filter & Add Customer */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
         {/* Customer Group Filter */}
@@ -312,6 +453,8 @@ ${clinicalBody}
             const custInvoices = invoices.filter(
               (i) => i.customerName.includes(cust.name) || i.customerPhone === cust.phone
             );
+            const totalPurchases = custInvoices.reduce((a, b) => a + (b.totalYER || 0), 0);
+            const totalRemaining = custInvoices.reduce((a, b) => a + (b.remainingYER || 0), 0);
             const hasOptics = custExams.some((e) => e.examType === 'optics_computer');
             const hasAudiology = custExams.some((e) => e.examType === 'audiometry_hearing');
 
@@ -335,7 +478,7 @@ ${clinicalBody}
                     <Badge variant="purple">{cust.groupName?.split('/')[0] || cust.groupName}</Badge>
                   </div>
 
-                  <div className="text-xs text-slate-400 space-y-1 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
+                  <div className="text-xs text-slate-400 space-y-1.5 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60">
                     <div className="flex items-center justify-between">
                       <span>الفرع:</span>
                       <span className="text-slate-200 font-semibold">{cust.branchName?.split('-')[0] || cust.branchName}</span>
@@ -350,6 +493,27 @@ ${clinicalBody}
                       </div>
                     )}
 
+                    {/* Financial Summary per Customer */}
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/60 font-mono">
+                      <span className="font-sans text-slate-400">إجمالي المشتريات:</span>
+                      <span className="font-bold text-white">{totalPurchases.toLocaleString()} ر.ي</span>
+                    </div>
+
+                    {totalRemaining > 0 ? (
+                      <div className="flex items-center justify-between text-[11px] font-mono bg-rose-950/40 p-1.5 rounded-lg border border-rose-500/30">
+                        <span className="font-sans font-bold text-rose-300">متبقي دين (أقساط/آجل):</span>
+                        <span className="font-black text-rose-300">{totalRemaining.toLocaleString()} ر.ي</span>
+                      </div>
+                    ) : custInvoices.length > 0 ? (
+                      <div className="flex items-center justify-between text-[11px] text-emerald-400 font-sans">
+                        <span>حالة الحساب:</span>
+                        <span className="font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>خالص الحساب</span>
+                        </span>
+                      </div>
+                    ) : null}
+
                     <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/60">
                       <span>السجلات الطبية:</span>
                       <div className="flex items-center gap-1">
@@ -363,32 +527,78 @@ ${clinicalBody}
                   </div>
                 </div>
 
-                {/* Footer buttons */}
-                <div className="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
-                  <button
-                    onClick={() => handleOpenClinicalProfile(cust)}
-                    className="flex-1 py-1.5 px-2.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1 cursor-pointer active:scale-95"
-                    title="فتح الملف الطبي وفحوصات النظر والسمع"
-                  >
-                    <Stethoscope className="w-3.5 h-3.5" />
-                    <span>الملف الطبي</span>
-                  </button>
+                {/* Footer Action Buttons: Direct Invoice, Installment, Clinical Profile */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {/* Direct New Invoice Button */}
+                    <button
+                      onClick={() => handleOpenNewInvoiceForCustomer(cust)}
+                      className="min-h-[40px] px-2.5 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1 shadow-md shadow-sky-950 transition cursor-pointer active:scale-95"
+                      title="إصدار فاتورة جديدة للعميل مباشرة"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>🧾 إصدار فاتورة</span>
+                    </button>
 
-                  <button
-                    onClick={() => handleShareClinicalReport(cust)}
-                    className="p-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl transition cursor-pointer active:scale-95"
-                    title="مشاركة التقرير عبر واتساب"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                  </button>
+                    {/* Direct Installment Delivery Button if customer has pending balance */}
+                    {totalRemaining > 0 ? (
+                      <button
+                        onClick={() => {
+                          const invWithRemaining = custInvoices.find((i) => i.remainingYER > 0) || custInvoices[0];
+                          if (invWithRemaining) {
+                            setSelectedInvoiceForInstallment(invWithRemaining);
+                            setInstallmentPayAmount((invWithRemaining as any).installmentPlan?.amountPerPaymentYER || invWithRemaining.remainingYER);
+                            setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${invWithRemaining.invoiceNumber})`);
+                            setInstallmentTillId(invWithRemaining.cashTillId || cashTills[0]?.id || '');
+                            setInstallmentBankId(invWithRemaining.bankAccountId || bankAccounts[0]?.id || '');
+                          }
+                        }}
+                        className="min-h-[40px] px-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1 shadow-md shadow-emerald-950 transition cursor-pointer active:scale-95"
+                        title="توصيل قسط وتسجيل سند قبض رسمي يذكر الفاتورة الأصلية"
+                      >
+                        <Wallet className="w-3.5 h-3.5 text-emerald-200" />
+                        <span>💵 توصيل قسط</span>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleOpenClinicalProfile(cust)}
+                        className="min-h-[40px] px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1 transition cursor-pointer active:scale-95"
+                        title="عرض الملف الطبي والسريري"
+                      >
+                        <Stethoscope className="w-3.5 h-3.5 text-sky-400" />
+                        <span>الملف السريري</span>
+                      </button>
+                    )}
+                  </div>
 
-                  <button
-                    onClick={() => handlePrintClinicalReport(cust)}
-                    className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition cursor-pointer active:scale-95"
-                    title="طباعة التقرير الطبي"
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {totalRemaining > 0 && (
+                      <button
+                        onClick={() => handleOpenClinicalProfile(cust)}
+                        className="flex-1 min-h-[38px] px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1 transition cursor-pointer active:scale-95"
+                        title="عرض الملف الطبي والسريري"
+                      >
+                        <Stethoscope className="w-3.5 h-3.5 text-sky-400" />
+                        <span>الملف الطبي</span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => handleShareClinicalReport(cust)}
+                      className="min-h-[38px] px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl transition cursor-pointer active:scale-95 flex items-center justify-center"
+                      title="مشاركة التقرير عبر واتساب"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => handlePrintClinicalReport(cust)}
+                      className="min-h-[38px] px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition cursor-pointer active:scale-95 flex items-center justify-center"
+                      title="طباعة التقرير الطبي"
+                    >
+                      <Printer className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -405,37 +615,37 @@ ${clinicalBody}
         icon={<Users className="w-4 h-4 text-sky-400" />}
         maxWidth="md"
       >
-        <form onSubmit={handleCreateCustomer} className="space-y-3.5 text-right text-xs">
+        <form onSubmit={handleCreateCustomer} className="space-y-4 text-right text-xs">
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">اسم العميل / المريض الكامل:</label>
+            <label className="block text-slate-300 font-semibold mb-1 text-xs">اسم العميل / المريض الكامل:</label>
             <input
               type="text"
               required
               value={custName}
               onChange={(e) => setCustName(e.target.value)}
               placeholder="مثال: يحيى صالح الحيمي"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+              className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500 font-bold"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">رقم الهاتف / الواتساب:</label>
+              <label className="block text-slate-300 font-semibold mb-1 text-xs">رقم الهاتف / الواتساب:</label>
               <input
                 type="tel"
                 value={custPhone}
                 onChange={(e) => setCustPhone(e.target.value)}
                 placeholder="770000000"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-sky-500 font-bold"
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">فئة ومجموعة العميل:</label>
+              <label className="block text-slate-300 font-semibold mb-1 text-xs">فئة ومجموعة العميل:</label>
               <select
                 value={custGroupId}
                 onChange={(e) => setCustGroupId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold cursor-pointer"
               >
                 {customerGroups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -446,13 +656,13 @@ ${clinicalBody}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">الفرع التابع له:</label>
+              <label className="block text-slate-300 font-semibold mb-1 text-xs">الفرع التابع له:</label>
               <select
                 value={custBranchId}
                 onChange={(e) => setCustBranchId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold cursor-pointer"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -463,25 +673,25 @@ ${clinicalBody}
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">المنسوب / الطبيب المحول:</label>
+              <label className="block text-slate-300 font-semibold mb-1 text-xs">المنسوب / الطبيب المحول:</label>
               <input
                 type="text"
                 value={custReferredBy}
                 onChange={(e) => setCustReferredBy(e.target.value)}
                 placeholder="مثال: د. خالد - استشاري عيون أو نقابة المعلمين"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">ملاحظات سريرية أو تفضيلات:</label>
+            <label className="block text-slate-300 font-semibold mb-1 text-xs">ملاحظات سريرية أو تفضيلات:</label>
             <textarea
               rows={2}
               value={custNotes}
               onChange={(e) => setCustNotes(e.target.value)}
               placeholder="تاريخ مرضي، حساسية الضوء، شكوى ضعف السمع في المجالس..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+              className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
             />
           </div>
 
@@ -489,13 +699,13 @@ ${clinicalBody}
             <button
               type="button"
               onClick={() => setShowAddCustomerModal(false)}
-              className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl transition cursor-pointer text-xs"
+              className="min-h-[46px] px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl transition cursor-pointer text-xs"
             >
               إلغاء
             </button>
             <button
               type="submit"
-              className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white font-bold rounded-2xl shadow-lg transition hover:from-sky-500 cursor-pointer text-xs active:scale-98"
+              className="flex-1 min-h-[46px] bg-gradient-to-r from-sky-600 to-teal-500 text-white font-bold rounded-2xl shadow-lg transition hover:from-sky-500 cursor-pointer text-xs active:scale-98"
             >
               حفظ العميل
             </button>
@@ -754,33 +964,198 @@ ${clinicalBody}
               </div>
             )}
 
-            {/* Tab 3: Customer Invoices */}
+            {/* Tab 3: Customer Invoices & Paid Receipts (شامل الفواتير وتوصيل الأقساط وسندات القبض) */}
             {clinicalActiveTab === 'invoices' && (
-              <div className="space-y-2">
-                <h4 className="font-bold text-white text-xs">سجل فواتير ومشتريات العميل:</h4>
-                {linkedInvoices.length === 0 ? (
-                  <div className="p-6 text-center bg-slate-950/60 rounded-2xl border border-slate-800 text-slate-500 text-xs">
-                    لا توجد فواتير سابقة لهذا العميل.
-                  </div>
-                ) : (
-                  linkedInvoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="p-3 bg-slate-950/90 rounded-2xl border border-slate-800 flex items-center justify-between text-xs font-mono tabular-nums"
-                    >
-                      <div>
-                        <span className="font-bold text-white block">{inv.invoiceNumber}</span>
-                        <span className="text-[10px] text-slate-400 font-sans">{inv.createdAt} · {inv.status}</span>
-                      </div>
-                      <div className="text-left">
-                        <span className="font-black text-white block">{inv.totalYER.toLocaleString()} ر.ي</span>
-                        <span className="text-[10px] text-emerald-400 block font-sans">
-                          واصل: {inv.paidYER.toLocaleString()} ر.ي
-                        </span>
-                      </div>
+              <div className="space-y-4">
+                {/* Customer Account Summary Header */}
+                <div className="p-3 bg-gradient-to-r from-slate-900 to-slate-950 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                  <div className="grid grid-cols-3 gap-2 flex-1 text-center font-mono text-xs">
+                    <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-sans">إجمالي الفواتير</span>
+                      <span className="font-bold text-white text-xs">
+                        {linkedInvoices.reduce((a, b) => a + (b.totalYER || 0), 0).toLocaleString()} ر.ي
+                      </span>
                     </div>
-                  ))
-                )}
+                    <div className="p-2 bg-emerald-950/30 rounded-xl border border-emerald-500/30">
+                      <span className="text-[10px] text-emerald-400 block font-sans">إجمالي الواصل</span>
+                      <span className="font-bold text-emerald-300 text-xs">
+                        {linkedInvoices.reduce((a, b) => a + (b.paidYER || 0), 0).toLocaleString()} ر.ي
+                      </span>
+                    </div>
+                    <div className="p-2 bg-rose-950/30 rounded-xl border border-rose-500/30">
+                      <span className="text-[10px] text-rose-300 block font-sans font-bold">المتبقي (ذمة)</span>
+                      <span className="font-black text-rose-300 text-xs">
+                        {linkedInvoices.reduce((a, b) => a + (b.remainingYER || 0), 0).toLocaleString()} ر.ي
+                      </span>
+                    </div>
+                  </div>
+
+                  {selectedCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenNewInvoiceForCustomer(selectedCustomer)}
+                      className="min-h-[42px] px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/30 transition cursor-pointer active:scale-95 shrink-0"
+                    >
+                      <Plus className="w-4 h-4 stroke-[3]" />
+                      <span>إصدار فاتورة جديدة للعميل</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Invoices List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-white text-xs flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-sky-400" />
+                      <span>فواتير ومشتريات العميل:</span>
+                    </h4>
+                    <span className="text-[10px] text-slate-400">({linkedInvoices.length} فاتورة)</span>
+                  </div>
+
+                  {linkedInvoices.length === 0 ? (
+                    <div className="p-6 text-center bg-slate-950/60 rounded-2xl border border-slate-800 text-slate-500 text-xs">
+                      لا توجد فواتير سابقة لهذا العميل. يمكنك إصدار فاتورة الآن مباشرة.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {linkedInvoices.map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="p-3 bg-slate-950/90 rounded-2xl border border-slate-800 hover:border-slate-700 transition space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold font-mono text-white text-sm">{inv.invoiceNumber}</span>
+                              <span className="text-[10px] text-slate-400 font-sans">{inv.createdAt || ''}</span>
+                              <Badge variant={inv.remainingYER === 0 ? 'emerald' : 'amber'}>
+                                {inv.remainingYER === 0 ? 'خالص' : inv.paymentTerm}
+                              </Badge>
+                            </div>
+                            <span className="text-[10px] text-sky-400 font-semibold">{inv.status}</span>
+                          </div>
+
+                          {/* Items summary */}
+                          <div className="text-[11px] text-slate-300">
+                            {inv.items.map((it, idx) => (
+                              <span key={idx} className="block truncate">
+                                • {it.productName} (الكمية: {it.quantity})
+                              </span>
+                            ))}
+                          </div>
+
+                          {/* Financials & Actions */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-800/60 font-mono">
+                            <div className="flex items-center gap-3 text-xs">
+                              <div>
+                                <span className="text-[10px] text-slate-400 block font-sans">الإجمالي:</span>
+                                <span className="font-bold text-white">{inv.totalYER.toLocaleString()} ر.ي</span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] text-emerald-400 block font-sans">الواصل:</span>
+                                <span className="font-bold text-emerald-300">{inv.paidYER.toLocaleString()} ر.ي</span>
+                              </div>
+                              {inv.remainingYER > 0 && (
+                                <div>
+                                  <span className="text-[10px] text-rose-400 block font-sans font-bold">المتبقي:</span>
+                                  <span className="font-black text-rose-300">{inv.remainingYER.toLocaleString()} ر.ي</span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                              {inv.remainingYER > 0 && onPayInvoiceInstallment && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedInvoiceForInstallment(inv);
+                                    setInstallmentPayAmount((inv as any).installmentPlan?.amountPerPaymentYER || inv.remainingYER);
+                                    setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${inv.invoiceNumber})`);
+                                    setInstallmentTillId(inv.cashTillId || cashTills[0]?.id || '');
+                                    setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
+                                  }}
+                                  className="min-h-[36px] px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950"
+                                  title="توصيل قسط وتوليد سند قبض رسمي"
+                                >
+                                  <Wallet className="w-3.5 h-3.5" />
+                                  <span>💵 توصيل قسط</span>
+                                </button>
+                              )}
+
+                              {onOpenReceipt && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenReceipt(inv)}
+                                  className="min-h-[36px] px-2.5 bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer active:scale-95"
+                                  title="معاينة وطباعة الفاتورة الحرارية"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>السند الحراري</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Paid Receipt Vouchers Linked to Invoices */}
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-white text-xs flex items-center gap-1.5">
+                      <Receipt className="w-4 h-4 text-emerald-400" />
+                      <span>سندات القبض المسددة للعميل (سندات رسمية مربوطة بالفواتير الأصلية):</span>
+                    </h4>
+                    <span className="text-[10px] text-slate-400">({linkedReceipts.length} سند)</span>
+                  </div>
+
+                  {linkedReceipts.length === 0 ? (
+                    <div className="p-4 text-center bg-slate-950/40 rounded-2xl border border-slate-800/80 text-slate-500 text-xs">
+                      لا توجد سندات قبض مسجلة لهذا العميل حتى الآن.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {linkedReceipts.map((rcv) => (
+                        <div
+                          key={rcv.id}
+                          className="p-3 bg-slate-950/80 rounded-2xl border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold font-mono text-emerald-300">{rcv.voucherNumber}</span>
+                              <span className="text-[10px] text-slate-400 font-sans">{rcv.date}</span>
+                              <Badge variant="emerald">سند قبض رسمي</Badge>
+                            </div>
+
+                            {/* Explicit reference to original invoice number */}
+                            {rcv.referenceInvoiceId && (
+                              <div className="flex items-center gap-1.5 text-[11px] text-amber-300 font-mono">
+                                <span className="font-sans text-slate-400">رقم الفاتورة الأصلية (مرجع السداد):</span>
+                                <span className="font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                  {rcv.referenceInvoiceId}
+                                </span>
+                              </div>
+                            )}
+
+                            {rcv.notes && (
+                              <p className="text-[11px] text-slate-400">{rcv.notes}</p>
+                            )}
+                          </div>
+
+                          <div className="text-left font-mono self-end sm:self-auto shrink-0">
+                            <span className="font-black text-emerald-300 text-sm block">
+                              {rcv.amountYER.toLocaleString()} ر.ي
+                            </span>
+                            <span className="text-[10px] text-slate-500 font-sans block">
+                              {rcv.channelDestination || 'صندوق الفرع'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -994,6 +1369,529 @@ ${clinicalBody}
                 className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white font-bold rounded-2xl shadow-lg transition hover:from-sky-500 cursor-pointer text-xs active:scale-98"
               >
                 حفظ التقرير الطبي
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal 4: Direct New Invoice Form for Customer (إصدار فاتورة مباشرة للعميل) */}
+      {showCustomerInvoiceModal && invoiceTargetCustomer && (
+        <Modal
+          isOpen={showCustomerInvoiceModal}
+          onClose={() => setShowCustomerInvoiceModal(false)}
+          title={`إصدار فاتورة جديدة للعميل: ${invoiceTargetCustomer.name}`}
+          subtitle={`هاتف: ${invoiceTargetCustomer.phone} | الفرع: ${invoiceTargetCustomer.branchName}`}
+          icon={<ShoppingBag className="w-5 h-5 text-sky-400" />}
+          maxWidth="lg"
+        >
+          <form onSubmit={handleCreateCustomerInvoice} className="space-y-4 text-right select-none" dir="rtl">
+            {/* Customer Identification Box */}
+            <div className="p-3 bg-slate-950 rounded-2xl border border-sky-500/30 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center font-bold">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="font-bold text-white block">{invoiceTargetCustomer.name}</span>
+                  <span className="text-[10px] text-slate-400 font-mono">{invoiceTargetCustomer.phone}</span>
+                </div>
+              </div>
+              <Badge variant="purple">{invoiceTargetCustomer.groupName}</Badge>
+            </div>
+
+            {/* Category Toggle */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-300">تصنيف الصنف:</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'optics', label: 'بصريات ونظارات', icon: '👓' },
+                    { id: 'audiology', label: 'سمعيات وسماعات', icon: '🦻' },
+                    { id: 'services', label: 'فحوصات وخدمات', icon: '🔬' }
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setInvCategory(cat.id as ProductCategory);
+                      if (cat.id === 'optics') {
+                        setInvCustomName('نظارة طبية كاملة (إطار + عدسات)');
+                        setInvCustomPrice(18000);
+                        setInvPaid(18000);
+                      } else if (cat.id === 'audiology') {
+                        setInvCustomName('سماعة رقمية داخل الأذن CIC');
+                        setInvCustomPrice(75000);
+                        setInvPaid(75000);
+                      } else {
+                        setInvCustomName('فحص نظر كمبيوتري شامل');
+                        setInvCustomPrice(3000);
+                        setInvPaid(3000);
+                      }
+                    }}
+                    className={`min-h-[46px] p-2 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer ${
+                      invCategory === cat.id
+                        ? 'bg-sky-600/30 border-sky-500 text-sky-300 shadow-md'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span>{cat.icon}</span>
+                    <span>{cat.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Item description & Price */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="sm:col-span-2">
+                <label className="block text-slate-300 font-semibold mb-1">اسم الصنف أو الخدمة:</label>
+                <input
+                  type="text"
+                  required
+                  value={invCustomName}
+                  onChange={(e) => setInvCustomName(e.target.value)}
+                  className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-sky-500 font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">سعر الوحدة (ر.ي):</label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={invCustomPrice || ''}
+                  onChange={(e) => {
+                    const price = Number(e.target.value);
+                    setInvCustomPrice(price);
+                    setInvPaid(price * invQuantity - invDiscount);
+                  }}
+                  className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white font-mono text-sm font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {/* Quantity, Discount, Total Calculation */}
+            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+              <div>
+                <label className="block text-slate-300 font-sans font-semibold mb-1">الكمية:</label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = Math.max(1, invQuantity - 1);
+                      setInvQuantity(q);
+                      setInvPaid(Math.max(0, invCustomPrice * q - invDiscount));
+                    }}
+                    className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-white font-bold text-lg flex items-center justify-center cursor-pointer active:scale-95"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    value={invQuantity}
+                    onChange={(e) => {
+                      const q = Math.max(1, Number(e.target.value) || 1);
+                      setInvQuantity(q);
+                      setInvPaid(Math.max(0, invCustomPrice * q - invDiscount));
+                    }}
+                    className="w-full h-11 bg-slate-900 border border-slate-800 rounded-xl text-center text-white text-sm font-bold focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = invQuantity + 1;
+                      setInvQuantity(q);
+                      setInvPaid(Math.max(0, invCustomPrice * q - invDiscount));
+                    }}
+                    className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-white font-bold text-lg flex items-center justify-center cursor-pointer active:scale-95"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-sans font-semibold mb-1">الخصم (ر.ي):</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={invDiscount || ''}
+                  onChange={(e) => {
+                    const disc = Number(e.target.value);
+                    setInvDiscount(disc);
+                    setInvPaid(Math.max(0, invCustomPrice * invQuantity - disc));
+                  }}
+                  placeholder="0"
+                  className="w-full min-h-[44px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-bold focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-sans font-semibold mb-1">صافي الإجمالي:</label>
+                <div className="w-full min-h-[44px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sky-400 text-sm font-black flex items-center justify-center">
+                  {Math.max(0, invCustomPrice * invQuantity - invDiscount).toLocaleString()} ر.ي
+                </div>
+              </div>
+            </div>
+
+            {/* Payment Terms & Paid Amount */}
+            <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">شروط السداد:</label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['نقداً', 'أجل', 'دفعات مجدولة'] as const).map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => {
+                          setInvPaymentTerm(term);
+                          if (term === 'نقداً') {
+                            setInvPaid(Math.max(0, invCustomPrice * invQuantity - invDiscount));
+                          } else if (term === 'أجل') {
+                            setInvPaid(0);
+                          } else {
+                            setInvPaid(Math.round((invCustomPrice * invQuantity - invDiscount) / 2));
+                          }
+                        }}
+                        className={`min-h-[42px] px-2 rounded-xl border text-center font-bold text-xs transition cursor-pointer active:scale-95 ${
+                          invPaymentTerm === term
+                            ? 'bg-sky-600/30 border-sky-500 text-sky-300 shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">المبلغ الواصل مقدماً (ر.ي):</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={Math.max(0, invCustomPrice * invQuantity - invDiscount)}
+                    value={invPaid || ''}
+                    onChange={(e) => setInvPaid(Number(e.target.value))}
+                    className="w-full min-h-[42px] bg-slate-900 border border-emerald-500/40 rounded-xl px-3 py-2 text-emerald-300 font-mono text-sm font-bold focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Payment Channel: Cash Till or Bank Account */}
+              <div className="pt-1 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">جهة القبض المالي:</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInvChannel('صندوق_نقدي')}
+                      className={`min-h-[42px] px-2 rounded-xl border font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition active:scale-95 ${
+                        invChannel === 'صندوق_نقدي'
+                          ? 'bg-emerald-600/30 border-emerald-500 text-emerald-300 shadow-sm'
+                          : 'bg-slate-900 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>صندوق نقدي</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInvChannel('حساب_مصرفي')}
+                      className={`min-h-[42px] px-2 rounded-xl border font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition active:scale-95 ${
+                        invChannel === 'حساب_مصرفي'
+                          ? 'bg-sky-600/30 border-sky-500 text-sky-300 shadow-sm'
+                          : 'bg-slate-900 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Landmark className="w-3.5 h-3.5" />
+                      <span>حساب بنكي</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">
+                    {invChannel === 'صندوق_نقدي' ? 'اختر صندوق الفرع:' : 'اختر الحساب البنكي:'}
+                  </label>
+                  {invChannel === 'صندوق_نقدي' ? (
+                    <select
+                      value={invTillId}
+                      onChange={(e) => setInvTillId(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {cashTills.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.currentBalanceYER.toLocaleString()} ر.ي)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select
+                      value={invBankId}
+                      onChange={(e) => setInvBankId(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {bankAccounts.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.bankName} - {b.accountNumber}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Notes */}
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1 text-xs">ملاحظات الفاتورة:</label>
+              <input
+                type="text"
+                value={invNotes}
+                onChange={(e) => setInvNotes(e.target.value)}
+                placeholder="ملاحظات تسليم، مواصفات طبية..."
+                className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            {/* Submit & Cancel */}
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] bg-gradient-to-r from-sky-600 via-teal-600 to-emerald-600 hover:from-sky-500 text-white font-black rounded-2xl text-sm shadow-lg shadow-sky-950 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                <span>حفظ وإصدار الفاتورة للعميل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCustomerInvoiceModal(false)}
+                className="min-h-[48px] px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl text-xs cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal 5: Touch-Optimized Installment Delivery Modal (توصيل قسط مع ذكر الفاتورة الأصلية) */}
+      {selectedInvoiceForInstallment && (
+        <Modal
+          isOpen={!!selectedInvoiceForInstallment}
+          onClose={() => setSelectedInvoiceForInstallment(null)}
+          title={`توصيل قسط: ${selectedInvoiceForInstallment.customerName}`}
+          subtitle={`رقم الفاتورة الأصلية: ${selectedInvoiceForInstallment.invoiceNumber}`}
+          icon={<Wallet className="w-5 h-5 text-emerald-400" />}
+          maxWidth="md"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!selectedInvoiceForInstallment || !onPayInvoiceInstallment) return;
+              if (installmentPayAmount <= 0) {
+                onShowToast('يرجى تحديد مبلغ سداد صحيح أكبر من الصفر', 'error');
+                return;
+              }
+              onPayInvoiceInstallment(
+                selectedInvoiceForInstallment.id,
+                installmentPayAmount,
+                installmentPayChannel,
+                installmentPayChannel === 'صندوق_كاش' ? installmentTillId : undefined,
+                installmentPayChannel === 'حساب_مصرفي' ? installmentBankId : undefined,
+                installmentNotes
+              );
+              setSelectedInvoiceForInstallment(null);
+            }}
+            className="space-y-4 text-right select-none"
+            dir="rtl"
+          >
+            {/* Prominent High-Contrast Original Invoice Callout Box */}
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border-2 border-emerald-500/40 shadow-inner space-y-2">
+              <div className="flex items-center justify-between border-b border-emerald-500/30 pb-2">
+                <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-emerald-400" />
+                  <span>بيانات الفاتورة الأصلية (مرجع السداد):</span>
+                </span>
+                <span className="font-mono font-black text-sm text-amber-300 bg-amber-500/10 px-2.5 py-0.5 rounded-lg border border-amber-500/30">
+                  {selectedInvoiceForInstallment.invoiceNumber}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center font-mono tabular-nums text-xs">
+                <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block font-sans">إجمالي الفاتورة</span>
+                  <span className="font-bold text-white text-xs">{selectedInvoiceForInstallment.totalYER.toLocaleString()}</span>
+                  <span className="text-[9px] text-slate-500 font-sans block">ر.ي</span>
+                </div>
+                <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800">
+                  <span className="text-[10px] text-emerald-400 block font-sans">الواصل سابقاً</span>
+                  <span className="font-bold text-emerald-300 text-xs">{selectedInvoiceForInstallment.paidYER.toLocaleString()}</span>
+                  <span className="text-[9px] text-slate-500 font-sans block">ر.ي</span>
+                </div>
+                <div className="p-2 bg-rose-950/40 rounded-xl border border-rose-500/30">
+                  <span className="text-[10px] text-rose-300 block font-sans font-bold">المتبقي حالياً</span>
+                  <span className="font-black text-rose-300 text-xs">{selectedInvoiceForInstallment.remainingYER.toLocaleString()}</span>
+                  <span className="text-[9px] text-rose-400 font-sans block">ر.ي</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick-Touch Payment Amount Chips */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-200">
+                مبلغ القسط المسدد حالياً (ر.ي):
+              </label>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayAmount(selectedInvoiceForInstallment.remainingYER)}
+                  className="min-h-[42px] px-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
+                >
+                  <span>سداد كامل (100%)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayAmount(Math.round(selectedInvoiceForInstallment.remainingYER / 2))}
+                  className="min-h-[42px] px-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
+                >
+                  <span>نصف المبلغ (50%)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, 10000))}
+                  className="min-h-[42px] px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-bold font-mono text-xs flex items-center justify-center active:scale-95 cursor-pointer"
+                >
+                  <span>10,000 ر.ي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, 20000))}
+                  className="min-h-[42px] px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-bold font-mono text-xs flex items-center justify-center active:scale-95 cursor-pointer"
+                >
+                  <span>20,000 ر.ي</span>
+                </button>
+              </div>
+
+              {/* Large Touch Input for Mobile Numpad */}
+              <div className="relative mt-2">
+                <input
+                  type="number"
+                  min="1"
+                  max={selectedInvoiceForInstallment.remainingYER}
+                  value={installmentPayAmount || ''}
+                  onChange={(e) => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, Number(e.target.value)))}
+                  placeholder="0"
+                  className="w-full min-h-[50px] bg-slate-900 border-2 border-emerald-500/50 rounded-2xl px-4 py-2.5 text-white font-mono text-lg font-black text-center focus:outline-none focus:ring-4 focus:ring-emerald-500/30"
+                />
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-400">
+                  ريال يمني
+                </span>
+              </div>
+
+              {/* Balance after payment preview */}
+              <div className="flex items-center justify-between text-xs px-2 pt-1 text-slate-400 font-mono">
+                <span>المتبقي في ذمة العميل بعد هذا السداد:</span>
+                <span className="font-bold text-white">
+                  {Math.max(0, selectedInvoiceForInstallment.remainingYER - installmentPayAmount).toLocaleString()} ر.ي
+                </span>
+              </div>
+            </div>
+
+            {/* Payment Destination Channel: Cash Till or Bank Account */}
+            <div className="space-y-2 pt-1">
+              <label className="block text-xs font-bold text-slate-200">جهة التوريد المالية:</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayChannel('صندوق_كاش')}
+                  className={`min-h-[46px] p-2.5 rounded-xl border flex items-center justify-center gap-2 font-bold text-xs transition active:scale-95 cursor-pointer ${
+                    installmentPayChannel === 'صندوق_كاش'
+                      ? 'bg-emerald-600/30 border-emerald-500 text-emerald-300 shadow-md'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>صندوق نقدي (كاش)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInstallmentPayChannel('حساب_مصرفي')}
+                  className={`min-h-[46px] p-2.5 rounded-xl border flex items-center justify-center gap-2 font-bold text-xs transition active:scale-95 cursor-pointer ${
+                    installmentPayChannel === 'حساب_مصرفي'
+                      ? 'bg-sky-600/30 border-sky-500 text-sky-300 shadow-md'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Landmark className="w-4 h-4" />
+                  <span>حساب مصرفي / كريمي</span>
+                </button>
+              </div>
+
+              {installmentPayChannel === 'صندوق_كاش' ? (
+                <select
+                  value={installmentTillId}
+                  onChange={(e) => setInstallmentTillId(e.target.value)}
+                  className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
+                >
+                  {cashTills.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} (الرصيد: {t.currentBalanceYER.toLocaleString()} ر.ي)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={installmentBankId}
+                  onChange={(e) => setInstallmentBankId(e.target.value)}
+                  className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
+                >
+                  {bankAccounts.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.bankName} - {b.accountNumber} ({b.accountHolder})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Notes with Original Invoice number clearly stated */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                ملاحظات سند القبض الرسمي:
+              </label>
+              <input
+                type="text"
+                value={installmentNotes}
+                onChange={(e) => setInstallmentNotes(e.target.value)}
+                placeholder="سداد قسط..."
+                className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            {/* Confirm & Generate Receipt Button */}
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-2xl text-sm shadow-lg shadow-emerald-950 flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition"
+              >
+                <CheckCircle2 className="w-5 h-5 text-emerald-200" />
+                <span>تأكيد سداد القسط وتوليد سند القبض 🖨️</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedInvoiceForInstallment(null)}
+                className="min-h-[48px] px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl text-xs cursor-pointer"
+              >
+                إلغاء
               </button>
             </div>
           </form>

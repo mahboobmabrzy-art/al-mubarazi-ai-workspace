@@ -3,6 +3,7 @@
   "appId": "1:331601888207:web:1caf1ab5807a2aa19b88ba",
   "apiKey": "AIzaSyCKeEfCx1__pWUbXzEZjW-SkPbd4caQeWU",
   "authDomain": "sublime-backbone-pcb1c.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-74f780fd-0468-4dc4-abf8-89a9fff3d072",
   "storageBucket": "sublime-backbone-pcb1c.firebasestorage.app",
   "messagingSenderId": "331601888207",
   "measurementId": "",

@@ -47,14 +47,24 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             <h3 className="font-black text-white text-base">{title}</h3>
           </div>
 
-          <button
-            onClick={onClose}
-            aria-label="إغلاق النافذة والتراجع"
-            title="إغلاق النافذة"
-            className="modal-close-button"
-          >
-            <X className="w-5 h-5 stroke-[2.5]" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              aria-label="رجوع"
+              title="الرجوع وإغلاق النافذة"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+            >
+              <span>← رجوع</span>
+            </button>
+            <button
+              onClick={onClose}
+              aria-label="إغلاق النافذة والتراجع"
+              title="إغلاق النافذة"
+              className="modal-close-button"
+            >
+              <X className="w-5 h-5 stroke-[2.5]" />
+            </button>
+          </div>
         </div>
 
         {/* Content Details */}

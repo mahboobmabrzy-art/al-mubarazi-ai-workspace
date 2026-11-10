@@ -55,13 +55,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     badge?: string;
   }[] = [
     {
-      id: 'dashboard',
-      label: 'لوحة التحكم والتقارير',
-      englishKey: 'Dashboard',
-      icon: <LayoutDashboard className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales']
-    },
-    {
       id: 'sales',
       label: 'المبيعات والفواتير',
       englishKey: 'Invoices & Sales',
@@ -69,46 +62,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['admin', 'branch_manager', 'sales', 'technician']
     },
     {
-      id: 'customers',
-      label: 'العملاء وفحوصات النظر والسمع',
-      englishKey: 'Customers & Clinical',
-      icon: <Users className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
-    },
-    {
       id: 'suppliers',
       label: 'الموردون والمشتريات',
       englishKey: 'Suppliers Management',
       icon: <Truck className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
+      roles: ['admin', 'branch_manager', 'sales', 'technician']
     },
     {
       id: 'expenses',
-      label: 'المصروفات وورشة الصيانة',
-      englishKey: 'Expenses & Workshop',
+      label: 'المصروفات',
+      englishKey: 'Expenses',
       icon: <Wrench className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'technician']
+      roles: ['admin', 'branch_manager', 'sales', 'technician']
     },
     {
-      id: 'branches',
-      label: 'الفروع، الصناديق، والبنوك',
-      englishKey: 'Branches & Banks',
-      icon: <Building2 className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
-    },
-    {
-      id: 'staff',
-      label: 'شؤون الموظفين والسلف',
-      englishKey: 'Staff, Attendance & Petty Cash',
-      icon: <UserCheck className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
+      id: 'dashboard',
+      label: 'لوحة التحكم',
+      englishKey: 'Control Dashboard',
+      icon: <LayoutDashboard className="w-5 h-5 shrink-0" />,
+      roles: ['admin', 'branch_manager', 'sales', 'technician']
     },
     {
       id: 'settings',
-      label: 'الإعدادات والصلاحيات',
-      englishKey: 'Settings & Roles',
+      label: 'الإعدادات',
+      englishKey: 'Settings',
       icon: <Settings className="w-5 h-5 shrink-0" />,
-      roles: ['admin']
+      roles: ['admin', 'branch_manager', 'sales', 'technician']
     }
   ];
 

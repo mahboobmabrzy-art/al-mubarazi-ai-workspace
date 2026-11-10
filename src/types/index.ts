@@ -51,7 +51,7 @@ export interface InvoiceItem {
   totalYER: number;
 }
 
-export type PaymentTerm = 'نقداً' | 'أجل' | 'دفعات مجدولة' | 'أقساط' | 'آجل';
+export type PaymentTerm = 'نقداً' | 'أجل' | 'دفعات مجدولة' | 'أقساط' | 'أقساط / دفعات' | 'آجل';
 export type PaymentChannelType = 'صندوق_نقدي' | 'حساب_مصرفي';
 
 export interface BranchItem {
@@ -161,6 +161,27 @@ export interface InvoiceRecord {
     detectedDate?: string;
     confidenceScore?: number;
   };
+
+  // Medical & Optical Insurance Fields (عملاء ومطالبات التأمين)
+  isInsuranceOrder?: boolean;
+  insuranceDetails?: {
+    companyId?: string;
+    companyName?: string;
+    insuranceCompanyId?: string;
+    insuranceCompanyName?: string;
+    insuranceCode: string; // الكود التأميني / رقم بطاقة التأمين
+    approvalNumber: string; // رقم الموافقة
+    approvalDate: string; // تاريخ الموافقة
+    approvalExpiryDate?: string; // تاريخ انتهاء الصلاحية
+    doctorName: string; // اسم الدكتور / الفاحص
+    totalAmountYER: number; // المبلغ الكلي
+    discountAmountYER: number; // الخصم
+    netAfterDiscountYER?: number; // الصافي بعد الخصم
+    patientCopayPercentage: number; // نسبة التحمل (%)
+    patientCopayAmountYER: number; // مبلغ تحمل المريض (المسدد نقداً)
+    insuranceNetClaimYER: number; // الصافي على شركة التأمين
+    claimStatus: 'جديدة - بانتظار الرفع' | 'تم الرفع للمطالبة' | 'معتمدة ومطابقة' | 'مسددة من التأمين' | 'مرفوضة' | 'مرفوضة جزئياً';
+  };
 }
 
 export type CurrencyCode = 'YER' | 'SAR' | 'USD';
@@ -253,6 +274,7 @@ export type UserRole = 'admin' | 'branch_manager' | 'sales' | 'technician';
 export type AppNavTab =
   | 'dashboard'
   | 'sales'
+  | 'insurance'
   | 'customers'
   | 'suppliers'
   | 'expenses'
@@ -359,7 +381,15 @@ export interface BankDepositConfirmation {
 
 export interface AuditAlert {
   id: string;
-  type: 'overdue_debt' | 'limit_exceeded' | 'bank_unconfirmed' | 'till_variance';
+  type:
+    | 'overdue_debt'
+    | 'limit_exceeded'
+    | 'bank_unconfirmed'
+    | 'till_variance'
+    | 'security_event'
+    | 'record_deleted'
+    | 'lab_order_overdue'
+    | 'insurance_claim_pending';
   title: string;
   description: string;
   severity: 'warning' | 'critical' | 'info';
@@ -385,5 +415,139 @@ export interface ExpenseItem {
   paidFromChannel: string; // صندوق الفرع أو حساب مصرفي
   recordedBy: string;
   notes?: string;
+}
+
+// ----------------------------------------------------
+// Medical & Optical Insurance Management (عملاء ومطالبات التأمين)
+// ----------------------------------------------------
+export interface InsuranceCompanyItem {
+  id: string;
+  name: string;
+  code: string;
+  defaultDiscountPercentage: number;
+  defaultCopayPercentage: number;
+  phone?: string;
+  email?: string;
+  address?: string;
+  contactPerson?: string;
+  notes?: string;
+  active: boolean;
+}
+
+export type InsuranceServiceType =
+  | 'نظارات طبية'
+  | 'إطار ونظارة شمسية'
+  | 'عدسات لاصقة'
+  | 'فحص نظر كمبيوتري'
+  | 'سماعات طبية'
+  | 'صيانة وقطع غيار';
+
+export type InsuranceClaimStatus =
+  | 'جديدة - بانتظار الرفع'
+  | 'تم الرفع للمطالبة'
+  | 'معتمدة ومطابقة'
+  | 'مسددة من التأمين'
+  | 'مرفوضة'
+  | 'مرفوضة جزئياً';
+
+export interface InsuranceClaimRecord {
+  id: string;
+  claimNumber: string; // رقم المطالبة مثلاً CLM-2026-081
+  patientName: string; // اسم المريض
+  patientPhone?: string; // هاتف المريض
+  insuranceCompanyId: string; // معرف شركة التأمين
+  insuranceCompanyName: string; // اسم شركة التأمين
+  insuranceCode: string; // الكود التأميني / رقم بطاقة التأمين
+  approvalNumber: string; // رقم الموافقة
+  approvalDate: string; // تاريخ الموافقة
+  approvalExpiryDate?: string; // تاريخ انتهاء الصلاحية
+  doctorName: string; // اسم الدكتور / الفاحص
+  serviceType: InsuranceServiceType; // نوع الخدمة
+  itemDescription: string; // تفاصيل الصنف أو العدسات
+  totalAmountYER: number; // المبلغ الكلي
+  discountAmountYER: number; // الخصم
+  netAfterDiscountYER: number; // الصافي بعد الخصم
+  patientCopayPercentage: number; // نسبة التحمل (%)
+  patientCopayAmountYER: number; // مبلغ التحمل (المسدد من المريض)
+  insuranceNetClaimYER: number; // الصافي على شركة التأمين (المطالبة)
+  insuranceCoverageCapYER?: number; // سقف التغطية التأمينية
+  copayPaidStatus: 'مدفوع نقداً' | 'مدفوع عبر بنك' | 'مدفوع إلكتروني' | 'بانتظار السداد' | 'آجل / ذمة';
+  claimStatus: InsuranceClaimStatus; // حالة المطالبة
+  branchId: string;
+  branchName: string;
+  linkedInvoiceId?: string;
+  linkedInvoiceNumber?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+  settledAt?: string;
+  settledReference?: string;
+}
+
+// ----------------------------------------------------
+// External Rx Lab Lens Orders (طلبيات تصنيع العدسات الخارجية)
+// ----------------------------------------------------
+export type LabOrderStatus =
+  | 'مرسلة للمعمل الخارجي'
+  | 'قيد التصنيع والقص بالمعمل'
+  | 'وصلت من المعمل وفحص الجودة'
+  | 'جاهزة للتسليم للعميل'
+  | 'تم التسليم للعميل'
+  | 'ملغاة';
+
+export interface ExternalLabOrder {
+  id: string;
+  orderNumber: string; // e.g. LAB-2026-104
+  patientId?: string;
+  patientName: string;
+  patientPhone: string;
+  orderDate: string;
+  expectedDeliveryDate: string; // موعد التسليم المتوقع لتجنب التأخير والمشاكل مع العميل
+  labName: string; // معمل رخيصة، معمل صنعاء، معمل الدولية، معمل الرازي...
+  lensType: string; // نوع العدسات: ضغط 1.67 / Progressive / Photochromic Blue-Cut / Bifocal
+  refractionDetails?: {
+    rightEyeSphere: string;
+    rightEyeCylinder: string;
+    rightEyeAxis: string;
+    leftEyeSphere: string;
+    leftEyeCylinder: string;
+    leftEyeAxis: string;
+    pd: string;
+    addition?: string;
+  };
+  frameDetails?: string; // إطار العميل / إطار المركز
+  costYER: number; // تكلفة المعمل
+  priceYER: number; // سعر البيع للعميل
+  paidYER: number; // العربون / الواصل
+  remainingYER: number; // المتبقي
+  status: LabOrderStatus;
+  isUrgent?: boolean; // عاجل VIP
+  notes?: string;
+  linkedInvoiceId?: string;
+  linkedInvoiceNumber?: string;
+  branchName: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+// ----------------------------------------------------
+// Supplier Supply Invoices & Purchases (فواتير التوريد والمشتريات)
+// ----------------------------------------------------
+export interface SupplyInvoice {
+  id: string;
+  invoiceNumber: string;
+  supplierId: string;
+  supplierName: string;
+  date: string;
+  itemsDescription: string;
+  category: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
+  totalAmountYER: number;
+  paidAmountYER: number;
+  remainingAmountYER: number;
+  paymentChannel: 'صندوق_نقدي' | 'حساب_مصرفي' | 'آجل';
+  tillOrBankName?: string;
+  branchName: string;
+  notes?: string;
+  createdAt: string;
 }
 

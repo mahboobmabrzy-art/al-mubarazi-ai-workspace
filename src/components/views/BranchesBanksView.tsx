@@ -48,8 +48,10 @@ interface BranchesBanksViewProps {
   onDeleteBranch: (id: string) => void;
   onAddCashTill: (t: CashTillItem) => void;
   onUpdateCashTill: (t: CashTillItem) => void;
+  onDeleteCashTill?: (id: string) => void;
   onAddBankAccount: (a: BankAccountItem) => void;
   onUpdateBankAccount: (a: BankAccountItem) => void;
+  onDeleteBankAccount?: (id: string) => void;
   onConfirmDeposit: (id: string) => void;
   onAddBankDeposit: (dep: BankDepositConfirmation) => void;
   onAddCustomerGroup?: (g: CustomerGroupItem) => void;
@@ -77,8 +79,10 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onDeleteBranch,
   onAddCashTill,
   onUpdateCashTill,
+  onDeleteCashTill,
   onAddBankAccount,
   onUpdateBankAccount,
+  onDeleteBankAccount,
   onConfirmDeposit,
   onAddBankDeposit,
   onAddCustomerGroup,
@@ -111,6 +115,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Till Modals
   const [showAddTillModal, setShowAddTillModal] = useState(false);
   const [editingTill, setEditingTill] = useState<CashTillItem | null>(null);
+  const [tillToDelete, setTillToDelete] = useState<CashTillItem | null>(null);
   const [auditingTill, setAuditingTill] = useState<CashTillItem | null>(null);
   const [actualTillCash, setActualTillCash] = useState<number>(0);
   const [auditNote, setAuditNote] = useState('');
@@ -118,6 +123,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Bank Modals
   const [showAddBankModal, setShowAddBankModal] = useState(false);
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
+  const [bankToDelete, setBankToDelete] = useState<BankAccountItem | null>(null);
 
   // Deposit Confirmation Modal
   const [showAddDepositModal, setShowAddDepositModal] = useState(false);
@@ -722,19 +728,28 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 </button>
 
                 {currentUserRole === 'admin' && (
-                  <button
-                    onClick={() => {
-                      setEditingTill(t);
-                      setTName(t.name);
-                      setTBranchId(t.branchId);
-                      setTCustodian(t.custodianName);
-                      setTBalance(t.currentBalanceYER);
-                    }}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
-                    title="تعديل الصندوق"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        setEditingTill(t);
+                        setTName(t.name);
+                        setTBranchId(t.branchId);
+                        setTCustodian(t.custodianName);
+                        setTBalance(t.currentBalanceYER);
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
+                      title="تعديل بيانات الصندوق"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setTillToDelete(t)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                      title="حذف الصندوق من القوائم"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -778,7 +793,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               </div>
 
               {currentUserRole === 'admin' && (
-                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end">
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-1.5">
                   <button
                     onClick={() => {
                       setEditingBank(b);
@@ -788,9 +803,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       setBankBalance(b.currentBalanceYER);
                     }}
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
-                    title="تعديل الحساب المصرفي"
+                    title="تعديل بيانات الحساب المصرفي"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setBankToDelete(b)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                    title="حذف الحساب المصرفي من القوائم"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
@@ -1620,6 +1642,42 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           title="حذف تصنيف مجموعة العملاء"
           itemName={groupToDelete.name}
           warningText="هل أنت متأكد من حذف هذه المجموعة؟ سيتم حذفها نهائياً وإزالتها من جميع القوائم المنسدلة في الفواتير وشاشات النظام."
+        />
+      )}
+
+      {/* Delete Cash Till Confirm Modal */}
+      {tillToDelete && (
+        <ConfirmDeleteModal
+          isOpen={!!tillToDelete}
+          onClose={() => setTillToDelete(null)}
+          onConfirm={() => {
+            if (onDeleteCashTill) {
+              onDeleteCashTill(tillToDelete.id);
+            }
+            onShowToast(`تم حذف الصندوق النقدي: ${tillToDelete.name}`, 'info');
+            setTillToDelete(null);
+          }}
+          title="حذف الصندوق النقدي"
+          itemName={tillToDelete.name}
+          warningText="هل أنت متأكد من حذف هذا الصندوق؟ سيتم إزالته من جميع القوائم المنسدلة في فواتير المبيعات وسندات القبض والصرف."
+        />
+      )}
+
+      {/* Delete Bank Account Confirm Modal */}
+      {bankToDelete && (
+        <ConfirmDeleteModal
+          isOpen={!!bankToDelete}
+          onClose={() => setBankToDelete(null)}
+          onConfirm={() => {
+            if (onDeleteBankAccount) {
+              onDeleteBankAccount(bankToDelete.id);
+            }
+            onShowToast(`تم حذف الحساب المصرفي: ${bankToDelete.bankName}`, 'info');
+            setBankToDelete(null);
+          }}
+          title="حذف الحساب المصرفي"
+          itemName={bankToDelete.bankName}
+          warningText="هل أنت متأكد من حذف هذا الحساب المصرفي؟ سيتم إزالته من جميع القوائم المنسدلة للتحصيلات البنكية وسندات القبض."
         />
       )}
 

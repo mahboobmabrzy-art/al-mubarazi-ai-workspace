@@ -19,7 +19,11 @@ import {
   StaffAdvanceRecord,
   BankDepositConfirmation,
   AuditAlert,
-  CurrencyConfig
+  CurrencyConfig,
+  InsuranceCompanyItem,
+  InsuranceClaimRecord,
+  ExternalLabOrder,
+  SupplyInvoice
 } from '../types';
 import { ENV_CONFIG } from '../config/envConfig';
 
@@ -41,6 +45,14 @@ export const INITIAL_BRANCHES: BranchItem[] = [
     city: 'صنعاء',
     address: 'شارع حدة - جوار المجمعات التجارية',
     phone: '770375650'
+  },
+  {
+    id: 'br-mabarzi-shamila',
+    name: 'فرع شميلة - المبرزي للبصريات والسمعيات',
+    code: 'MAB-03',
+    city: 'صنعاء',
+    address: 'شارع تعز - جولة شميلة',
+    phone: '772233114'
   }
 ];
 
@@ -56,7 +68,7 @@ export const INITIAL_CASH_TILLS: CashTillItem[] = [
   },
   {
     id: 'till-mabarzi-workshop',
-    name: 'صندوق ورشة الصيانة والدعم الفني',
+    name: 'صندوق ورشة الصيانة وقص العدسات',
     branchId: 'br-mabarzi-main',
     branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
     currentBalanceYER: 175000,
@@ -69,6 +81,14 @@ export const INITIAL_CASH_TILLS: CashTillItem[] = [
     branchName: 'فرع حدة - المبرزي للبصريات',
     currentBalanceYER: 420000,
     custodianName: 'كاشير فرع حدة'
+  },
+  {
+    id: 'till-mabarzi-shamila',
+    name: 'صندوق فرع شميلة',
+    branchId: 'br-mabarzi-shamila',
+    branchName: 'فرع شميلة - المبرزي للبصريات والسمعيات',
+    currentBalanceYER: 310000,
+    custodianName: 'كاشير فرع شميلة'
   }
 ];
 
@@ -127,6 +147,14 @@ export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
     description: 'عملاء المركز الدائمون وحاملو بطاقات التميز'
   },
   {
+    id: 'grp-insurance-specialized',
+    name: 'عملاء المتخصصه للتأمين',
+    branchId: 'all',
+    branchName: 'كافة الفروع',
+    discountPercentage: 0,
+    description: 'منتسبو وعملاء شركة المتخصصة للتأمين الصحي ومطالبات البصريات والسمعيات'
+  },
+  {
     id: 'grp-insurance',
     name: 'عملاء تأمين صحي ونقابات',
     branchId: 'all',
@@ -141,6 +169,7 @@ export const INITIAL_EXPENSE_CATEGORIES: ExpenseCategoryItem[] = [
   { id: 'exp-cat-1', name: 'قص وتركيب عدسات بالورشة', description: 'أجور الورشة ومعامل قص وتصليب العدسات' },
   { id: 'exp-cat-2', name: 'صيانة ومعدات الورشة', description: 'أدوات الصيانة، المفكات، قطع الغيار والمستهلكات' },
   { id: 'exp-cat-3', name: 'إيجار ومرافق المقر', description: 'إيجارات الفروع، كهرباء ومولدات، إنترنت، ومياه' },
+  { id: 'exp-cat-salaries', name: 'رواتب وأجور الموظفين والكوادر', description: 'المرتبات والأجور ومستحقات العاملين بالمركز' },
   { id: 'exp-cat-4', name: 'مشتريات مستهلكات ونثريات', description: 'علب النظارات، مناديل تنظيف، أكياس، ومطبوعات' },
   { id: 'exp-cat-5', name: 'ضيافة وتسويق', description: 'ضيافة العملاء وإعلانات المركز الترويجية' }
 ];
@@ -1042,6 +1071,299 @@ export const DEFAULT_CURRENCY_CONFIGS: CurrencyConfig[] = [
     updatedAt: '2026-10-18'
   }
 ];
+
+// Initial Insurance Providers (شركات التأمين الصحي المعتمدة في اليمن)
+export const INITIAL_INSURANCE_COMPANIES: InsuranceCompanyItem[] = [
+  {
+    id: 'ins-uii',
+    name: 'الشركة المتحدة للتأمين (UII)',
+    code: 'UII-MED',
+    defaultDiscountPercentage: 15,
+    defaultCopayPercentage: 20,
+    phone: '01-205555',
+    email: 'claims@uii-yemen.com',
+    address: 'صنعاء - شارع الزبيري - برج المتحدة',
+    contactPerson: 'أ. طارق الشامي (مسؤول المطالبات)',
+    notes: 'تغطية النظارات الطبية لغاية سقف 40,000 ر.ي سنوياً',
+    active: true
+  },
+  {
+    id: 'ins-cac',
+    name: 'شركة كاك للتأمين (CAC Insurance)',
+    code: 'CAC-INS',
+    defaultDiscountPercentage: 10,
+    defaultCopayPercentage: 15,
+    phone: '01-443322',
+    email: 'medical@cacinsurance.com.ye',
+    address: 'صنعاء - شارع الستين الجنوبي',
+    contactPerson: 'د. نجيب القدسي',
+    notes: 'تحمل المريض 15% على العدسات والإطارات الطبية',
+    active: true
+  },
+  {
+    id: 'ins-islamic',
+    name: 'شركة التأمين الإسلامية اليمنية',
+    code: 'YIIC',
+    defaultDiscountPercentage: 12,
+    defaultCopayPercentage: 20,
+    phone: '01-501100',
+    email: 'claims@islamic-insurance.ye',
+    address: 'صنعاء - حدة - تقاطع الرويشان',
+    contactPerson: 'أ. رضوان حميد',
+    notes: 'تعتمد الفحوصات والعدسات الطبية بموجب موافقة إلكترونية',
+    active: true
+  },
+  {
+    id: 'ins-national',
+    name: 'الشركة الوطنية للتأمين',
+    code: 'NAT-INS',
+    defaultDiscountPercentage: 10,
+    defaultCopayPercentage: 10,
+    phone: '01-218899',
+    email: 'care@national-insurance.com',
+    address: 'صنعاء - الدائري الغربي',
+    contactPerson: 'أ. عبدالسلام مهيوب',
+    notes: 'نسبة تحمل مخفضة 10% لكبار السن ولمنسوبي الجهات الحكومية',
+    active: true
+  },
+  {
+    id: 'ins-mednet',
+    name: 'شركة الرعاية الطبية المباشرة والتكافل (TPA Care)',
+    code: 'TPA-MED',
+    defaultDiscountPercentage: 20,
+    defaultCopayPercentage: 20,
+    phone: '01-419900',
+    email: 'approvals@tpacare.ye',
+    address: 'صنعاء - الحي التجاري',
+    contactPerson: 'د. ياسمين المؤيد',
+    notes: 'تتطلب إرفاق صورة الموافقة الطبية والكود التأميني الصالح',
+    active: true
+  }
+];
+
+// Initial Insurance Claims Records (سجلات مطالبات التأمين المعتمدة)
+export const INITIAL_INSURANCE_CLAIMS: InsuranceClaimRecord[] = [
+  {
+    id: 'clm-001',
+    claimNumber: 'CLM-2026-081',
+    patientName: 'م. عبدالرحمن محمد الآنسي',
+    patientPhone: '771234567',
+    insuranceCompanyId: 'ins-uii',
+    insuranceCompanyName: 'الشركة المتحدة للتأمين (UII)',
+    insuranceCode: 'UII-994821-A',
+    approvalNumber: 'APR-2026-9041',
+    approvalDate: '2026-10-22',
+    approvalExpiryDate: '2026-11-22',
+    doctorName: 'د. فهد عبدالجليل العبسي',
+    serviceType: 'نظارات طبية',
+    itemDescription: 'نظارة طبية كاملة إطار تيتانيوم مرن + عدسات بلوكات مضغوطة 1.61',
+    totalAmountYER: 45000,
+    discountAmountYER: 6750, // 15% discount
+    netAfterDiscountYER: 38250,
+    patientCopayPercentage: 20, // 20% patient copay
+    patientCopayAmountYER: 7650, // مسدد من المريض
+    insuranceNetClaimYER: 30600, // مطالبة التأمين
+    copayPaidStatus: 'مدفوع نقداً',
+    claimStatus: 'معتمدة ومطابقة',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    linkedInvoiceId: 'inv-ins-01',
+    linkedInvoiceNumber: 'INV-2026-001',
+    notes: 'تم فحص النظر كمبيوترياً وتجهيز العدسات بالورشة بموجب الموافقة',
+    createdAt: '2026-10-22 10:30'
+  },
+  {
+    id: 'clm-002',
+    claimNumber: 'CLM-2026-082',
+    patientName: 'أ. بلقيس علي الحكيمي',
+    patientPhone: '733987654',
+    insuranceCompanyId: 'ins-cac',
+    insuranceCompanyName: 'شركة كاك للتأمين (CAC Insurance)',
+    insuranceCode: 'CAC-VIP-7712',
+    approvalNumber: 'CAC-APP-4402',
+    approvalDate: '2026-10-23',
+    approvalExpiryDate: '2026-11-23',
+    doctorName: 'د. أحمد القدسي',
+    serviceType: 'سماعات طبية',
+    itemDescription: 'سماعة رقمية ألمانية خلف الأذن BTE + قالب سيليكون طبي وكرت بطاريات',
+    totalAmountYER: 80000,
+    discountAmountYER: 8000, // 10% discount
+    netAfterDiscountYER: 72000,
+    patientCopayPercentage: 15, // 15% copay
+    patientCopayAmountYER: 10800,
+    insuranceNetClaimYER: 61200,
+    copayPaidStatus: 'مدفوع نقداً',
+    claimStatus: 'تم الرفع للمطالبة',
+    branchId: 'br-mabarzi-main',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    linkedInvoiceId: 'inv-ins-02',
+    linkedInvoiceNumber: 'INV-2026-002',
+    notes: 'تم إجراء تخطيط السمع وبرمجة السماعة حسب الكود التأميني',
+    createdAt: '2026-10-23 16:45'
+  },
+  {
+    id: 'clm-003',
+    claimNumber: 'CLM-2026-083',
+    patientName: 'د. نجيب شرف اليريمي',
+    patientPhone: '775554433',
+    insuranceCompanyId: 'ins-national',
+    insuranceCompanyName: 'الشركة الوطنية للتأمين',
+    insuranceCode: 'NAT-GOV-3310',
+    approvalNumber: 'NAT-OK-8819',
+    approvalDate: '2026-10-24',
+    approvalExpiryDate: '2026-11-24',
+    doctorName: 'د. فهد عبدالجليل العبسي',
+    serviceType: 'نظارات طبية',
+    itemDescription: 'إطار طبي TR90 خفيف + عدسات فوتوكروميك أوتوماتيك مقاومة للانعكاس',
+    totalAmountYER: 32000,
+    discountAmountYER: 3200, // 10% discount
+    netAfterDiscountYER: 28800,
+    patientCopayPercentage: 10, // 10% copay
+    patientCopayAmountYER: 2880,
+    insuranceNetClaimYER: 25920,
+    copayPaidStatus: 'مدفوع نقداً',
+    claimStatus: 'مسددة من التأمين',
+    branchId: 'br-mabarzi-hadda',
+    branchName: 'فرع حدة - المبرزي للبصريات',
+    linkedInvoiceId: 'inv-ins-03',
+    linkedInvoiceNumber: 'INV-2026-003',
+    notes: 'تم استلام إشعار سداد المطالبة عبر تحويل مصرفي بنك الكريمي',
+    createdAt: '2026-10-24 11:15',
+    settledAt: '2026-10-25',
+    settledReference: 'TRF-KUR-99214'
+  }
+];
+
+// Initial External Rx Lab Lens Orders (طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم)
+export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
+  {
+    id: 'lab-ord-101',
+    orderNumber: 'LAB-2026-101',
+    patientName: 'يحيى صالح الحيمي',
+    patientPhone: '770375650',
+    orderDate: '2026-11-01',
+    expectedDeliveryDate: '2026-11-04', // Overdue by 1 day! (تنبيه تأخير)
+    labName: 'معمل رخيصة الرقمي للعدسات - صنعاء',
+    lensType: 'عدسات ألمانية بروجرسيف Progressive متدرجة مضغوطة 1.67 Blue-Cut',
+    refractionDetails: {
+      rightEyeSphere: '+1.75',
+      rightEyeCylinder: '-1.50',
+      rightEyeAxis: '85°',
+      leftEyeSphere: '+2.00',
+      leftEyeCylinder: '-1.25',
+      leftEyeAxis: '95°',
+      pd: '63mm',
+      addition: '+2.00'
+    },
+    frameDetails: 'إطار المريض الشخصي - تيتانيوم أسود',
+    costYER: 24000,
+    priceYER: 42000,
+    paidYER: 30000,
+    remainingYER: 12000,
+    status: 'قيد التصنيع والقص بالمعمل',
+    isUrgent: true,
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    notes: 'عدسات خاصة تصنيع ديجيتال فري فورم تتطلب دقة متناهية في محور الانكسار',
+    createdAt: '2026-11-01 10:30'
+  },
+  {
+    id: 'lab-ord-102',
+    orderNumber: 'LAB-2026-102',
+    patientName: 'أروى نبيل الشامي',
+    patientPhone: '771234567',
+    orderDate: '2026-11-03',
+    expectedDeliveryDate: '2026-11-06', // Tomorrow! (اقتراب موعد التسليم)
+    labName: 'معمل الدولية للبصريات والعدسات التخصصية',
+    lensType: 'عدسات فوتوكروميك أوتوماتيك رمادي + بلوكات عالية الصفاء',
+    refractionDetails: {
+      rightEyeSphere: '-3.50',
+      rightEyeCylinder: '-2.00',
+      rightEyeAxis: '15°',
+      leftEyeSphere: '-3.75',
+      leftEyeCylinder: '-1.75',
+      leftEyeAxis: '170°',
+      pd: '61mm'
+    },
+    frameDetails: 'إطار Ray-Ban طبي أسود غير لامع',
+    costYER: 15000,
+    priceYER: 28000,
+    paidYER: 28000,
+    remainingYER: 0,
+    status: 'وصلت من المعمل وفحص الجودة',
+    isUrgent: false,
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    notes: 'اجتازت فحص الجودة ومطابقة المقياس بنجاح، جاري التركيب بالورشة',
+    createdAt: '2026-11-03 14:15'
+  },
+  {
+    id: 'lab-ord-103',
+    orderNumber: 'LAB-2026-103',
+    patientName: 'المهندس وليد الارياني',
+    patientPhone: '778901234',
+    orderDate: '2026-11-04',
+    expectedDeliveryDate: '2026-11-08',
+    labName: 'معمل الرازي للعدسات الرقمية',
+    lensType: 'عدسات طبية مضغوطة عالية الرقة 1.74 فائقة الوضوح',
+    refractionDetails: {
+      rightEyeSphere: '-6.50',
+      rightEyeCylinder: '-1.00',
+      rightEyeAxis: '90°',
+      leftEyeSphere: '-7.00',
+      leftEyeCylinder: '-0.75',
+      leftEyeAxis: '85°',
+      pd: '65mm'
+    },
+    frameDetails: 'إطار Silhouette بدون إطار Rimless',
+    costYER: 29000,
+    priceYER: 55000,
+    paidYER: 35000,
+    remainingYER: 20000,
+    status: 'مرسلة للمعمل الخارجي',
+    isUrgent: false,
+    branchName: 'فرع حدة - المبرزي للبصريات',
+    notes: 'درجة نظر عالية جداً تتطلب قص دقيق بدون أطر وتخريم ليزري',
+    createdAt: '2026-11-04 17:00'
+  }
+];
+
+// Initial Supplier Invoices (فواتير التوريد والمشتريات)
+export const INITIAL_SUPPLY_INVOICES: SupplyInvoice[] = [
+  {
+    id: 'sup-inv-01',
+    invoiceNumber: 'SUP-INV-2026-101',
+    supplierId: 'sup-01',
+    supplierName: 'مؤسسة النور للبصريات وتوريد العدسات',
+    date: '2026-10-25',
+    itemsDescription: 'شحنة عدسات ألمانية Blue-Cut (100 زوج) + عدسات فوتوكروميك (50 زوج)',
+    category: 'عدسات طبية ورقمية',
+    totalAmountYER: 450000,
+    paidAmountYER: 200000,
+    remainingAmountYER: 250000,
+    paymentChannel: 'حساب_مصرفي',
+    tillOrBankName: 'حساب بنك الكريمي الإسلامي',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    notes: 'دفعة أولى 200 ألف ريال والمتبقي آجل لمدة 30 يوماً',
+    createdAt: '2026-10-25 11:00'
+  },
+  {
+    id: 'sup-inv-02',
+    invoiceNumber: 'SUP-INV-2026-102',
+    supplierId: 'sup-03',
+    supplierName: 'الوكالة الدولية للسماعات الطبية وفوناك',
+    date: '2026-10-28',
+    itemsDescription: 'سماعات فوناك رقمية CIC داخل القناة (10 حبات) + بطاريات مقاس 312 و 13 (20 كرت)',
+    category: 'سماعات رقمية وملحقات',
+    totalAmountYER: 780000,
+    paidAmountYER: 400000,
+    remainingAmountYER: 380000,
+    paymentChannel: 'صندوق_نقدي',
+    tillOrBankName: 'صندوق كاشير المبيعات الرئيسي',
+    branchName: 'المبرزي للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    notes: 'تم فحص أرقام السيريال وضمان الشركة المعتمد',
+    createdAt: '2026-10-28 15:30'
+  }
+];
+
 
 
 

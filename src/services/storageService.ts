@@ -21,7 +21,11 @@ import {
   AuditAlert,
   CurrencyConfig,
   CurrencyCode,
-  ExpenseCategoryItem
+  ExpenseCategoryItem,
+  InsuranceCompanyItem,
+  InsuranceClaimRecord,
+  ExternalLabOrder,
+  SupplyInvoice
 } from '../types';
 import {
   SADA_CENTER_INFO,
@@ -44,7 +48,11 @@ import {
   INITIAL_ADVANCES,
   INITIAL_BANK_DEPOSITS,
   INITIAL_AUDIT_ALERTS,
-  DEFAULT_CURRENCY_CONFIGS
+  DEFAULT_CURRENCY_CONFIGS,
+  INITIAL_INSURANCE_COMPANIES,
+  INITIAL_INSURANCE_CLAIMS,
+  INITIAL_LAB_ORDERS,
+  INITIAL_SUPPLY_INVOICES
 } from '../data/mockData';
 
 export const STORAGE_KEYS = {
@@ -71,7 +79,11 @@ export const STORAGE_KEYS = {
   BANK_DEPOSITS: 'mabarzi_bank_deposits_v2',
   AUDIT_ALERTS: 'mabarzi_audit_alerts_v2',
   CURRENCY_SETTINGS: 'mabarzi_currency_settings_v2',
-  ACTIVE_CURRENCY: 'mabarzi_active_currency_v2'
+  ACTIVE_CURRENCY: 'mabarzi_active_currency_v2',
+  INSURANCE_COMPANIES: 'mabarzi_insurance_companies_v2',
+  INSURANCE_CLAIMS: 'mabarzi_insurance_claims_v2',
+  LAB_ORDERS: 'mabarzi_lab_orders_v2',
+  SUPPLY_INVOICES: 'mabarzi_supply_invoices_v2'
 };
 
 // IndexedDB Dual Storage Engine
@@ -304,7 +316,23 @@ export const storageService = {
       return INITIAL_CUSTOMER_GROUPS;
     }
     try {
-      return JSON.parse(item) as CustomerGroupItem[];
+      const parsed = JSON.parse(item) as CustomerGroupItem[];
+      if (!parsed.some((g) => g.name.includes('المتخصصه'))) {
+        const updated = [
+          ...parsed,
+          {
+            id: 'grp-insurance-specialized',
+            name: 'عملاء المتخصصه للتأمين',
+            branchId: 'all',
+            branchName: 'كافة الفروع',
+            discountPercentage: 0,
+            description: 'منتسبو وعملاء شركة المتخصصة للتأمين الصحي ومطالبات البصريات والسمعيات'
+          }
+        ];
+        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, updated);
+        return updated;
+      }
+      return parsed;
     } catch {
       return INITIAL_CUSTOMER_GROUPS;
     }
@@ -413,6 +441,43 @@ export const storageService = {
     return safeSet(STORAGE_KEYS.ACTIVE_CURRENCY, currency);
   },
 
+  getInsuranceCompanies(): InsuranceCompanyItem[] {
+    const item = localStorage.getItem(STORAGE_KEYS.INSURANCE_COMPANIES);
+    if (item === null) {
+      safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
+      return INITIAL_INSURANCE_COMPANIES;
+    }
+    try {
+      return JSON.parse(item) as InsuranceCompanyItem[];
+    } catch {
+      return INITIAL_INSURANCE_COMPANIES;
+    }
+  },
+  saveInsuranceCompanies(companies: InsuranceCompanyItem[]): boolean {
+    return safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, companies);
+  },
+
+  getInsuranceClaims(): InsuranceClaimRecord[] {
+    return safeGet<InsuranceClaimRecord[]>(STORAGE_KEYS.INSURANCE_CLAIMS, INITIAL_INSURANCE_CLAIMS);
+  },
+  saveInsuranceClaims(claims: InsuranceClaimRecord[]): boolean {
+    return safeSet(STORAGE_KEYS.INSURANCE_CLAIMS, claims);
+  },
+
+  getLabOrders(): ExternalLabOrder[] {
+    return safeGet<ExternalLabOrder[]>(STORAGE_KEYS.LAB_ORDERS, INITIAL_LAB_ORDERS);
+  },
+  saveLabOrders(orders: ExternalLabOrder[]): boolean {
+    return safeSet(STORAGE_KEYS.LAB_ORDERS, orders);
+  },
+
+  getSupplyInvoices(): SupplyInvoice[] {
+    return safeGet<SupplyInvoice[]>(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
+  },
+  saveSupplyInvoices(invoices: SupplyInvoice[]): boolean {
+    return safeSet(STORAGE_KEYS.SUPPLY_INVOICES, invoices);
+  },
+
   // Reset only master dropdowns to clean dynamic state (without deleting business data)
   resetDropdownsToCleanSlate(): void {
     safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
@@ -420,6 +485,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.BANK_ACCOUNTS, INITIAL_BANK_ACCOUNTS);
     safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
     safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
+    safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
     this.purgeLegacyDropdowns();
   },
 
@@ -447,6 +513,10 @@ export const storageService = {
     safeSet(STORAGE_KEYS.ADVANCES, INITIAL_ADVANCES);
     safeSet(STORAGE_KEYS.BANK_DEPOSITS, INITIAL_BANK_DEPOSITS);
     safeSet(STORAGE_KEYS.AUDIT_ALERTS, INITIAL_AUDIT_ALERTS);
+    safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
+    safeSet(STORAGE_KEYS.INSURANCE_CLAIMS, INITIAL_INSURANCE_CLAIMS);
+    safeSet(STORAGE_KEYS.LAB_ORDERS, INITIAL_LAB_ORDERS);
+    safeSet(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
     this.purgeLegacyDropdowns();
     this.clearIndexedDB();
   }

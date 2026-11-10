@@ -22,19 +22,22 @@ import {
   BankAccountItem,
   CurrencyConfig,
   CurrencyCode,
-  CenterInfo
+  CenterInfo,
+  InvoiceRecord
 } from '../../types';
 
 interface ReceiptVoucherModalProps {
   isOpen: boolean;
   onClose: () => void;
   receipts: ReceiptVoucher[];
+  invoices?: InvoiceRecord[];
   branches: BranchItem[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   currencyConfigs: CurrencyConfig[];
   activeCurrency: CurrencyCode;
   center: CenterInfo;
+  initialVoucher?: ReceiptVoucher | null;
   onAddReceipt: (voucher: ReceiptVoucher) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -43,18 +46,28 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   isOpen,
   onClose,
   receipts,
+  invoices = [],
   branches,
   cashTills,
   bankAccounts,
   currencyConfigs,
   activeCurrency,
   center,
+  initialVoucher = null,
   onAddReceipt,
   onShowToast
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'create' | 'list'>('create');
   const [searchQuery, setSearchQuery] = useState('');
   const [printableVoucher, setPrintableVoucher] = useState<ReceiptVoucher | null>(null);
+
+  // Sync initial voucher when provided (e.g. after paying an installment)
+  React.useEffect(() => {
+    if (initialVoucher) {
+      setPrintableVoucher(initialVoucher);
+      setActiveSubTab('list');
+    }
+  }, [initialVoucher, isOpen]);
 
   // Form State for New Receipt Voucher
   const [voucherType, setVoucherType] = useState<'قبض' | 'صرف'>('قبض');
@@ -154,13 +167,24 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-            aria-label="إغلاق"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+            >
+              ← رجوع
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
+              aria-label="إغلاق"
+              title="إغلاق (×)"
+            >
+              <X className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          </div>
         </div>
 
         {/* Sub-Tabs: إصدار سند جديد / سجل السندات */}
@@ -360,10 +384,53 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               </div>
             </div>
 
+            {/* Smart Invoice Linkage Picker */}
+            {voucherType === 'قبض' && invoices.filter((i) => i.remainingYER > 0).length > 0 && (
+              <div className="p-2.5 rounded-xl bg-sky-950/40 border border-sky-500/30 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-sky-300 flex items-center gap-1">
+                    <span>⚡</span>
+                    <span>ربط مالي مباشر بفاتورة غير مسددة بالكامل:</span>
+                  </span>
+                  <span className="text-[10px] text-sky-400">تعبئة وخصم آلي</span>
+                </div>
+                <select
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    const selected = invoices.find((i) => i.id === invId || i.invoiceNumber === invId);
+                    if (selected) {
+                      setReferenceInv(selected.invoiceNumber);
+                      setPartyName(selected.customerName);
+                      setAmount(selected.remainingYER);
+                      setVoucherCategory(selected.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات');
+                      setNotes(`سداد دفعة عن الفاتورة الأصلية (${selected.invoiceNumber})`);
+                      onShowToast(`تم ربط بيانات الفاتورة ${selected.invoiceNumber} للعميل ${selected.customerName}`, 'info');
+                    }
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-xs text-white cursor-pointer font-bold"
+                  defaultValue=""
+                >
+                  <option value="" disabled>
+                    -- اختر فاتورة العميل لإسقاط المبلغ المحصل وتحديث الحسابات آلياً --
+                  </option>
+                  {invoices
+                    .filter((i) => i.remainingYER > 0)
+                    .map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.invoiceNumber} | {inv.customerName} | متبقي: {inv.remainingYER.toLocaleString()} ر.ي ({inv.paymentTerm})
+                      </option>
+                    ))}
+                </select>
+                <p className="text-[10px] text-emerald-400 font-medium">
+                  ✓ سيتم إسقاط المبلغ المحصل من الفاتورة وتحديث رصيد الصندوق أو البنك آلياً بدون أي تضارب.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] text-slate-400 font-bold block mb-1">
-                  رقم الفاتورة المرجعية (اختياري):
+                  رقم الفاتورة الأصلية المرجعية:
                 </label>
                 <input
                   type="text"
@@ -489,13 +556,24 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             <div className="bg-slate-900 border border-slate-700 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <span className="font-bold text-white text-sm">معاينة سند رسمي للطباعة</span>
+              <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setPrintableVoucher(null)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white"
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
                 >
-                  <X className="w-5 h-5" />
+                  ← رجوع
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintableVoucher(null)}
+                  className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
+                  title="إغلاق"
+                >
+                  <X className="w-4 h-4 stroke-[2.5]" />
                 </button>
               </div>
+            </div>
 
               {/* Printable Paper Box */}
               <div
@@ -536,9 +614,21 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     <span className="text-slate-600">وذلك عن:</span>
                     <span>{printableVoucher.category}</span>
                   </div>
+
+                  {/* Explicit Original Invoice Reference as strictly requested */}
+                  {printableVoucher.referenceInvoiceId && (
+                    <div className="flex justify-between items-center bg-sky-50 border-2 border-sky-400 p-2 rounded-lg text-slate-900 my-1 shadow-sm">
+                      <span className="font-black text-sky-950 font-sans">رقم الفاتورة الأصلية (مرجع السداد):</span>
+                      <span className="font-mono text-sm font-black text-sky-950 dir-ltr">
+                        {printableVoucher.referenceInvoiceId}
+                      </span>
+                    </div>
+                  )}
+
                   {printableVoucher.notes && (
-                    <div className="text-[10px] text-slate-700 pt-1">
-                      <span>ملاحظات: {printableVoucher.notes}</span>
+                    <div className="text-[11px] text-slate-800 bg-amber-50/70 p-1.5 rounded border border-amber-200/70 pt-1">
+                      <span className="font-bold">البيان والتفاصيل: </span>
+                      <span>{printableVoucher.notes}</span>
                     </div>
                   )}
                   <div className="border-t border-dashed border-slate-300 pt-3 flex justify-between text-[10px] text-slate-600">

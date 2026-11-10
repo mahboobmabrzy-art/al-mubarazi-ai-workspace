@@ -11,14 +11,18 @@ import { ExpensesWorkshopView } from './components/views/ExpensesWorkshopView';
 import { BranchesBanksView } from './components/views/BranchesBanksView';
 import { StaffAttendanceAdvancesView } from './components/views/StaffAttendanceAdvancesView';
 import { SettingsRolesView } from './components/views/SettingsRolesView';
+import { InsuranceClaimsView } from './components/views/InsuranceClaimsView';
 import { AuditControlCenterModal } from './components/modals/AuditControlCenterModal';
 import { CurrencyManagerModal } from './components/modals/CurrencyManagerModal';
 import { ReceiptVoucherModal } from './components/modals/ReceiptVoucherModal';
 import { ThermalReceiptModal } from './components/ThermalReceiptModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import { GoogleSheetsSyncModal } from './components/modals/GoogleSheetsSyncModal';
+import { SupervisorPinModal } from './components/modals/SupervisorPinModal';
+import { ExternalLabOrdersModal } from './components/modals/ExternalLabOrdersModal';
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
+import { securityService } from './services/securityService';
 import {
   AppNavTab,
   UserRole,
@@ -42,7 +46,12 @@ import {
   AuditAlert,
   CurrencyConfig,
   CurrencyCode,
-  ExpenseCategoryItem
+  ExpenseCategoryItem,
+  InsuranceCompanyItem,
+  InsuranceClaimRecord,
+  ExternalLabOrder,
+  LabOrderStatus,
+  SupplyInvoice
 } from './types';
 
 export type TabKey = AppNavTab | 'receipt';
@@ -54,25 +63,19 @@ export interface DynamicTabItem {
 }
 
 export const ALL_SYSTEM_TABS: DynamicTabItem[] = [
-  { id: 'sales', label: 'المبيعات', isPinned: true },
-  { id: 'dashboard', label: '📊 التقارير', isPinned: true },
-  { id: 'branches', label: '⚙️ لوحة التحكم', isPinned: true },
-  { id: 'receipt', label: 'سند قبض', isPinned: false },
-  { id: 'suppliers', label: 'المشتريات', isPinned: false },
-  { id: 'expenses', label: 'المصروفات والسُلف', isPinned: false },
-  { id: 'staff', label: 'الموظفون', isPinned: false },
-  { id: 'customers', label: 'العملاء والفحوصات', isPinned: false },
-  { id: 'settings', label: 'الإعدادات والصلاحيات', isPinned: false }
+  { id: 'sales', label: '🧾 المبيعات والفواتير', isPinned: true },
+  { id: 'suppliers', label: '🚚 الموردون والمشتريات', isPinned: true },
+  { id: 'expenses', label: '💸 المصروفات', isPinned: true },
+  { id: 'dashboard', label: '📊 لوحة التحكم', isPinned: true },
+  { id: 'settings', label: '⚙️ الإعدادات', isPinned: true }
 ];
 
 const DEFAULT_OPEN_TABS: DynamicTabItem[] = [
-  { id: 'sales', label: 'المبيعات', isPinned: true },
-  { id: 'dashboard', label: '📊 التقارير', isPinned: true },
-  { id: 'branches', label: '⚙️ لوحة التحكم', isPinned: true },
-  { id: 'receipt', label: 'سند قبض', isPinned: false },
-  { id: 'suppliers', label: 'المشتريات', isPinned: false },
-  { id: 'expenses', label: 'المصروفات والسُلف', isPinned: false },
-  { id: 'staff', label: 'الموظفون', isPinned: false }
+  { id: 'sales', label: '🧾 المبيعات والفواتير', isPinned: true },
+  { id: 'suppliers', label: '🚚 الموردون والمشتريات', isPinned: true },
+  { id: 'expenses', label: '💸 المصروفات', isPinned: true },
+  { id: 'dashboard', label: '📊 لوحة التحكم', isPinned: true },
+  { id: 'settings', label: '⚙️ الإعدادات', isPinned: true }
 ];
 
 interface BeforeInstallPromptEvent extends Event {
@@ -175,6 +178,10 @@ export default function App() {
   const [advances, setAdvances] = useState<StaffAdvanceRecord[]>(storageService.getAdvances());
   const [bankDeposits, setBankDeposits] = useState<BankDepositConfirmation[]>(storageService.getBankDeposits());
   const [auditAlerts, setAuditAlerts] = useState<AuditAlert[]>(storageService.getAuditAlerts());
+  const [insuranceCompanies, setInsuranceCompanies] = useState<InsuranceCompanyItem[]>(storageService.getInsuranceCompanies());
+  const [insuranceClaims, setInsuranceClaims] = useState<InsuranceClaimRecord[]>(storageService.getInsuranceClaims());
+  const [labOrders, setLabOrders] = useState<ExternalLabOrder[]>(storageService.getLabOrders());
+  const [supplyInvoices, setSupplyInvoices] = useState<SupplyInvoice[]>(storageService.getSupplyInvoices());
 
   // Navigation & User Role State
   const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
@@ -191,6 +198,14 @@ export default function App() {
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [showLabOrdersModal, setShowLabOrdersModal] = useState(false);
+  const [receiptModalInitialVoucher, setReceiptModalInitialVoucher] = useState<ReceiptVoucher | null>(null);
+  const [showSupervisorPinModal, setShowSupervisorPinModal] = useState(false);
+  const [pinAuthTarget, setPinAuthTarget] = useState<{
+    action: () => void;
+    title: string;
+    description: string;
+  } | null>(null);
 
   // Toast Helper
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -239,23 +254,35 @@ export default function App() {
 
   useEffect(() => {
     const handleOnlineEvent = () => {
-      showToast('تمت استعادة الاتصال بالإنترنت - طابور المزامنة جاهز للتسجيل في جدول Google', 'info');
+      showToast('تمت استعادة الاتصال بالإنترنت - جاري معالجة طابور المزامنة في جدول Google تلقائياً', 'info');
+      syncQueueService.processQueue();
     };
     window.addEventListener('online', handleOnlineEvent);
     return () => window.removeEventListener('online', handleOnlineEvent);
   }, []);
 
+  // Electronic Invoice Link Handler (?invoice=INV-2026-xxx)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const invoiceNum = urlParams.get('invoice');
+    if (invoiceNum) {
+      const allInvoices = storageService.getInvoices();
+      const matched = allInvoices.find(
+        (i) => i.invoiceNumber.toLowerCase() === invoiceNum.toLowerCase()
+      );
+      if (matched) {
+        setSelectedReceiptInvoice(matched);
+        showToast(`تم فتح الفاتورة الإلكترونية للعميل: ${matched.customerName}`, 'info');
+      }
+    }
+  }, []);
+
   // Close Tab Mechanism:
-  // زر إغلاق مرئي ✕، التحول التلقائي للتبويب النشط المجاور، مع تثبيت التبويبات الأساسية ومنع إغلاقها
+  // زر إغلاق مرئي ✕، التحول التلقائي للتبويب النشط المجاور لسهولة وسرعة العمل
   const closeTab = (tabId: TabKey | string) => {
     const tabToClose = openTabs.find((t) => t.id === tabId);
     if (!tabToClose) return;
-
-    // منع إغلاق التبويبات الأساسية المثبتة
-    if (tabToClose.isPinned) {
-      showToast(`تبويب (${tabToClose.label}) أساسي ومثبت في النظام لا يمكن إغلاقه`, 'info');
-      return;
-    }
 
     const currentIndex = openTabs.findIndex((t) => t.id === tabId);
     const remainingTabs = openTabs.filter((t) => t.id !== tabId);
@@ -285,8 +312,31 @@ export default function App() {
     showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
   };
 
-  // Open or switch to a tab
+  // Open or switch to a tab with RBAC permission check
   const openTab = (tabId: TabKey) => {
+    // If opening a restricted tab and not authorized, request supervisor PIN
+    if (tabId !== 'receipt' && !securityService.canAccessTab(currentUserRole, tabId)) {
+      const tabMeta = ALL_SYSTEM_TABS.find((t) => t.id === tabId) || { id: tabId, label: tabId };
+      setPinAuthTarget({
+        action: () => {
+          const newRole: UserRole = tabId === 'settings' ? 'admin' : 'branch_manager';
+          setCurrentUserRole(newRole);
+          storageService.saveUserRole(newRole);
+          showToast(`تم التحقق من رمز أمان المشرف وفتح تبويب (${tabMeta.label}) بنجاح`, 'success');
+          openTabDirectly(tabId);
+        },
+        title: `قفل أمان تبويب (${tabMeta.label})`,
+        description: `يتطلب فتح قسم (${tabMeta.label}) صلاحية المشرف / المدير المالي لمنع الاطلاع أو التعديل غير المصرح به. أدخل رمز أمان المشرف (الافتراضي: 1234).`
+      });
+      setShowSupervisorPinModal(true);
+      setShowAddTabDropdown(false);
+      return;
+    }
+
+    openTabDirectly(tabId);
+  };
+
+  const openTabDirectly = (tabId: TabKey) => {
     if (!openTabs.some((t) => t.id === tabId)) {
       const tabMeta = ALL_SYSTEM_TABS.find((t) => t.id === tabId) || { id: tabId, label: tabId };
       setOpenTabs((prev) => [...prev, tabMeta]);
@@ -322,6 +372,31 @@ export default function App() {
     }
   };
 
+  // Global Keyboard Shortcuts for Speed and Ease of Use
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // F1 -> Open New Invoice modal
+      if (e.key === 'F1') {
+        e.preventDefault();
+        openTabDirectly('sales');
+        const newInvBtn = document.getElementById('btn-new-sales-invoice');
+        if (newInvBtn) newInvBtn.click();
+      }
+      // F2 -> Switch to Sales tab
+      if (e.key === 'F2') {
+        e.preventDefault();
+        openTabDirectly('sales');
+      }
+      // F4 -> Quick Receipt Voucher
+      if (e.key === 'F4') {
+        e.preventDefault();
+        setShowReceiptModal(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [openTabs, currentUserRole]);
+
   // Expose closeTab on window matching user function signature and exact DOM logic
   useEffect(() => {
     (window as any).closeTab = (tabId: string) => {
@@ -354,10 +429,52 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // User Role Switcher
+  // User Role Switcher with Supervisor PIN verification
   const handleRoleChange = (role: UserRole) => {
+    if (role === currentUserRole) return;
+
+    // Moving up to admin or branch_manager requires supervisor PIN verification
+    if ((role === 'admin' || role === 'branch_manager') && currentUserRole !== 'admin') {
+      const roleName = role === 'admin' ? 'مدير عام ومحاسب مالي' : 'مدير فرع';
+      setPinAuthTarget({
+        action: () => {
+          setCurrentUserRole(role);
+          storageService.saveUserRole(role);
+          showToast(`تم تأكيد رمز أمان المشرف بنجاح! الصلاحية الحالية: ${roleName}`, 'success');
+        },
+        title: `التحقق من صلاحية المشرف (${roleName})`,
+        description: `التبديل إلى ${roleName} يمنحك صلاحيات متقدمة للتحكم المالي وحذف وتعديل الفروع والحسابات. أدخل رمز الأمان (الافتراضي: 1234).`
+      });
+      setShowSupervisorPinModal(true);
+      return;
+    }
+
+    // Downgrading or switching between sales/technician
     setCurrentUserRole(role);
     storageService.saveUserRole(role);
+    showToast(`تم التبديل إلى صلاحية (${role === 'sales' ? 'موظف مبيعات' : 'فني ورشة'})`, 'info');
+  };
+
+  // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
+  const handleQuickLockSession = () => {
+    setCurrentUserRole('sales');
+    storageService.saveUserRole('sales');
+    openTabDirectly('sales');
+    showToast('تم قفل الجلسة بنجاح والتحويل إلى وضع المبيعات الآمن 🔒', 'info');
+  };
+
+  // Request Supervisor Access from Header
+  const handleRequestSupervisor = () => {
+    setPinAuthTarget({
+      action: () => {
+        setCurrentUserRole('admin');
+        storageService.saveUserRole('admin');
+        showToast('تم تفعيل صلاحية المدير العام والمحاسب المالي بنجاح 🔑', 'success');
+      },
+      title: 'طلب إذن المشرف / المدير المالي',
+      description: 'أدخل رمز أمان المشرف (الافتراضي: 1234) لتسجيل الدخول بصفة مدير عام ومحاسب مالي.'
+    });
+    setShowSupervisorPinModal(true);
   };
 
   // Branch Filter Change
@@ -366,12 +483,33 @@ export default function App() {
     storageService.saveBranchFilter(branchId);
   };
 
-  // Invoices Handlers
+  // Invoices Handlers with Automatic Till & Bank Balance Accuracy
   const handleAddInvoice = (newInv: InvoiceRecord) => {
     const updated = [newInv, ...invoices];
     setInvoices(updated);
     storageService.saveInvoices(updated);
     syncQueueService.enqueue('invoice', 'create', newInv);
+
+    // Update cash till or bank account balance for financial integrity & till accuracy
+    if (newInv.paidYER > 0) {
+      if (newInv.paymentChannelType === 'صندوق_نقدي' && newInv.cashTillId) {
+        const updatedTills = cashTills.map((t) =>
+          t.id === newInv.cashTillId
+            ? { ...t, currentBalanceYER: t.currentBalanceYER + newInv.paidYER }
+            : t
+        );
+        setCashTills(updatedTills);
+        storageService.saveCashTills(updatedTills);
+      } else if (newInv.paymentChannelType === 'حساب_مصرفي' && newInv.bankAccountId) {
+        const updatedBanks = bankAccounts.map((b) =>
+          b.id === newInv.bankAccountId
+            ? { ...b, currentBalanceYER: b.currentBalanceYER + newInv.paidYER }
+            : b
+        );
+        setBankAccounts(updatedBanks);
+        storageService.saveBankAccounts(updatedBanks);
+      }
+    }
 
     // Update staff earned commissions if assigned to this invoice
     if (newInv.salesStaffId && newInv.commissionAmountYER && newInv.commissionAmountYER > 0) {
@@ -408,6 +546,42 @@ export default function App() {
       storageService.saveReceipts(updatedVouchers);
       syncQueueService.enqueue('receipt', 'create', newVoucher);
     }
+
+    // Auto-record insurance claim if this invoice is an insurance order
+    if (newInv.isInsuranceOrder && newInv.insuranceDetails) {
+      const claimRecord: InsuranceClaimRecord = {
+        id: `clm-${Date.now()}`,
+        claimNumber: `CLM-2026-${Math.floor(100 + Math.random() * 900)}`,
+        patientName: newInv.customerName,
+        patientPhone: newInv.customerPhone,
+        insuranceCompanyId: newInv.insuranceDetails.insuranceCompanyId || newInv.insuranceDetails.companyId || 'ins-uii',
+        insuranceCompanyName: newInv.insuranceDetails.insuranceCompanyName || newInv.insuranceDetails.companyName || 'شركة تأمين',
+        insuranceCode: newInv.insuranceDetails.insuranceCode,
+        approvalNumber: newInv.insuranceDetails.approvalNumber,
+        approvalDate: newInv.insuranceDetails.approvalDate,
+        approvalExpiryDate: newInv.insuranceDetails.approvalExpiryDate,
+        doctorName: newInv.insuranceDetails.doctorName,
+        serviceType: newInv.isAudiologyOrder ? 'سماعات طبية' : 'نظارات طبية',
+        itemDescription: newInv.items.map((it) => it.productName).join(' + ') || 'خدمة بصرية/سمعية',
+        totalAmountYER: newInv.insuranceDetails.totalAmountYER,
+        discountAmountYER: newInv.insuranceDetails.discountAmountYER,
+        netAfterDiscountYER: newInv.insuranceDetails.netAfterDiscountYER || (newInv.insuranceDetails.totalAmountYER - newInv.insuranceDetails.discountAmountYER),
+        patientCopayPercentage: newInv.insuranceDetails.patientCopayPercentage,
+        patientCopayAmountYER: newInv.insuranceDetails.patientCopayAmountYER,
+        insuranceNetClaimYER: newInv.insuranceDetails.insuranceNetClaimYER,
+        copayPaidStatus: newInv.paidYER >= newInv.insuranceDetails.patientCopayAmountYER ? 'مدفوع نقداً' : 'آجل / ذمة',
+        claimStatus: newInv.insuranceDetails.claimStatus || 'جديدة - بانتظار الرفع',
+        branchId: newInv.branchId,
+        branchName: newInv.branchName,
+        linkedInvoiceId: newInv.id,
+        linkedInvoiceNumber: newInv.invoiceNumber,
+        createdAt: new Date().toLocaleString('ar-YE')
+      };
+      const updatedClaims = [claimRecord, ...insuranceClaims];
+      setInsuranceClaims(updatedClaims);
+      storageService.saveInsuranceClaims(updatedClaims);
+      showToast(`تم قيد مطالبة التأمين ${claimRecord.claimNumber} برقم الموافقة ${claimRecord.approvalNumber}`, 'success');
+    }
   };
 
   const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
@@ -415,12 +589,201 @@ export default function App() {
     setReceipts(updated);
     storageService.saveReceipts(updated);
     syncQueueService.enqueue('receipt', 'create', newVoucher);
+
+    // 1. Direct automated financial link to invoice: if voucher is linked to an invoice, deduct remaining & add paid
+    if (newVoucher.referenceInvoiceId) {
+      const refId = newVoucher.referenceInvoiceId.trim();
+      const targetInv = invoices.find(
+        (inv) => inv.invoiceNumber === refId || inv.id === refId
+      );
+      if (targetInv && newVoucher.type === 'قبض') {
+        const payAmt = Math.min(newVoucher.amountYER, targetInv.remainingYER);
+        const newPaid = targetInv.paidYER + payAmt;
+        const newRemaining = Math.max(0, targetInv.totalYER - newPaid);
+        const newStatus = newRemaining === 0 ? 'تم الاستلام بالكامل' : targetInv.status;
+
+        const updatedInvoices = invoices.map((inv) =>
+          inv.id === targetInv.id
+            ? { ...inv, paidYER: newPaid, remainingYER: newRemaining, status: newStatus }
+            : inv
+        );
+        setInvoices(updatedInvoices);
+        storageService.saveInvoices(updatedInvoices);
+        showToast(
+          `تم ربط سند القبض بالفاتورة ${targetInv.invoiceNumber} وخصم ${payAmt.toLocaleString('ar-YE')} ر.ي من المتبقي (المتبقي: ${newRemaining.toLocaleString('ar-YE')} ر.ي)`,
+          'success'
+        );
+      }
+    }
+
+    // 2. Direct automated financial link to till or bank balance
+    const dest = newVoucher.channelDestination || '';
+    const multiplier = newVoucher.type === 'قبض' ? 1 : -1;
+
+    // Check if channelDestination matches a cash till
+    const matchedTill = cashTills.find(
+      (t) => t.name === dest || t.id === dest || dest.includes(t.name)
+    );
+    if (matchedTill) {
+      const updatedTills = cashTills.map((t) =>
+        t.id === matchedTill.id
+          ? { ...t, currentBalanceYER: Math.max(0, t.currentBalanceYER + multiplier * newVoucher.amountYER) }
+          : t
+      );
+      setCashTills(updatedTills);
+      storageService.saveCashTills(updatedTills);
+    } else {
+      // Check if channelDestination matches a bank account
+      const matchedBank = bankAccounts.find(
+        (b) => b.bankName === dest || b.id === dest || dest.includes(b.bankName)
+      );
+      if (matchedBank) {
+        const updatedBanks = bankAccounts.map((b) =>
+          b.id === matchedBank.id
+            ? { ...b, currentBalanceYER: Math.max(0, b.currentBalanceYER + multiplier * newVoucher.amountYER) }
+            : b
+        );
+        setBankAccounts(updatedBanks);
+        storageService.saveBankAccounts(updatedBanks);
+      }
+    }
+  };
+
+  const handlePayInvoiceInstallment = (
+    invoiceId: string,
+    amountYER: number,
+    channelType: 'صندوق_كاش' | 'حساب_مصرفي',
+    tillId?: string,
+    bankId?: string,
+    notes?: string
+  ) => {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+    if (amountYER <= 0) {
+      showToast('يرجى إدخال مبلغ سداد قسط صحيح أكبر من الصفر', 'error');
+      return;
+    }
+
+    const payAmt = Math.min(amountYER, target.remainingYER);
+    const newPaid = target.paidYER + payAmt;
+    const newRemaining = Math.max(0, target.totalYER - newPaid);
+    const newStatus = newRemaining === 0 ? 'تم الاستلام بالكامل' : target.status;
+
+    // 1. Update Invoice balances
+    const updatedInvoices = invoices.map((inv) =>
+      inv.id === invoiceId
+        ? {
+            ...inv,
+            paidYER: newPaid,
+            remainingYER: newRemaining,
+            status: newStatus
+          }
+        : inv
+    );
+    setInvoices(updatedInvoices);
+    storageService.saveInvoices(updatedInvoices);
+
+    // 2. Update Cash Till or Bank Account balance
+    if (channelType === 'صندوق_كاش' && tillId) {
+      const updatedTills = cashTills.map((t) =>
+        t.id === tillId ? { ...t, currentBalanceYER: t.currentBalanceYER + payAmt } : t
+      );
+      setCashTills(updatedTills);
+      storageService.saveCashTills(updatedTills);
+    } else if (channelType === 'حساب_مصرفي' && bankId) {
+      const updatedBanks = bankAccounts.map((b) =>
+        b.id === bankId ? { ...b, currentBalanceYER: b.currentBalanceYER + payAmt } : b
+      );
+      setBankAccounts(updatedBanks);
+      storageService.saveBankAccounts(updatedBanks);
+    }
+
+    // 3. Issue formal Receipt Voucher explicitly citing the original invoice number
+    const newVoucher: ReceiptVoucher = {
+      id: `rcv-${Date.now()}`,
+      voucherNumber: `RCV-2026-${Math.floor(100 + Math.random() * 900)}`,
+      date: new Date().toISOString().slice(0, 10),
+      type: 'قبض',
+      partyName: target.customerName,
+      amountYER: payAmt,
+      category: target.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات',
+      referenceInvoiceId: target.invoiceNumber, // Explicit original invoice reference
+      branchName: target.branchName,
+      channelDestination: channelType === 'صندوق_كاش'
+        ? (cashTills.find((t) => t.id === tillId)?.name || 'صندوق نقدي')
+        : (bankAccounts.find((b) => b.id === bankId)?.bankName || 'حساب بنكي'),
+      receivedBy: 'أمين الصندوق - المبرزي',
+      notes: notes || `سداد قسط عن الفاتورة الأصلية (${target.invoiceNumber}) - المتبقي بعدها: ${newRemaining.toLocaleString('ar-YE')} ر.ي`
+    };
+    const updatedVouchers = [newVoucher, ...receipts];
+    setReceipts(updatedVouchers);
+    storageService.saveReceipts(updatedVouchers);
+    syncQueueService.enqueue('receipt', 'create', newVoucher);
+
+    // Open receipt modal automatically for immediate printing
+    setReceiptModalInitialVoucher(newVoucher);
+    setShowReceiptModal(true);
+    showToast(`تم تسجيل سداد القسط وتوليد سند قبض رقم ${newVoucher.voucherNumber} مرتبط بالفاتورة الأصلية ${target.invoiceNumber}`, 'success');
+  };
+
+  const handleAddInsuranceClaim = (claim: InsuranceClaimRecord) => {
+    const updated = [claim, ...insuranceClaims];
+    setInsuranceClaims(updated);
+    storageService.saveInsuranceClaims(updated);
+    showToast(`تم تسجيل مطالبة التأمين ${claim.claimNumber} بنجاح`, 'success');
+  };
+
+  const handleUpdateInsuranceClaim = (claim: InsuranceClaimRecord) => {
+    const updated = insuranceClaims.map((c) => (c.id === claim.id ? claim : c));
+    setInsuranceClaims(updated);
+    storageService.saveInsuranceClaims(updated);
+    showToast(`تم تحديث مطالبة التأمين ${claim.claimNumber} بنجاح`, 'success');
+  };
+
+  const handleDeleteInsuranceClaim = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف مطالبات التأمين يتطلب صلاحية المدير العام', 'error');
+      return;
+    }
+    const updated = insuranceClaims.filter((c) => c.id !== id);
+    setInsuranceClaims(updated);
+    storageService.saveInsuranceClaims(updated);
+    showToast('تم حذف مطالبة التأمين بنجاح', 'info');
+  };
+
+  const handleAddInsuranceCompany = (company: InsuranceCompanyItem) => {
+    const updated = [...insuranceCompanies, company];
+    setInsuranceCompanies(updated);
+    storageService.saveInsuranceCompanies(updated);
+    showToast(`تمت إضافة شركة التأمين (${company.name}) للدليل`, 'success');
   };
 
   const handleDeleteInvoice = (id: string) => {
+    const target = invoices.find((i) => i.id === id);
+    if (!target) return;
+
+    // Enforce admin permission for deleting invoice
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الفواتير يتطلب صلاحية المدير العام والمحاسب المالي', 'error');
+      return;
+    }
+
     const updated = invoices.filter((i) => i.id !== id);
     setInvoices(updated);
     storageService.saveInvoices(updated);
+
+    // Record security audit alert for financial transparency & integrity (الأمانة)
+    const alert = securityService.createSecurityAuditAlert(
+      `حذف فاتورة مبيعات (${target.invoiceNumber})`,
+      `قام المستخدم (${currentUserRole === 'admin' ? 'المدير العام/المحاسب' : currentUserRole}) بحذف الفاتورة رقم ${target.invoiceNumber} للعميل ${target.customerName} بقيمة إجمالية ${target.totalYER.toLocaleString()} ر.ي`,
+      'critical',
+      target.invoiceNumber
+    );
+    const updatedAlerts = [alert, ...auditAlerts];
+    setAuditAlerts(updatedAlerts);
+    storageService.saveAuditAlerts(updatedAlerts);
+
+    showToast(`تم حذف الفاتورة ${target.invoiceNumber} وتوثيق العملية في سجل الرقابة والتدقيق`, 'info');
   };
 
   const handleUpdateInvoiceStatus = (id: string, status: InvoiceRecord['status']) => {
@@ -468,6 +831,27 @@ export default function App() {
     });
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+  };
+
+  const handleAddSupplyInvoice = (invoice: SupplyInvoice) => {
+    const updated = [invoice, ...supplyInvoices];
+    setSupplyInvoices(updated);
+    storageService.saveSupplyInvoices(updated);
+  };
+
+  // External Rx Lab Orders Handlers
+  const handleSaveLabOrder = (newOrder: ExternalLabOrder) => {
+    const updated = [newOrder, ...labOrders];
+    setLabOrders(updated);
+    storageService.saveLabOrders(updated);
+    showToast(`تم إصدار أمر تشغيل المعمل ${newOrder.orderNumber} للعميل ${newOrder.patientName} بنجاح`, 'success');
+  };
+
+  const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
+    const updated = labOrders.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o));
+    setLabOrders(updated);
+    storageService.saveLabOrders(updated);
+    showToast(`تم تحديث حالة طلبية المعمل إلى: ${newStatus}`, 'info');
   };
 
   // Maintenance Handlers
@@ -537,12 +921,22 @@ export default function App() {
     const updated = [...cashTills, newTill];
     setCashTills(updated);
     storageService.saveCashTills(updated);
+    showToast(`تمت إضافة الصندوق (${newTill.name}) وتحديث القوائم المنسدلة`, 'success');
   };
 
   const handleUpdateCashTill = (updatedT: CashTillItem) => {
     const updated = cashTills.map((t) => (t.id === updatedT.id ? updatedT : t));
     setCashTills(updated);
     storageService.saveCashTills(updated);
+    showToast(`تم تحديث بيانات الصندوق (${updatedT.name}) بنجاح`, 'success');
+  };
+
+  const handleDeleteCashTill = (id: string) => {
+    const target = cashTills.find((t) => t.id === id);
+    const updated = cashTills.filter((t) => t.id !== id);
+    setCashTills(updated);
+    storageService.saveCashTills(updated);
+    showToast(`تم حذف الصندوق (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
   // Bank Accounts Handlers
@@ -550,12 +944,45 @@ export default function App() {
     const updated = [...bankAccounts, newAcc];
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
+    showToast(`تمت إضافة الحساب المصرفي (${newAcc.bankName}) بنجاح`, 'success');
   };
 
   const handleUpdateBankAccount = (updatedAcc: BankAccountItem) => {
     const updated = bankAccounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
+    showToast(`تم تحديث بيانات الحساب المصرفي (${updatedAcc.bankName}) بنجاح`, 'success');
+  };
+
+  const handleDeleteBankAccount = (id: string) => {
+    const target = bankAccounts.find((b) => b.id === id);
+    const updated = bankAccounts.filter((b) => b.id !== id);
+    setBankAccounts(updated);
+    storageService.saveBankAccounts(updated);
+    showToast(`تم حذف الحساب المصرفي (${target?.bankName || ''}) وإزالته من القوائم المنسدلة`, 'info');
+  };
+
+  // Products Handlers (لإدارة وتعديل وحذف الأصناف في القوائم المنسدلة)
+  const handleAddProduct = (newProd: ProductItem) => {
+    const updated = [...products, newProd];
+    setProducts(updated);
+    storageService.saveProducts(updated);
+    showToast(`تمت إضافة الصنف (${newProd.name}) إلى قائمة الأصناف بنجاح`, 'success');
+  };
+
+  const handleUpdateProduct = (updatedProd: ProductItem) => {
+    const updated = products.map((p) => (p.id === updatedProd.id ? updatedProd : p));
+    setProducts(updated);
+    storageService.saveProducts(updated);
+    showToast(`تم تحديث بيانات الصنف (${updatedProd.name}) في كافة القوائم`, 'success');
+  };
+
+  const handleDeleteProduct = (id: string) => {
+    const target = products.find((p) => p.id === id);
+    const updated = products.filter((p) => p.id !== id);
+    setProducts(updated);
+    storageService.saveProducts(updated);
+    showToast(`تم حذف الصنف (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
   // Customer Groups Handlers
@@ -903,7 +1330,22 @@ export default function App() {
   ).length;
   const unconfirmedDepositsCount = bankDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
   const unresolvedAlertsCount = auditAlerts.filter((a) => !a.isResolved).length;
-  const totalActiveAlertsCount = overdueDebtCount + unconfirmedDepositsCount + unresolvedAlertsCount;
+  const overdueLabOrdersCount = labOrders.filter(
+    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr
+  ).length;
+  const dueTodayLabOrdersCount = labOrders.filter(
+    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate === todayStr
+  ).length;
+  const pendingClaimsCount = insuranceClaims.filter(
+    (c) => c.claimStatus === 'جديدة - بانتظار الرفع'
+  ).length;
+  const totalActiveAlertsCount =
+    overdueDebtCount +
+    unconfirmedDepositsCount +
+    unresolvedAlertsCount +
+    overdueLabOrdersCount +
+    dueTodayLabOrdersCount +
+    pendingClaimsCount;
   const closedTabs = ALL_SYSTEM_TABS.filter((t) => !openTabs.some((ot) => ot.id === t.id));
 
   return (
@@ -948,165 +1390,125 @@ export default function App() {
           onOpenCurrencyModal={() => setShowCurrencyModal(true)}
           pendingSyncCount={pendingSyncCount}
           onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
+          labOrdersOverdueCount={overdueLabOrdersCount}
+          onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+          onQuickLock={handleQuickLockSession}
+          onRequestSupervisor={handleRequestSupervisor}
         />
 
-        {/* View Content Viewport */}
-        <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-20 sm:pb-8">
-          {/* Quick Nav Tabs Bar - Interactive Dynamic Closable Tabs */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 flex items-center justify-between gap-1.5 shadow-lg">
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0 py-0.5">
-              {openTabs.map((tab) => {
-                const isActive = tab.id === 'receipt' ? showReceiptModal : (currentTab === tab.id && !showReceiptModal);
+        {/* View Content Viewport with Extra Bottom Touch Padding for Mobile FAB and Navigation */}
+        <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-28 sm:pb-12 touch-pan-y">
+          {/* Strict 5-Icon Core Navigation Bar (الهيكل الخماسي الدقيق للواجهة الرئيسية) */}
+          <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-1.5 shadow-xl select-none">
+            <div className="grid grid-cols-5 gap-1 sm:gap-2">
+              {[
+                { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
+                { id: 'suppliers', label: 'الموردون والمشتريات', shortLabel: 'الموردون', icon: '🚚' },
+                { id: 'expenses', label: 'المصروفات', shortLabel: 'المصروفات', icon: '💸' },
+                { id: 'dashboard', label: 'لوحة التحكم', shortLabel: 'اللوحة', icon: '📊' },
+                { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
+              ].map((item) => {
+                const isActive = currentTab === item.id && !showReceiptModal;
                 return (
                   <button
-                    key={tab.id}
-                    id={`tab-${tab.id}`}
+                    key={item.id}
+                    id={`nav-${item.id}`}
                     type="button"
-                    onClick={() => openTab(tab.id)}
-                    className={`tab-item group relative flex items-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition text-center whitespace-nowrap cursor-pointer select-none border ${
+                    onClick={() => {
+                      setCurrentTab(item.id as AppNavTab);
+                      setShowReceiptModal(false);
+                    }}
+                    className={`min-h-[50px] py-2 px-1 sm:px-3 rounded-2xl font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer active:scale-95 text-center ${
                       isActive
-                        ? 'bg-sky-600 text-white border-sky-400 shadow-md shadow-sky-600/30'
-                        : 'bg-slate-950/70 text-slate-300 hover:text-white hover:bg-slate-800 border-slate-800/80'
+                        ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-lg shadow-sky-600/30 ring-2 ring-sky-300/40'
+                        : 'bg-slate-950/70 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
                     }`}
                   >
-                    <span>{tab.label}</span>
-                    {tab.isPinned && (
-                      <span
-                        className="text-sky-300/70 p-0.5"
-                        title="تبويب أساسي مثبت لا يمكن إغلاقه"
-                      >
-                        <Pin className="w-3 h-3 rotate-45 inline-block" />
-                      </span>
-                    )}
-                    {tab.id === 'receipt' && (
-                      <span className="text-[10px] bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded-full font-mono">
-                        {receipts.length}
-                      </span>
-                    )}
-                    {!tab.isPinned && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        title={`إغلاق تبويب ${tab.label}`}
-                        aria-label={`إغلاق تبويب ${tab.label}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeTab(tab.id);
-                        }}
-                        className="p-1 rounded-md hover:bg-rose-500/30 hover:text-rose-200 text-slate-400 opacity-80 group-hover:opacity-100 transition-all flex items-center justify-center cursor-pointer ml-0.5"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </span>
-                    )}
+                    <span className="text-base sm:text-lg shrink-0">{item.icon}</span>
+                    <span className="text-[11px] sm:text-xs truncate hidden sm:inline">
+                      {item.label}
+                    </span>
+                    <span className="text-[10px] truncate sm:hidden">
+                      {item.shortLabel}
+                    </span>
                   </button>
                 );
               })}
-
-              {openTabs.length === 0 && (
-                <div className="text-xs text-slate-400 px-3 py-1.5 flex items-center gap-2">
-                  <span>كافة التبويبات مغلقة</span>
-                  <button
-                    type="button"
-                    onClick={restoreAllTabs}
-                    className="text-sky-400 hover:underline font-bold cursor-pointer"
-                  >
-                    استعادة التبويبات
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Add Tab & Tabs Management Dropdown */}
-            <div className="relative shrink-0" ref={addTabDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setShowAddTabDropdown(!showAddTabDropdown)}
-                title="إدارة وإضافة التبويبات"
-                className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 text-slate-400 hover:text-sky-400 hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shadow-sm"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-
-              {showAddTabDropdown && (
-                <div className="absolute left-0 mt-2 w-56 bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl p-2 z-50 text-right text-xs divide-y divide-slate-800">
-                  <div className="pb-2">
-                    <span className="text-[11px] font-bold text-slate-400 block px-2 mb-1.5">
-                      التبويبات المتاحة ({closedTabs.length}):
-                    </span>
-                    {closedTabs.length > 0 ? (
-                      <div className="space-y-1 max-h-48 overflow-y-auto">
-                        {closedTabs.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => openTab(t.id)}
-                            className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-200 hover:bg-sky-600/20 hover:text-sky-300 transition flex items-center justify-between cursor-pointer"
-                          >
-                            <span>{t.label}</span>
-                            <Plus className="w-3.5 h-3.5 text-sky-400" />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-500 px-2 py-1">جميع التبويبات مفتوحة حالياً</p>
-                    )}
-                  </div>
-
-                  <div className="pt-2 space-y-1">
-                    <button
-                      type="button"
-                      onClick={restoreAllTabs}
-                      className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition flex items-center gap-2 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-                      <span>استعادة التبويبات الافتراضية</span>
-                    </button>
-                    {openTabs.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => closeOtherTabs(currentTab)}
-                        className="w-full text-right px-2.5 py-1.5 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition flex items-center gap-2 cursor-pointer"
-                      >
-                        <Layers className="w-3.5 h-3.5 text-sky-400" />
-                        <span>إغلاق التبويبات الأخرى</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
-          {/* Placeholders for inactive open tabs so document.getElementById(`content-${tab.id}`) always resolves for all open tabs */}
-          {openTabs
-            .filter((t) => t.id !== currentTab)
-            .map((t) => (
-              <div key={`content-holder-${t.id}`} id={`content-${t.id}`} className="tab-content hidden" />
-            ))}
+          {/* Smart Alerts Strip (شريط التنبيهات الذكية الفورية) */}
+          {totalActiveAlertsCount > 0 && (
+            <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-2.5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none">
+                <span className="flex items-center gap-1.5 text-amber-300 font-bold shrink-0 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-xl">
+                  <span className="animate-pulse">🔔</span>
+                  <span>تنبيهات ذكية ({totalActiveAlertsCount}):</span>
+                </span>
 
-          {/* Empty state when all tabs are closed */}
-          {openTabs.length === 0 && (
-            <div className="p-8 text-center bg-slate-900/60 border border-dashed border-slate-800 rounded-2xl my-6">
-              <LayoutGrid className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-slate-300 mb-1">كافة التبويبات مغلقة</h3>
-              <p className="text-xs text-slate-500 mb-4">يمكنك استعادة التبويبات الافتراضية أو فتح قسم المبيعات للمتابعة</p>
-              <div className="flex items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={restoreAllTabs}
-                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-lg shadow-sky-600/20 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>استعادة التبويبات</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openTab('sales')}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
-                >
-                  فتح المبيعات
-                </button>
+                {overdueLabOrdersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditModal(true)}
+                    className="py-1 px-2.5 bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <span>🔬</span>
+                    <span>{overdueLabOrdersCount} معامل متأخرة</span>
+                  </button>
+                )}
+
+                {dueTodayLabOrdersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditModal(true)}
+                    className="py-1 px-2.5 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <span>⏰</span>
+                    <span>{dueTodayLabOrdersCount} تسليم اليوم</span>
+                  </button>
+                )}
+
+                {overdueDebtCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditModal(true)}
+                    className="py-1 px-2.5 bg-rose-900/20 hover:bg-rose-900/30 border border-rose-700/40 text-rose-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <span>⏳</span>
+                    <span>{overdueDebtCount} فواتير آجلة</span>
+                  </button>
+                )}
+
+                {unconfirmedDepositsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditModal(true)}
+                    className="py-1 px-2.5 bg-purple-900/20 hover:bg-purple-900/30 border border-purple-700/40 text-purple-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <span>🏦</span>
+                    <span>{unconfirmedDepositsCount} تحويلات معلقة</span>
+                  </button>
+                )}
+
+                {pendingClaimsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditModal(true)}
+                    className="py-1 px-2.5 bg-teal-900/20 hover:bg-teal-900/30 border border-teal-700/40 text-teal-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <span>🛡️</span>
+                    <span>{pendingClaimsCount} مطالبات تأمين</span>
+                  </button>
+                )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAuditModal(true)}
+                className="py-1 px-3 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 self-end sm:self-center shrink-0 shadow text-xs"
+              >
+                <span>مركز المتابعة والتسوية ←</span>
+              </button>
             </div>
           )}
 
@@ -1153,11 +1555,41 @@ export default function App() {
               onUpdateInvoiceStatus={handleUpdateInvoiceStatus}
               onOpenReceipt={(inv) => setSelectedReceiptInvoice(inv)}
               onAddBranch={handleAddBranch}
+              onUpdateBranch={handleUpdateBranch}
+              onDeleteBranch={handleDeleteBranch}
               onAddCashTill={handleAddCashTill}
+              onUpdateCashTill={handleUpdateCashTill}
+              onDeleteCashTill={handleDeleteCashTill}
               onAddBankAccount={handleAddBankAccount}
+              onUpdateBankAccount={handleUpdateBankAccount}
+              onDeleteBankAccount={handleDeleteBankAccount}
               onAddCustomerGroup={handleAddCustomerGroup}
+              onUpdateCustomerGroup={handleUpdateCustomerGroup}
+              onDeleteCustomerGroup={handleDeleteCustomerGroup}
+              onAddProduct={handleAddProduct}
+              onUpdateProduct={handleUpdateProduct}
+              onDeleteProduct={handleDeleteProduct}
               onAddBankDeposit={handleAddBankDeposit}
               onShowToast={showToast}
+              insuranceCompanies={insuranceCompanies}
+              onAddInsuranceClaim={handleAddInsuranceClaim}
+              onPayInstallment={handlePayInvoiceInstallment}
+            />
+          )}
+
+          {currentTab === 'insurance' && (
+            <InsuranceClaimsView
+              claims={insuranceClaims}
+              onAddClaim={handleAddInsuranceClaim}
+              onUpdateClaim={handleUpdateInsuranceClaim}
+              onDeleteClaim={handleDeleteInsuranceClaim}
+              insuranceCompanies={insuranceCompanies}
+              onAddInsuranceCompany={handleAddInsuranceCompany}
+              branches={branches}
+              staff={staff}
+              center={centerInfo}
+              currentUserRole={currentUserRole}
+              selectedBranchId={selectedBranchId}
             />
           )}
 
@@ -1166,13 +1598,20 @@ export default function App() {
               customers={customers}
               exams={exams}
               invoices={invoices}
+              products={products}
               branches={branches}
+              cashTills={cashTills}
+              bankAccounts={bankAccounts}
               customerGroups={customerGroups}
               selectedBranchId={selectedBranchId}
               center={centerInfo}
               currentUserRole={currentUserRole}
+              receipts={receipts}
               onAddCustomer={handleAddCustomer}
               onAddExam={handleAddExam}
+              onAddInvoice={handleAddInvoice}
+              onPayInvoiceInstallment={handlePayInvoiceInstallment}
+              onOpenReceipt={(inv) => setSelectedReceiptInvoice(inv)}
               onShowToast={showToast}
             />
           )}
@@ -1180,12 +1619,23 @@ export default function App() {
           {currentTab === 'suppliers' && (
             <SuppliersView
               suppliers={suppliers}
+              supplyInvoices={supplyInvoices}
+              labOrders={labOrders}
+              customers={customers}
+              exams={exams}
+              cashTills={cashTills}
+              bankAccounts={bankAccounts}
               center={centerInfo}
               currentUserRole={currentUserRole}
               onAddSupplier={handleAddSupplier}
               onDeleteSupplier={handleDeleteSupplier}
               onRecordSupplierPayment={handleRecordSupplierPayment}
+              onAddSupplyInvoice={handleAddSupplyInvoice}
+              onSaveLabOrder={handleSaveLabOrder}
+              onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
+              onOpenNewLabOrder={() => setShowLabOrdersModal(true)}
               onShowToast={showToast}
+              activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name : undefined}
             />
           )}
 
@@ -1224,8 +1674,10 @@ export default function App() {
               onDeleteBranch={handleDeleteBranch}
               onAddCashTill={handleAddCashTill}
               onUpdateCashTill={handleUpdateCashTill}
+              onDeleteCashTill={handleDeleteCashTill}
               onAddBankAccount={handleAddBankAccount}
               onUpdateBankAccount={handleUpdateBankAccount}
+              onDeleteBankAccount={handleDeleteBankAccount}
               onConfirmDeposit={handleConfirmDeposit}
               onAddBankDeposit={handleAddBankDeposit}
               onAddCustomerGroup={handleAddCustomerGroup}
@@ -1269,6 +1721,34 @@ export default function App() {
                 onUpdateCenterInfo={handleUpdateCenterInfo}
                 onResetDefaults={handleResetDefaults}
                 onShowToast={showToast}
+                branches={branches}
+                cashTills={cashTills}
+                bankAccounts={bankAccounts}
+                bankDeposits={bankDeposits}
+                expenseCategories={expenseCategories}
+                onAddBranch={handleAddBranch}
+                onUpdateBranch={handleUpdateBranch}
+                onDeleteBranch={handleDeleteBranch}
+                onAddCashTill={handleAddCashTill}
+                onUpdateCashTill={handleUpdateCashTill}
+                onDeleteCashTill={handleDeleteCashTill}
+                onAddBankAccount={handleAddBankAccount}
+                onUpdateBankAccount={handleUpdateBankAccount}
+                onDeleteBankAccount={handleDeleteBankAccount}
+                onAddExpenseCategory={handleAddExpenseCategory}
+                onUpdateExpenseCategory={handleUpdateExpenseCategory}
+                onDeleteExpenseCategory={handleDeleteExpenseCategory}
+                onRegisterTillVariance={handleRegisterTillVariance}
+                staff={staff}
+                onAddStaff={handleAddStaff}
+                onUpdateStaff={handleUpdateStaff}
+                suppliers={suppliers}
+                onAddSupplier={handleAddSupplier}
+                onDeleteSupplier={handleDeleteSupplier}
+                customerGroups={customerGroups}
+                onAddCustomerGroup={handleAddCustomerGroup}
+                onUpdateCustomerGroup={handleUpdateCustomerGroup}
+                onDeleteCustomerGroup={handleDeleteCustomerGroup}
               />
             )}
           </div>
@@ -1285,10 +1765,13 @@ export default function App() {
         advances={advances}
         bankDeposits={bankDeposits}
         cashTills={cashTills}
+        labOrders={labOrders}
+        insuranceClaims={insuranceClaims}
         center={centerInfo}
         currentUserRole={currentUserRole}
         onResolveAlert={handleResolveAlert}
         onConfirmDeposit={handleConfirmDeposit}
+        onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
         onShowToast={showToast}
       />
 
@@ -1330,14 +1813,19 @@ export default function App() {
       {/* Receipt Vouchers (سند قبض) Modal */}
       <ReceiptVoucherModal
         isOpen={showReceiptModal}
-        onClose={() => setShowReceiptModal(false)}
+        onClose={() => {
+          setShowReceiptModal(false);
+          setReceiptModalInitialVoucher(null);
+        }}
         receipts={receipts}
+        invoices={invoices}
         branches={branches}
         cashTills={cashTills}
         bankAccounts={bankAccounts}
         currencyConfigs={currencies}
         activeCurrency={activeCurrency}
         center={centerInfo}
+        initialVoucher={receiptModalInitialVoucher}
         onAddReceipt={handleAddReceipt}
         onShowToast={showToast}
       />
@@ -1352,6 +1840,36 @@ export default function App() {
         expenses={expenses}
         isOnline={isOnline}
         onShowToast={showToast}
+      />
+
+      {/* External Rx Lab Lens Orders Modal */}
+      <ExternalLabOrdersModal
+        isOpen={showLabOrdersModal}
+        onClose={() => setShowLabOrdersModal(false)}
+        orders={labOrders}
+        onSaveOrder={handleSaveLabOrder}
+        onUpdateStatus={handleUpdateLabOrderStatus}
+        exams={exams}
+        customers={customers}
+        centerInfo={centerInfo}
+        activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name || centerInfo.shortName : centerInfo.shortName}
+      />
+
+      {/* Supervisor PIN Verification & Security Modal */}
+      <SupervisorPinModal
+        isOpen={showSupervisorPinModal}
+        onClose={() => {
+          setShowSupervisorPinModal(false);
+          setPinAuthTarget(null);
+        }}
+        onSuccess={() => {
+          if (pinAuthTarget?.action) {
+            pinAuthTarget.action();
+          }
+          setPinAuthTarget(null);
+        }}
+        title={pinAuthTarget?.title}
+        description={pinAuthTarget?.description}
       />
 
       {/* Toast Notification Banner */}

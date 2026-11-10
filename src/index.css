@@ -2,7 +2,8 @@
 
 @layer base {
   html, body {
-    touch-action: manipulation;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     overscroll-behavior-y: contain;
@@ -15,7 +16,7 @@
     padding: 0;
   }
 
-  /* Stabilized root container */
+  /* Stabilized root container with fluid touch scrolling */
   #root {
     min-height: 100vh;
     min-height: 100dvh;
@@ -25,6 +26,18 @@
     justify-content: flex-start;
     width: 100%;
     overflow-x: hidden;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Ensure all scrollable containers have smooth touch scrolling without blocking gestures */
+  [role="dialog"],
+  .overflow-y-auto,
+  .overflow-x-auto,
+  main,
+  .tab-content {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
   }
 }
 
@@ -91,22 +104,98 @@ body.modal-open {
 
 /* Thermal Receipt 80mm Print CSS */
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    size: 80mm auto;
+    margin: 0;
   }
+
+  html, body {
+    width: 80mm !important;
+    min-width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
   #thermal-receipt-printable,
   #thermal-receipt-printable * {
-    visibility: visible;
+    visibility: visible !important;
   }
+
   #thermal-receipt-printable {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm;
-    margin: 0;
-    padding: 4mm;
-    background: white !important;
-    color: black !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 78mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 2.5mm 2.5mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
     box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', monospace, sans-serif !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Thermal printer high-contrast graphics */
+  #thermal-receipt-printable img {
+    filter: grayscale(100%) contrast(180%) !important;
+    max-width: 100% !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .thermal-no-print {
+    display: none !important;
+  }
+
+  /* Solid black borders for crisp thermal thermal paper rendering */
+  #thermal-receipt-printable .border-dashed {
+    border-style: dashed !important;
+    border-color: #000000 !important;
+  }
+
+  #thermal-receipt-printable .border-t,
+  #thermal-receipt-printable .border-b,
+  #thermal-receipt-printable .border {
+    border-color: #000000 !important;
+  }
+
+  #thermal-receipt-printable .bg-slate-50,
+  #thermal-receipt-printable .bg-slate-100,
+  #thermal-receipt-printable .bg-emerald-50,
+  #thermal-receipt-printable .bg-red-50,
+  #thermal-receipt-printable .bg-amber-50,
+  #thermal-receipt-printable .bg-purple-50 {
+    background-color: transparent !important;
+    border: 1px solid #000000 !important;
+  }
+
+  #thermal-receipt-printable .text-slate-900,
+  #thermal-receipt-printable .text-slate-800,
+  #thermal-receipt-printable .text-slate-700,
+  #thermal-receipt-printable .text-slate-600,
+  #thermal-receipt-printable .text-slate-500,
+  #thermal-receipt-printable .text-sky-800,
+  #thermal-receipt-printable .text-emerald-700,
+  #thermal-receipt-printable .text-emerald-800,
+  #thermal-receipt-printable .text-red-700,
+  #thermal-receipt-printable .text-red-600,
+  #thermal-receipt-printable .text-amber-700,
+  #thermal-receipt-printable .text-amber-900,
+  #thermal-receipt-printable .text-purple-900 {
+    color: #000000 !important;
   }
 }

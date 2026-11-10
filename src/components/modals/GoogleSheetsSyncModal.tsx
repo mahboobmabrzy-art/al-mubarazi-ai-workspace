@@ -16,8 +16,11 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import {
-  SPREADSHEET_ID,
-  SPREADSHEET_URL,
+  getSpreadsheetId,
+  setSpreadsheetId,
+  getSpreadsheetUrl,
+  DEFAULT_SPREADSHEET_ID,
+  extractSpreadsheetId,
   googleSignIn,
   logoutGoogle,
   initAuth,
@@ -54,6 +57,10 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  // Spreadsheet ID configuration state
+  const [activeSpreadsheetId, setActiveSpreadsheetId] = useState<string>(getSpreadsheetId());
+  const [spreadsheetInput, setSpreadsheetInput] = useState<string>(getSpreadsheetId());
 
   useEffect(() => {
     // Subscribe to Sync Queue changes
@@ -184,7 +191,7 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
       size="xl"
     >
       <div className="space-y-5 text-right font-sans" dir="rtl">
-        {/* Spreadsheet Link Banner */}
+        {/* Spreadsheet Link Banner & Active Sheet Info */}
         <div className="bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
@@ -198,12 +205,12 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
                 </span>
               </h4>
               <p className="text-xs text-slate-300 font-mono truncate" dir="ltr">
-                ID: {SPREADSHEET_ID}
+                ID: {activeSpreadsheetId}
               </p>
             </div>
           </div>
           <a
-            href={SPREADSHEET_URL}
+            href={getSpreadsheetUrl()}
             target="_blank"
             rel="noopener noreferrer"
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow-md shadow-emerald-600/20"
@@ -211,6 +218,64 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
             <span>فتح الجدول في Google</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
+        </div>
+
+        {/* Spreadsheet ID Configuration Card (إدخال وتعديل معرف الجدول وتخزينه محلياً) */}
+        <div className="bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h5 className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+              <Database className="w-4 h-4 text-sky-400" />
+              <span>تهيئة وتخصيص معرف جدول جوجل (Spreadsheet ID):</span>
+            </h5>
+            <span className="text-[10px] text-slate-400 font-mono">حفظ دائم محلياً</span>
+          </div>
+
+          <p className="text-xs text-slate-400">
+            يمكنك إدخال معرف الجدول الخاص بك (Spreadsheet ID) أو لصق رابط الجدول بالكامل من شريط المتصفح ليتم استخراجه وحفظه تلقائياً.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex-1 relative">
+              <input
+                type="text"
+                value={spreadsheetInput}
+                onChange={(e) => setSpreadsheetInput(e.target.value)}
+                placeholder="أدخل معرف الجدول (ID) أو الرابط الكامل https://docs.google.com/spreadsheets/d/..."
+                className="w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
+                dir="ltr"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleaned = extractSpreadsheetId(spreadsheetInput.trim());
+                  setSpreadsheetId(cleaned);
+                  setActiveSpreadsheetId(cleaned);
+                  setSpreadsheetInput(cleaned);
+                  onShowToast('تم حفظ معرف جدول Google في التخزين المحلي بنجاح', 'success');
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition shadow-md shadow-sky-600/20"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>حفظ المعرف</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSpreadsheetId(DEFAULT_SPREADSHEET_ID);
+                  setActiveSpreadsheetId(DEFAULT_SPREADSHEET_ID);
+                  setSpreadsheetInput(DEFAULT_SPREADSHEET_ID);
+                  onShowToast('تم استعادة معرف الجدول الافتراضي المعتمد للمركز', 'info');
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs flex items-center justify-center cursor-pointer active:scale-95 transition"
+              >
+                <span>الافتراضي</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Authentication & Connection Section */}

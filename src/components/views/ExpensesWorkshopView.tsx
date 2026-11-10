@@ -67,8 +67,14 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onDeleteExpense,
   onShowToast
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'workshop' | 'expenses'>('workshop');
+  const [activeSubTab, setActiveSubTab] = useState<'expenses' | 'workshop'>('expenses');
   const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+
+  // Quick Expense Form State (قسم المصروفات التشغيلية الصافي)
+  const [quickExpTitle, setQuickExpTitle] = useState('');
+  const [quickExpAmount, setQuickExpAmount] = useState('');
+  const [quickExpCategory, setQuickExpCategory] = useState('إيجار ومرافق المقر');
 
   // Modals
   const [showAddTicketModal, setShowAddTicketModal] = useState(false);
@@ -101,6 +107,35 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [isCustomExpChannel, setIsCustomExpChannel] = useState(false);
   const [customExpChannel, setCustomExpChannel] = useState('');
   const [expNotes, setExpNotes] = useState('');
+
+  // Quick Expense Submit
+  const handleQuickExpenseSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickExpTitle.trim()) {
+      onShowToast('يرجى كتابة بيان المصروف (مثال: إيجار، أدوات نظافة)', 'error');
+      return;
+    }
+    const parsedAmount = Number(quickExpAmount) > 0 ? Number(quickExpAmount) : 5000;
+    const b = branches.find((item) => item.id === expBranchId) || branches[0];
+
+    const newExp: ExpenseItem = {
+      id: `exp-${Date.now()}`,
+      date: new Date().toISOString().slice(0, 10),
+      title: quickExpTitle.trim(),
+      category: quickExpCategory,
+      amountYER: parsedAmount,
+      branchId: b?.id || 'br-mabarzi-main',
+      branchName: b?.name || 'المركز الرئيسي - شارع الزبيري',
+      paidFromChannel: cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي',
+      recordedBy: 'المحاسب المالي',
+      notes: 'قيد سريع من قسم المصروفات التشغيلية الصافية'
+    };
+
+    onAddExpense(newExp);
+    onShowToast(`تم تسجيل المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي بنجاح`, 'success');
+    setQuickExpTitle('');
+    setQuickExpAmount('');
+  };
 
   // Financial totals
   const totalExpensesYER = expenses.reduce((acc, e) => acc + e.amountYER, 0);
@@ -185,7 +220,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
       {/* Dual Tab Switcher & Quick Counters */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
         <div className="grid grid-cols-2 gap-2 text-xs font-bold w-full sm:w-auto">
@@ -365,16 +400,127 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         </div>
       )}
 
-      {/* Sub-tab 2: Operating Expenses */}
+      {/* Sub-tab 2: Operating Expenses (قسم المصروفات التشغيلية فقط - مفصول تماماً عن المبيعات) */}
       {activeSubTab === 'expenses' && (
-        <div className="space-y-3">
-          <div className="p-3 bg-slate-900/60 rounded-2xl border border-slate-800 flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-300">إجمالي المصروفات التشغيلية المقيدة:</span>
-            <span className="font-black text-rose-400 font-mono tabular-nums text-sm">
-              {totalExpensesYER.toLocaleString()} ر.ي
-            </span>
+        <div className="space-y-4">
+          {/* قسم المصروفات الصافي (بدون فواتير مبيعات نهائياً) */}
+          <div className="bg-[#1e293b] p-4 sm:p-5 rounded-2xl border border-[#334155] shadow-xl space-y-3">
+            <div>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="m-0 text-[#f43f5e] font-black text-sm sm:text-base flex items-center gap-2">
+                  <span>💸</span>
+                  <span>المصروفات التشغيلية فقط</span>
+                </h3>
+                <span className="text-[11px] font-bold text-rose-300 bg-rose-950/60 px-2.5 py-0.5 rounded-full border border-rose-800/60 font-mono">
+                  إجمالي المصروفات: {totalExpensesYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <p className="text-xs text-[#94a3b8] mt-1 mb-0">
+                (مخصص للإيجارات، النثريات، والرواتب - تم فصل الفواتير تماماً)
+              </p>
+            </div>
+
+            {/* Quick Expense Form Matching User Interface */}
+            <form onSubmit={handleQuickExpenseSubmit} className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+                <div className="md:col-span-6">
+                  <input
+                    type="text"
+                    required
+                    value={quickExpTitle}
+                    onChange={(e) => setQuickExpTitle(e.target.value)}
+                    placeholder="بيان المصروف (مثال: إيجار، أدوات نظافة)..."
+                    className="w-full min-h-[46px] p-2.5 px-3.5 bg-[#0f172a] border border-[#475569] text-white text-xs sm:text-sm rounded-xl box-border focus:outline-none focus:border-rose-500 placeholder-slate-500"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <input
+                    type="number"
+                    min="1"
+                    value={quickExpAmount}
+                    onChange={(e) => setQuickExpAmount(e.target.value)}
+                    placeholder="المبلغ (ر.ي)..."
+                    className="w-full min-h-[46px] p-2.5 px-3.5 bg-[#0f172a] border border-[#475569] text-rose-300 font-mono font-bold text-xs sm:text-sm rounded-xl box-border focus:outline-none focus:border-rose-500 placeholder-slate-500 text-center"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={quickExpCategory}
+                    onChange={(e) => setQuickExpCategory(e.target.value)}
+                    className="w-full min-h-[46px] p-2.5 px-3 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer"
+                  >
+                    <option value="إيجار ومرافق المقر">🏢 إيجار ومرافق المقر</option>
+                    <option value="صيانة ومعدات الورشة">🔧 صيانة ومعدات الورشة</option>
+                    <option value="قص وتركيب عدسات بالورشة">👓 قص وتركيب عدسات بالورشة</option>
+                    <option value="رواتب وأجور ونثريات">👥 رواتب وأجور ونثريات</option>
+                    <option value="ضيافة وتسويق">☕ ضيافة وتسويق</option>
+                    <option value="نثريات ومشتريات يومية">🛒 نثريات ومشتريات يومية</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-2">
+                <button
+                  type="submit"
+                  className="w-full sm:flex-1 min-h-[46px] bg-[#e11d48] hover:bg-rose-600 text-white border-none py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm cursor-pointer shadow-lg shadow-rose-950 transition active:scale-98 flex items-center justify-center gap-2"
+                >
+                  <Plus className="w-4 h-4 stroke-[3]" />
+                  <span>تسجيل مصروف جديد</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAddExpenseModal(true)}
+                  className="w-full sm:w-auto min-h-[46px] py-2 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  title="تسجيل مصروف بتفاصيل كاملة (اختيار صندوق أو حساب بنكي)"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>قيد مفصل مع تحديد الحساب</span>
+                </button>
+              </div>
+            </form>
           </div>
 
+          {/* Category Filter Pills and Search */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-md">
+            <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1 sm:pb-0">
+              {[
+                { id: 'all', label: 'كافة المصروفات' },
+                { id: 'إيجار ومرافق المقر', label: 'إيجار ومرافق' },
+                { id: 'صيانة ومعدات الورشة', label: 'صيانة الورشة' },
+                { id: 'قص وتركيب عدسات بالورشة', label: 'قص عدسات' },
+                { id: 'رواتب وأجور ونثريات', label: 'رواتب ونثريات' },
+                { id: 'ضيافة وتسويق', label: 'ضيافة وتسويق' }
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setCategoryFilter(c.id)}
+                  className={`min-h-[38px] py-1 px-3 rounded-xl transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    categoryFilter === c.id
+                      ? 'bg-rose-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-white bg-slate-950/80 border border-slate-800'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="بحث في بيان المصروف أو جهة الصرف..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
+              />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-3" />
+            </div>
+          </div>
+
+          {/* Clean Operating Expenses Table (خالٍ تماماً من فواتير المبيعات) */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-x-auto shadow-md">
             <table className="w-full text-right text-xs">
               <thead>
@@ -389,38 +535,50 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                {expenses.map((exp) => (
-                  <tr key={exp.id} className="hover:bg-slate-800/40 transition">
-                    <td className="py-2.5 px-3 font-mono text-slate-400">{exp.date}</td>
-                    <td className="py-2.5 px-3 font-semibold text-white">{exp.title}</td>
-                    <td className="py-2.5 px-3">
-                      <Badge variant="sky">{exp.category}</Badge>
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-400">{exp.branchName}</td>
-                    <td className="py-2.5 px-3 text-slate-400 font-mono text-[11px]">
-                      {exp.paidFromChannel}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums font-black text-rose-400">
-                      {exp.amountYER.toLocaleString()} ر.ي
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {currentUserRole === 'admin' && (
-                        <button
-                          onClick={() => {
-                            if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
-                              onDeleteExpense(exp.id);
-                              onShowToast('تم حذف قيد المصروف', 'info');
-                            }
-                          }}
-                          className="p-1 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
-                          title="حذف المصروف"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {expenses
+                  .filter((e) => {
+                    const matchCategory =
+                      categoryFilter === 'all' ||
+                      e.category.includes(categoryFilter) ||
+                      categoryFilter.includes(e.category);
+                    const matchSearch =
+                      e.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      e.paidFromChannel.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      e.branchName.toLowerCase().includes(searchTerm.toLowerCase());
+                    return matchCategory && matchSearch;
+                  })
+                  .map((exp) => (
+                    <tr key={exp.id} className="hover:bg-slate-800/40 transition">
+                      <td className="py-2.5 px-3 font-mono text-slate-400">{exp.date}</td>
+                      <td className="py-2.5 px-3 font-semibold text-white">{exp.title}</td>
+                      <td className="py-2.5 px-3">
+                        <Badge variant="rose">{exp.category}</Badge>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-400">{exp.branchName}</td>
+                      <td className="py-2.5 px-3 text-slate-400 font-mono text-[11px]">
+                        {exp.paidFromChannel}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono tabular-nums font-black text-rose-400">
+                        {exp.amountYER.toLocaleString()} ر.ي
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {currentUserRole === 'admin' && (
+                          <button
+                            onClick={() => {
+                              if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
+                                onDeleteExpense(exp.id);
+                                onShowToast('تم حذف قيد المصروف', 'info');
+                              }
+                            }}
+                            className="p-1 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                            title="حذف المصروف"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

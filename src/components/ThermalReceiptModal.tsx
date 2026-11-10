@@ -8,7 +8,13 @@ import {
   Copy,
   CheckCircle2,
   Wrench,
-  AlertCircle
+  AlertCircle,
+  PhoneCall,
+  Clock,
+  Sparkles,
+  Eye,
+  FileText,
+  Smartphone
 } from 'lucide-react';
 import { InvoiceRecord, CenterInfo } from '../types';
 import {
@@ -32,6 +38,8 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   center
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedInvoiceLink, setCopiedInvoiceLink] = useState(false);
+  const [viewMode, setViewMode] = useState<'thermal' | 'simplified'>('thermal');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -39,6 +47,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === 'F9' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        window.print();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -51,6 +63,30 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const getElectronicInvoiceUrl = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mabarzi-optics.ye';
+    return `${origin}/?invoice=${encodeURIComponent(invoice.invoiceNumber)}`;
+  };
+
+  const handleSendElectronicInvoiceWhatsApp = () => {
+    const msg = whatsappTemplates.electronicInvoiceShare(invoice, center);
+    const link = buildWhatsAppLink(invoice.customerPhone, msg);
+    window.open(link, '_blank');
+  };
+
+  const handleCopyInvoiceLink = async () => {
+    const url = getElectronicInvoiceUrl();
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+    } catch (e) {
+      console.warn('Clipboard write error', e);
+    }
+    setCopiedInvoiceLink(true);
+    setTimeout(() => setCopiedInvoiceLink(false), 2500);
   };
 
   const handleWhatsAppSend = () => {
@@ -68,271 +104,692 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     setTimeout(() => setCopied(false), 2500);
   };
 
+  // Payment term label
+  const paymentTermLabel =
+    invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة'
+      ? 'دفعات مجدولة / أقساط'
+      : invoice.paymentTerm === 'آجل' || invoice.paymentTerm === 'أجل'
+      ? 'مبيعات آجلة (ذمم)'
+      : 'مبيعات نقدية فورية';
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden text-right"
+        className="w-full max-w-sm max-h-[94vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden text-right"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header with Prominent Close Button */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/70">
-          <div>
-            <h3 className="font-black text-white text-base">فاتورة وسند حراري</h3>
-            <p className="text-[11px] text-sky-400 font-mono">{invoice.invoiceNumber}</p>
+        {/* Modal Top Bar */}
+        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+              <Printer className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-black text-white text-sm">فاتورة وسند حراري 80mm</h3>
+              <p className="text-[11px] text-sky-400 font-mono">{invoice.invoiceNumber}</p>
+            </div>
           </div>
 
-          {/* Prominent Close Button (×) */}
-          <button
-            onClick={onClose}
-            aria-label="إغلاق النافذة"
-            title="إغلاق النافذة والعودة"
-            className="modal-close-button"
-          >
-            <X className="w-5 h-5 stroke-[2.5]" />
-          </button>
+          {/* Top Navigation Buttons (← رجوع and ×) */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              aria-label="رجوع"
+              title="الرجوع وإغلاق النافذة"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+            >
+              <span>← رجوع</span>
+            </button>
+            <button
+              onClick={onClose}
+              aria-label="إغلاق النافذة"
+              title="إغلاق النافذة والعودة"
+              className="modal-close-button"
+            >
+              <X className="w-5 h-5 stroke-[2.5]" />
+            </button>
+          </div>
         </div>
 
-        {/* Scrollable Printable Thermal Paper Preview */}
-        <div className="p-4 overflow-y-auto flex-1 bg-slate-950/40">
+        {/* View Mode Toggle Switcher: Thermal Receipt Roll vs. Simplified Customer Screen */}
+        <div className="px-3 py-2 bg-slate-950 border-b border-slate-800">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setViewMode('thermal')}
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                viewMode === 'thermal'
+                  ? 'bg-sky-600 text-white shadow-sm shadow-sky-600/30'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>رول حراري 80mm</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('simplified')}
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                viewMode === 'simplified'
+                  ? 'bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-sm shadow-amber-600/30'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>معاينة مبسطة للعميل</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Container (Customer Preview OR Thermal Receipt) */}
+        <div className="p-3 sm:p-4 overflow-y-auto flex-1 bg-slate-950/70 flex flex-col items-center">
+          {/* 1. SIMPLIFIED CUSTOMER VIEW (for customer screen review before printing) */}
+          {viewMode === 'simplified' && (
+            <div className="w-full max-w-sm space-y-3 animate-fade-in text-right mb-3">
+              {/* Header Card */}
+              <div className="p-4 rounded-2xl bg-gradient-to-b from-slate-800/90 to-slate-900 border border-slate-700 shadow-xl text-center relative overflow-hidden">
+                <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-500 via-sky-500 to-teal-400" />
+                <div className="flex justify-center mb-2">
+                  <img
+                    src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
+                    alt="المبرزي للبصريات والسمعيات"
+                    className="w-16 h-16 object-contain rounded-full border-2 border-amber-500/40 shadow-md bg-white p-0.5"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <h4 className="text-base font-black text-white">المبرزي للبصريات والسمعيات</h4>
+                <p className="text-[11px] text-slate-300">مركز الفحص والتجهيز الدقيق - صنعاء</p>
+
+                <div className="mt-3 pt-3 border-t border-slate-700/80 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">رقم الفاتورة:</span>
+                  <span className="font-mono font-bold text-sky-400 bg-sky-950/50 px-2 py-0.5 rounded-lg border border-sky-800/40">
+                    {invoice.invoiceNumber}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">العميل الكريم:</span>
+                  <span className="font-bold text-amber-300">{invoice.customerName}</span>
+                </div>
+                {invoice.customerPhone && (
+                  <div className="mt-1 flex items-center justify-between text-xs">
+                    <span className="text-slate-400">رقم الهاتف:</span>
+                    <span className="font-mono text-slate-300" dir="ltr">{invoice.customerPhone}</span>
+                  </div>
+                )}
+                <div className="mt-1 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">الفرع وتاريخ الطلب:</span>
+                  <span className="text-slate-300 font-sans">
+                    {invoice.branchName} • {(invoice.createdAt || '').slice(0, 10)}
+                  </span>
+                </div>
+
+                {invoice.isInsuranceOrder && invoice.insuranceDetails && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/30 text-xs space-y-1">
+                    <div className="flex items-center justify-between text-teal-300 font-bold">
+                      <span className="flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>جهة التأمين:</span>
+                      </span>
+                      <span>{invoice.insuranceDetails.insuranceCompanyName || invoice.insuranceDetails.companyName || 'شركة تأمين'}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-300 font-mono">
+                      <span>رقم الموافقة:</span>
+                      <span className="font-bold text-emerald-400">{invoice.insuranceDetails.approvalNumber}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-300 font-mono">
+                      <span>الكود التأميني:</span>
+                      <span>{invoice.insuranceDetails.insuranceCode}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-300">
+                      <span>الطبيب الفاحص:</span>
+                      <span>{invoice.insuranceDetails.doctorName}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-amber-300 font-mono pt-1 border-t border-teal-500/20">
+                      <span>تحمل المريض ({invoice.insuranceDetails.patientCopayPercentage}%):</span>
+                      <span className="font-bold">{invoice.insuranceDetails.patientCopayAmountYER.toLocaleString()} ر.ي</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono">
+                      <span>المطالبة لشركة التأمين:</span>
+                      <span className="font-bold">{invoice.insuranceDetails.insuranceNetClaimYER.toLocaleString()} ر.ي</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Status and Payment Mode Badge */}
+              <div className="grid grid-cols-2 gap-2 text-center text-xs">
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block mb-0.5">طريقة السداد</span>
+                  <span className="font-bold text-white">{paymentTermLabel}</span>
+                </div>
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block mb-0.5">حالة الطلب</span>
+                  <span className="font-bold text-amber-400">{invoice.status}</span>
+                </div>
+              </div>
+
+              {/* High Contrast Financial Figures */}
+              <div className="p-3.5 rounded-2xl bg-slate-900 border-2 border-slate-700/90 shadow-xl space-y-2.5">
+                <div className="text-[11px] font-bold text-slate-300 flex items-center justify-between border-b border-slate-800 pb-1.5">
+                  <span>الملخص المالي المعتمد</span>
+                  <span className="text-[10px] font-mono text-amber-400">ريال يمني (YER)</span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center font-mono">
+                  <div className="p-2 rounded-xl bg-slate-950 border border-slate-800">
+                    <span className="text-[10px] font-sans text-slate-400 block">الإجمالي</span>
+                    <span className="text-sm font-black text-white">{invoice.totalYER.toLocaleString()}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-500/50">
+                    <span className="text-[10px] font-sans text-emerald-400 font-bold block">المدفوع</span>
+                    <span className="text-sm font-black text-emerald-300">{invoice.paidYER.toLocaleString()}</span>
+                  </div>
+                  <div
+                    className={`p-2 rounded-xl border ${
+                      invoice.remainingYER > 0
+                        ? 'bg-amber-950/60 border-amber-500/50'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    <span
+                      className={`text-[10px] font-sans font-bold block ${
+                        invoice.remainingYER > 0 ? 'text-amber-400' : 'text-slate-400'
+                      }`}
+                    >
+                      المتبقي
+                    </span>
+                    <span
+                      className={`text-sm font-black ${
+                        invoice.remainingYER > 0 ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {invoice.remainingYER.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                {invoice.remainingYER === 0 ? (
+                  <div className="p-2 rounded-xl bg-emerald-900/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold text-center flex items-center justify-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <span>تم سداد الفاتورة بالكامل نقداً ✅</span>
+                  </div>
+                ) : (
+                  <div className="p-2 rounded-xl bg-amber-900/30 border border-amber-500/30 text-amber-300 text-xs font-bold text-center flex items-center justify-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-amber-400" />
+                    <span>يتبقى سداد {invoice.remainingYER.toLocaleString()} ر.ي عند الاستلام</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Items List */}
+              <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                <span className="text-xs font-bold text-slate-300 block mb-1">الأصناف المشمولة بالفاتورة:</span>
+                <div className="space-y-1.5">
+                  {invoice.items.map((it, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between text-xs"
+                    >
+                      <div className="min-w-0 pr-1">
+                        <p className="font-bold text-white truncate">{it.productName}</p>
+                        <p className="text-[10px] text-slate-400 font-mono">
+                          {it.quantity} × {it.unitPriceYER.toLocaleString()} ر.ي
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-sky-400 shrink-0">
+                        {it.totalYER.toLocaleString()} ر.ي
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Optics / Workshop notes if present */}
+              {invoice.notes && (
+                <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
+                  <span className="text-slate-400 font-bold block">ملاحظات التجهيز:</span>
+                  <p className="text-slate-200 bg-slate-950 p-2 rounded-xl border border-slate-800/60 font-sans leading-relaxed">
+                    {invoice.notes}
+                  </p>
+                </div>
+              )}
+
+              {/* Direct Quick Actions inside Customer View */}
+              <div className="p-3 rounded-2xl bg-slate-900 border border-amber-500/30 space-y-2">
+                <div className="text-[11px] font-bold text-amber-300 text-center">
+                  جاهز للطباعة بعد مراجعة العميل؟
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    className="py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-md active:scale-95 transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>تأكيد والطباعة الحرارية</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendElectronicInvoiceWhatsApp}
+                    className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-md active:scale-95 transition"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>إرسال واتساب للعميل</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. 80MM THERMAL RECEIPT ROLL (Screen & Print Target) */}
           <div
             id="thermal-receipt-printable"
-            className="bg-white text-slate-900 p-4 rounded-xl shadow-lg border border-slate-300 font-mono text-xs leading-relaxed max-w-[340px] mx-auto"
+            className={`${
+              viewMode === 'simplified' ? 'hidden print:block' : 'block'
+            } bg-white text-slate-900 p-4 rounded-xl shadow-xl border border-slate-300 font-mono text-xs leading-relaxed w-full max-w-[340px] select-text`}
           >
-            {/* Thermal Header */}
-            <div className="text-center pb-3 border-b-2 border-dashed border-slate-400 mb-3 space-y-1">
-              <h2 className="font-black text-base text-slate-900 tracking-wide">
+            {/* Header: Center Logo & Official Branding */}
+            <div className="text-center pb-2.5 border-b-2 border-dashed border-slate-900 mb-2.5">
+              <div className="flex justify-center mb-2">
+                <img
+                  src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
+                  alt="شعار المبرزي للبصريات والسمعيات"
+                  className="w-20 h-20 object-contain rounded-full border border-slate-300 shadow-sm"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <h2 className="font-black text-base text-slate-950 tracking-tight leading-tight">
                 {center.name || 'المبرزي للبصريات والسمعيات'}
               </h2>
-              <p className="text-[11px] text-sky-800 font-bold">النظام المؤسسي VIP - بصريات وسمعيات</p>
-              <p className="text-[10px] text-slate-600 font-sans">النظام المحاسبي المركزي الموحد</p>
-              <div className="text-[10px] text-slate-800 pt-1 font-sans flex justify-center gap-3 font-bold">
+              <p className="text-[10px] text-slate-800 font-bold mt-0.5 font-sans">
+                المركز التخصصي المعتمد للبصريات الطبية والسمعيات الرقمية
+              </p>
+              <p className="text-[9px] text-slate-600 font-sans">
+                {invoice.branchName || 'الفرع الرئيسي: صنعاء - شارع الزبيري'}
+              </p>
+
+              {/* Contact numbers */}
+              <div className="text-[10px] text-slate-900 pt-1 font-sans flex justify-center gap-3 font-bold border-t border-dotted border-slate-300 mt-1.5">
                 <span>هاتف: 733367588</span>
                 <span>خدمة العملاء: 770375650</span>
               </div>
             </div>
 
-            {/* Invoice Meta */}
-            <div className="text-[11px] space-y-1 pb-2 border-b border-slate-300 mb-2">
-              <div className="flex justify-between">
-                <span className="text-slate-600">رقم الفاتورة:</span>
-                <span className="font-bold">{invoice.invoiceNumber}</span>
+            {/* Simulated High-Contrast Barcode */}
+            <div className="text-center mb-2 pb-2 border-b border-dashed border-slate-400">
+              <div className="flex justify-center items-center gap-[2px] h-9 my-1 text-slate-950">
+                <div className="w-[3px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[4px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[3px] h-full bg-current"></div>
+                <div className="w-[5px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[4px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[3px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[4px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[5px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[3px] h-full bg-current"></div>
+                <div className="w-[1px] h-full bg-current"></div>
+                <div className="w-[4px] h-full bg-current"></div>
+                <div className="w-[2px] h-full bg-current"></div>
+                <div className="w-[3px] h-full bg-current"></div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">الفرع:</span>
-                <span className="font-bold text-slate-800">{invoice.branchName || 'فرع الزبيري الرئيسي'}</span>
+              <span className="text-[11px] font-black tracking-widest text-slate-900 block font-mono">
+                *{invoice.invoiceNumber}*
+              </span>
+            </div>
+
+            {/* Invoice Metadata (2-Column Key/Value Grid) */}
+            <div className="text-[11px] space-y-1 pb-2.5 border-b border-dashed border-slate-400 mb-2.5">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">رقم الفاتورة:</span>
+                <span className="font-bold text-slate-950">{invoice.invoiceNumber}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">التاريخ:</span>
-                <span>{invoice.createdAt}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">التاريخ والوقت:</span>
+                <span className="text-slate-800 text-[10px]">{invoice.createdAt}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">العميل:</span>
-                <span className="font-bold">{invoice.customerName}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">الفرع:</span>
+                <span className="font-bold text-slate-900">{invoice.branchName || 'الفرع الرئيسي'}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">اسم العميل:</span>
+                <span className="font-black text-slate-950">{invoice.customerName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">رقم الهاتف:</span>
+                <span className="font-bold text-slate-900 dir-ltr">{invoice.customerPhone}</span>
               </div>
               {invoice.customerGroupName && (
-                <div className="flex justify-between text-[10px]">
-                  <span className="text-slate-600">المجموعة:</span>
-                  <span className="text-slate-700 font-sans">{invoice.customerGroupName}</span>
+                <div className="flex justify-between items-center text-[10px]">
+                  <span className="text-slate-600 font-sans">تصنيف العميل:</span>
+                  <span className="text-slate-800 font-bold">{invoice.customerGroupName}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-slate-600">طبيعة الفاتورة:</span>
-                <span className="font-black text-slate-900">
-                  {invoice.paymentTerm === 'أقساط'
-                    ? 'مبيعات بالأقساط'
-                    : invoice.paymentTerm === 'آجل'
-                    ? 'مبيعات آجلة'
-                    : 'مبيعات نقدية'}
+              <div className="flex justify-between items-center pt-0.5">
+                <span className="text-slate-600 font-sans">طبيعة العملية:</span>
+                <span className="font-black text-slate-900 bg-slate-100 px-1 rounded">
+                  {paymentTermLabel}
                 </span>
               </div>
               {invoice.paidYER > 0 && (
-                <div className="flex justify-between text-[10px]">
-                  <span className="text-slate-600">جهة استلام الواصل:</span>
-                  <span className="text-slate-800 font-semibold truncate max-w-[180px]">
+                <div className="flex justify-between items-center text-[10px]">
+                  <span className="text-slate-600 font-sans">قناة الاستلام:</span>
+                  <span className="text-slate-900 font-semibold truncate max-w-[190px]">
                     {invoice.paymentChannelType === 'صندوق_نقدي'
-                      ? invoice.cashTillName || 'صندوق الفرع'
-                      : invoice.bankAccountName || 'حساب بنكي'}
+                      ? invoice.cashTillName || 'صندوق كاشير الفرع'
+                      : invoice.bankAccountName || 'حساب مصرفي / محفظة'}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-slate-600">حالة التجهيز:</span>
-                <span className={`font-bold ${invoice.status === 'قيد التجهيز في الورشة' ? 'text-amber-700' : 'text-emerald-700'}`}>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600 font-sans">حالة التجهيز:</span>
+                <span className={`font-bold ${invoice.status === 'قيد التجهيز في الورشة' ? 'text-amber-800' : 'text-emerald-800'}`}>
                   {invoice.status}
                 </span>
               </div>
+
+              {invoice.isInsuranceOrder && invoice.insuranceDetails && (
+                <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-400 text-[10.5px] space-y-0.5 bg-slate-50 p-1.5 rounded">
+                  <div className="flex justify-between items-center font-bold text-slate-900">
+                    <span>جهة التأمين:</span>
+                    <span>{invoice.insuranceDetails.insuranceCompanyName || invoice.insuranceDetails.companyName || 'شركة تأمين'}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600">رقم الموافقة:</span>
+                    <span className="font-mono font-bold text-slate-900">{invoice.insuranceDetails.approvalNumber}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600">الكود التأميني:</span>
+                    <span className="font-mono text-slate-800">{invoice.insuranceDetails.insuranceCode}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600">الطبيب الفاحص:</span>
+                    <span className="text-slate-800">{invoice.insuranceDetails.doctorName}</span>
+                  </div>
+                  <div className="flex justify-between items-center font-bold text-slate-900 pt-0.5 border-t border-dotted border-slate-300">
+                    <span>تحمل المريض ({invoice.insuranceDetails.patientCopayPercentage}%):</span>
+                    <span className="font-mono">{invoice.insuranceDetails.patientCopayAmountYER.toLocaleString()} ر.ي</span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-700">
+                    <span>صافي مطالبة التأمين:</span>
+                    <span className="font-mono font-bold">{invoice.insuranceDetails.insuranceNetClaimYER.toLocaleString()} ر.ي</span>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Items Table */}
-            <div className="mb-3">
-              <div className="border-b border-slate-400 pb-1 mb-1 font-bold flex justify-between text-[11px]">
-                <span>الصنف / البيان</span>
-                <span>المجموع</span>
+            {/* Items Table with 80mm Column Layout */}
+            <div className="mb-2.5">
+              <div className="border-b-2 border-slate-900 pb-1 mb-1 font-bold flex justify-between text-[11px] text-slate-950">
+                <span className="w-1/2 text-right">الصنف / البيان</span>
+                <span className="w-1/6 text-center">الكمية</span>
+                <span className="w-1/3 text-left">الإجمالي</span>
               </div>
-              <div className="space-y-1.5">
+              <div className="divide-y divide-dotted divide-slate-300">
                 {invoice.items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-start text-[10px] leading-tight">
-                    <div className="flex-1 pl-2">
-                      <p className="font-bold">{item.productName}</p>
-                      <p className="text-slate-500 font-sans">
-                        {item.quantity} × {item.unitPriceYER.toLocaleString()} ر.ي
-                      </p>
+                  <div key={idx} className="py-1 text-[11px] leading-tight">
+                    <div className="flex justify-between items-start">
+                      <div className="w-1/2 text-right">
+                        <p className="font-black text-slate-950">{item.productName}</p>
+                        <p className="text-[10px] text-slate-600 font-sans">
+                          {item.quantity} × {item.unitPriceYER.toLocaleString()} ر.ي
+                        </p>
+                      </div>
+                      <div className="w-1/6 text-center font-bold text-slate-800">
+                        {item.quantity}
+                      </div>
+                      <div className="w-1/3 text-left font-black text-slate-950 whitespace-nowrap">
+                        {item.totalYER.toLocaleString()} ر.ي
+                      </div>
                     </div>
-                    <span className="font-bold whitespace-nowrap">
-                      {item.totalYER.toLocaleString()} ر.ي
-                    </span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Totals Calculation */}
-            <div className="border-t-2 border-dashed border-slate-400 pt-2 mb-3 space-y-1.5 text-[11px]">
+            {/* Financial Summary Calculation */}
+            <div className="border-t-2 border-dashed border-slate-900 pt-2 mb-2.5 space-y-1.5 text-[11px]">
               <div className="flex justify-between">
-                <span className="text-slate-600">المجموع الفرعي:</span>
-                <span>{invoice.subtotalYER.toLocaleString()} ر.ي</span>
+                <span className="text-slate-700 font-sans">المجموع الفرعي:</span>
+                <span className="font-bold">{invoice.subtotalYER.toLocaleString()} ر.ي</span>
               </div>
+
               {invoice.discountYER > 0 && (
-                <div className="flex justify-between text-red-600">
-                  <span>الخصم الممنوح:</span>
+                <div className="flex justify-between text-rose-700 font-bold">
+                  <span className="font-sans">
+                    الخصم الممنوح {invoice.discountType === 'percentage' && invoice.discountValueInput ? `(${invoice.discountValueInput}%)` : ''}:
+                  </span>
                   <span>- {invoice.discountYER.toLocaleString()} ر.ي</span>
                 </div>
               )}
-              <div className="flex justify-between text-xs font-black border-t border-slate-300 pt-1">
-                <span>المبلغ الكلي:</span>
-                <span className="text-slate-900">{invoice.totalYER.toLocaleString()} ر.ي</span>
+
+              {/* Total Net */}
+              <div className="flex justify-between text-xs font-black border-t-2 border-slate-900 pt-1.5 text-slate-950">
+                <span>صافي الفاتورة الكلي:</span>
+                <span className="text-sm">{invoice.totalYER.toLocaleString()} ر.ي</span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">
-                <span>المبلغ الواصل (المدفوع):</span>
+
+              {/* Paid Amount */}
+              <div className="flex justify-between text-emerald-900 font-bold bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
+                <span className="font-sans">المبلغ الواصل (المقبوض):</span>
                 <span>{invoice.paidYER.toLocaleString()} ر.ي</span>
               </div>
-              
+
               {/* Highlighted Remaining Balance */}
               <div
-                className={`flex justify-between font-black px-2 py-1 rounded-lg border ${
+                className={`flex justify-between font-black px-2.5 py-1.5 rounded-lg border-2 ${
                   invoice.remainingYER > 0
-                    ? 'text-red-700 bg-red-50 border-red-200'
-                    : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                    ? 'text-rose-900 bg-rose-50 border-rose-300'
+                    : 'text-emerald-900 bg-emerald-50 border-emerald-300'
                 }`}
               >
-                <span>المبلغ الباقي (المتبقي):</span>
-                <span className="text-sm font-bold">{invoice.remainingYER.toLocaleString()} ر.ي</span>
+                <span className="font-sans">
+                  {invoice.remainingYER > 0 ? 'المتبقي بذمة العميل:' : 'حالة الحساب:'}
+                </span>
+                <span className="text-sm font-black">
+                  {invoice.remainingYER > 0
+                    ? `${invoice.remainingYER.toLocaleString()} ر.ي`
+                    : 'مسدد بالكامل (خالص)'}
+                </span>
               </div>
 
               {/* Installments Breakdown if Applicable */}
-              {invoice.paymentTerm === 'أقساط' && invoice.installmentDetails && invoice.remainingYER > 0 && (
-                <div className="p-2 bg-amber-50 rounded border border-amber-200 text-[10px] space-y-0.5 text-amber-900 mt-1">
-                  <div className="flex justify-between font-bold">
-                    <span>عدد الأقساط:</span>
-                    <span>{invoice.installmentDetails.installmentsCount} أقساط ({invoice.installmentDetails.frequency})</span>
-                  </div>
-                  <div className="flex justify-between font-bold">
-                    <span>قيمة كل قسط:</span>
-                    <span>{invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي</span>
-                  </div>
-                  {invoice.installmentDetails.nextDueDate && (
-                    <div className="flex justify-between text-slate-700">
-                      <span>تاريخ استحقاق أول قسط:</span>
-                      <span>{invoice.installmentDetails.nextDueDate}</span>
+              {(invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة') &&
+                invoice.installmentDetails &&
+                invoice.remainingYER > 0 && (
+                  <div className="p-2 bg-amber-50 rounded-lg border border-amber-300 text-[10px] space-y-1 text-amber-950 mt-1">
+                    <div className="flex justify-between font-bold">
+                      <span className="font-sans">جدولة الأقساط:</span>
+                      <span>
+                        {invoice.installmentDetails.installmentsCount} أقساط ({invoice.installmentDetails.frequency})
+                      </span>
                     </div>
-                  )}
-                </div>
-              )}
+                    <div className="flex justify-between font-bold">
+                      <span className="font-sans">قسط الدفعة الواحدة:</span>
+                      <span>{invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي</span>
+                    </div>
+                    {invoice.installmentDetails.nextDueDate && (
+                      <div className="flex justify-between text-slate-800">
+                        <span className="font-sans">تاريخ أول استحقاق:</span>
+                        <span className="font-bold">{invoice.installmentDetails.nextDueDate}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
-              {/* Deferred / Credit Due Date if Applicable */}
-              {invoice.paymentTerm === 'آجل' && invoice.dueDate && invoice.remainingYER > 0 && (
-                <div className="p-1.5 bg-purple-50 rounded border border-purple-200 text-[10px] text-purple-900 flex justify-between font-bold">
-                  <span>تاريخ سداد المبلغ الآجل:</span>
-                  <span>{invoice.dueDate}</span>
-                </div>
-              )}
+              {/* Credit / Deferred Due Date */}
+              {(invoice.paymentTerm === 'آجل' || invoice.paymentTerm === 'أجل') &&
+                invoice.dueDate &&
+                invoice.remainingYER > 0 && (
+                  <div className="p-1.5 bg-purple-50 rounded border border-purple-300 text-[10px] text-purple-950 flex justify-between font-bold">
+                    <span className="font-sans">موعد سداد المبلغ المتبقي:</span>
+                    <span>{invoice.dueDate}</span>
+                  </div>
+                )}
             </div>
 
-            {/* Direct WhatsApp Tracking Notification Info */}
-            <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-center space-y-1 mb-2 font-sans">
-              <span className="text-[10px] text-slate-700 font-bold block">
-                📲 تتبع حالة طلبك بالورشة الفنية مباشرة عبر الواتساب:
+            {/* Interactive Electronic Invoice & WhatsApp Share Block (Visible inside preview, hidden in 80mm print) */}
+            <div className="thermal-no-print my-2.5 p-3 bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-500 rounded-xl text-center space-y-2 shadow-sm">
+              <div className="flex items-center justify-center gap-1.5 text-emerald-900 font-black text-xs">
+                <MessageCircle className="w-4 h-4 text-emerald-600 fill-emerald-600" />
+                <span>إرسال الفاتورة الإلكترونية للعميل</span>
+              </div>
+              <p className="text-[10px] text-slate-700 font-sans leading-snug">
+                إرسال رسالة واتساب مجهزة تتضمن تفاصيل الفاتورة ورابط المشاهدة المباشر للعميل ({invoice.customerPhone}).
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSendElectronicInvoiceWhatsApp}
+                  className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black rounded-lg transition flex items-center justify-center gap-1.5 text-xs shadow-md cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4 fill-white" />
+                  <span>إرسال عبر واتساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyInvoiceLink}
+                  title="نسخ رابط الفاتورة الإلكترونية"
+                  className="py-2 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  {copiedInvoiceLink ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-4 h-4 text-slate-600" />
+                  )}
+                  <span className="hidden sm:inline">{copiedInvoiceLink ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Direct WhatsApp Customer Notification & Tracking */}
+            <div className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-center space-y-1 mb-2.5 font-sans">
+              <span className="text-[10px] text-slate-800 font-bold block">
+                📲 تتبع جاهزية طلبك مباشرة عبر واتساب المبرزي:
               </span>
               <span className="text-[11px] font-black text-emerald-800 font-mono block dir-ltr">
                 wa.me/{OFFICIAL_STORE_WHATSAPP}
               </span>
             </div>
 
-            {/* Footer QR / Barcode & Terms */}
-            <div className="text-center pt-2 border-t border-slate-300 space-y-1.5">
-              <div className="flex justify-center my-1">
-                {/* SVG QR Code Simulation */}
-                <div className="w-20 h-20 bg-slate-100 border border-slate-300 p-1 rounded flex items-center justify-center">
-                  <svg viewBox="0 0 100 100" className="w-full h-full text-slate-800">
-                    <rect x="10" y="10" width="25" height="25" fill="currentColor"/>
-                    <rect x="15" y="15" width="15" height="15" fill="white"/>
-                    <rect x="18" y="18" width="9" height="9" fill="currentColor"/>
-                    
-                    <rect x="65" y="10" width="25" height="25" fill="currentColor"/>
-                    <rect x="70" y="15" width="15" height="15" fill="white"/>
-                    <rect x="73" y="18" width="9" height="9" fill="currentColor"/>
-                    
-                    <rect x="10" y="65" width="25" height="25" fill="currentColor"/>
-                    <rect x="15" y="70" width="15" height="15" fill="white"/>
-                    <rect x="18" y="73" width="9" height="9" fill="currentColor"/>
+            {/* Terms of Guarantee and Service (شروط الضمان وسياسة المركز) */}
+            <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[9px] text-slate-700 leading-tight space-y-1 font-sans mb-2.5">
+              <p className="font-bold text-slate-900 border-b border-slate-300 pb-0.5">
+                🛡️ شروط وسياسة الضمان المعتمدة:
+              </p>
+              <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                <li>الضمان سارٍ لمدة سنة ضد عيوب الصناعة بموجب أصل هذه الفاتورة.</li>
+                <li>صيانة دورية، وزن الإطارات، وتنظيف العدسات مجاناً لجميع عملائنا.</li>
+                <li>يُرجى إبراز هذه الفاتورة عند استلام الطلب من الورشة الفنية.</li>
+              </ul>
+            </div>
 
-                    <rect x="45" y="20" width="10" height="20" fill="currentColor"/>
-                    <rect x="40" y="50" width="20" height="10" fill="currentColor"/>
-                    <rect x="65" y="65" width="15" height="15" fill="currentColor"/>
-                    <rect x="85" y="45" width="8" height="30" fill="currentColor"/>
+            {/* Footer QR Simulation & Center Slogan */}
+            <div className="text-center pt-2 border-t-2 border-dashed border-slate-900 space-y-1.5">
+              <div className="flex justify-center my-1">
+                {/* Crisp High-Contrast QR Code */}
+                <div className="w-20 h-20 bg-white border-2 border-slate-900 p-1 rounded flex items-center justify-center">
+                  <svg viewBox="0 0 100 100" className="w-full h-full text-slate-950">
+                    <rect x="10" y="10" width="25" height="25" fill="currentColor" />
+                    <rect x="15" y="15" width="15" height="15" fill="white" />
+                    <rect x="18" y="18" width="9" height="9" fill="currentColor" />
+
+                    <rect x="65" y="10" width="25" height="25" fill="currentColor" />
+                    <rect x="70" y="15" width="15" height="15" fill="white" />
+                    <rect x="73" y="18" width="9" height="9" fill="currentColor" />
+
+                    <rect x="10" y="65" width="25" height="25" fill="currentColor" />
+                    <rect x="15" y="70" width="15" height="15" fill="white" />
+                    <rect x="18" y="73" width="9" height="9" fill="currentColor" />
+
+                    <rect x="42" y="12" width="6" height="15" fill="currentColor" />
+                    <rect x="52" y="15" width="8" height="8" fill="currentColor" />
+                    <rect x="45" y="32" width="12" height="10" fill="currentColor" />
+                    <rect x="40" y="48" width="22" height="8" fill="currentColor" />
+                    <rect x="68" y="42" width="8" height="18" fill="currentColor" />
+                    <rect x="62" y="65" width="16" height="14" fill="currentColor" />
+                    <rect x="82" y="45" width="8" height="28" fill="currentColor" />
+                    <rect x="40" y="68" width="12" height="15" fill="currentColor" />
+                    <rect x="54" y="80" width="15" height="8" fill="currentColor" />
                   </svg>
                 </div>
               </div>
-              <p className="text-[9px] text-slate-500 font-sans">
-                الضمان سارٍ بموجب هذه الفاتورة • شكراً لاختياركم المبرزي للبصريات والسمعيات
+
+              <p className="text-[10px] font-bold text-slate-900 font-sans">
+                شكراً لاختياركم المبرزي للبصريات والسمعيات ✨
               </p>
-              <p className="text-[8px] text-slate-400 font-sans">
-                صنعاء - شارع الزبيري | 733367588 - 770375650
+              <p className="text-[8px] text-slate-600 font-sans">
+                صنعاء - شارع الزبيري | هاتف: 733367588 | واتساب: 770375650
               </p>
             </div>
           </div>
         </div>
 
-        {/* Modal Action Controls */}
+        {/* Modal Action Controls Footer */}
         <div className="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
-          <div className="flex gap-2">
+          {/* Main Action Buttons */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={handleSendElectronicInvoiceWhatsApp}
+              className="py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 border border-emerald-500/40"
+              title="إرسال رابط الفاتورة الإلكترونية عبر واتساب للعميل"
+            >
+              <MessageCircle className="w-4 h-4 fill-white" />
+              <span>إرسال عبر واتساب</span>
+            </button>
+
             <button
               onClick={handlePrint}
-              className="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer border border-slate-700"
+              className="py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-sky-600/20 active:scale-95"
             >
-              <Printer className="w-4 h-4 text-sky-400" />
-              <span>طباعة 80mm</span>
+              <Printer className="w-4 h-4" />
+              <span>طباعة فورية 80mm</span>
+            </button>
+          </div>
+
+          {/* Secondary Actions */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={handleCopyInvoiceLink}
+              className="py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold rounded-xl transition flex items-center justify-center gap-1 text-xs cursor-pointer border border-sky-800/60"
+            >
+              {copiedInvoiceLink ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300 text-[11px]">تم نسخ الرابط!</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="text-[11px]">نسخ رابط الفاتورة</span>
+                </>
+              )}
             </button>
 
             <button
               onClick={handleWhatsAppSend}
-              className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-emerald-600/20"
+              className="py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 font-bold rounded-xl transition flex items-center justify-center gap-1 text-xs cursor-pointer border border-slate-700"
             >
-              <MessageCircle className="w-4 h-4" />
-              <span>{invoice.status === 'قيد التجهيز في الورشة' ? 'إشعار الورشة' : 'إشعار جاهز'}</span>
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-[11px] truncate">
+                {invoice.status === 'قيد التجهيز في الورشة' ? 'إشعار الورشة' : 'إشعار الجاهزية'}
+              </span>
             </button>
           </div>
-
-          {/* Copy Direct Tracking Link for Customer */}
-          <button
-            onClick={handleCopyTracking}
-            className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer border border-sky-800/60"
-          >
-            {copied ? (
-              <>
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span className="text-emerald-300">تم نسخ رابط تتبع الطلب لواتساب 967770375650 بنجاح!</span>
-              </>
-            ) : (
-              <>
-                <Link2 className="w-4 h-4 text-sky-400" />
-                <span>توليد ونسخ رابط المتابعة المباشر عبر الواتساب (967770375650)</span>
-              </>
-            )}
-          </button>
         </div>
       </div>
     </div>

@@ -56,6 +56,47 @@ export async function copyTrackingLinkToClipboard(
 }
 
 export const whatsappTemplates = {
+  electronicInvoiceShare(invoice: InvoiceRecord, center: CenterInfo): string {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mabarzi-optics.ye';
+    const invoiceUrl = `${origin}/?invoice=${encodeURIComponent(invoice.invoiceNumber)}`;
+    const itemsList = invoice.items
+      .map((it) => `▫️ *${it.productName}* (${it.quantity} × ${it.unitPriceYER.toLocaleString()} ر.ي)`)
+      .join('\n');
+
+    const remainingText = invoice.remainingYER > 0
+      ? `• المبلغ المتبقي: *${invoice.remainingYER.toLocaleString()} ر.ي*`
+      : '• حالة الحساب: *خالص ومسدد بالكامل ✅*';
+
+    const installmentDetailsText =
+      (invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة') && invoice.installmentDetails
+        ? `\n📅 تفاصيل الأقساط: ${invoice.installmentDetails.installmentsCount} أقساط (${invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي للقسط)`
+        : '';
+
+    return `مرحباً عميلنا الكريم / *${invoice.customerName}* 🌸
+تحية طيبة من *${center.name || 'المبرزي للبصريات والسمعيات'}* (صنعاء) 👓👂
+
+يسرنا إرفاق الفاتورة الإلكترونية الرسمية لطلبكم:
+📄 رقم الفاتورة: *[${invoice.invoiceNumber}]*
+📍 الفرع: ${invoice.branchName || 'المركز الرئيسي'}
+📅 التاريخ: ${invoice.createdAt}
+
+📦 تفاصيل الأصناف والمشتريات:
+${itemsList}
+
+💰 الحساب المالي:
+• إجمالي الفاتورة: ${invoice.totalYER.toLocaleString()} ر.ي
+• المبلغ الواصل: ${invoice.paidYER.toLocaleString()} ر.ي
+${remainingText}${installmentDetailsText}
+⚙️ حالة التجهيز: *${invoice.status}*
+
+🌐 للاطلاع على تفاصيل الفاتورة الإلكترونية الأصلية والضمان الرسمي عبر الرابط:
+${invoiceUrl}
+
+📞 للاستفسار: ${center.phone || OFFICIAL_STORE_PHONE}
+📲 واتساب المتابعة وخدمة العملاء: ${OFFICIAL_STORE_WHATSAPP}
+شكراً لثقتكم واختياركم المبرزي للبصريات والسمعيات.`;
+  },
+
   newInvoice(invoice: InvoiceRecord, center: CenterInfo): string {
     const itemsList = invoice.items
       .map((it) => `• ${it.productName} (الكمية: ${it.quantity} × ${it.unitPriceYER.toLocaleString()} ر.ي)`)

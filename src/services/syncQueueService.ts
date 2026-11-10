@@ -3,6 +3,8 @@
  * يدير طابور المزامنة والتخزين المحلي المزدوج (LocalStorage + IndexedDB) للعمل دون إنترنت
  */
 
+import { syncQueueItem } from './googleSheetsService';
+
 export interface SyncQueueItem {
   id: string;
   entity: 'invoice' | 'receipt' | 'branch' | 'expense' | 'supplier' | 'advance';
@@ -149,6 +151,24 @@ class SyncQueueService {
   public clearAll() {
     this.queue = [];
     this.saveToStorage();
+  }
+
+  public async processQueue(): Promise<number> {
+    const pendingItems = this.queue.filter((i) => i.status === 'pending' || i.status === 'failed');
+    if (pendingItems.length === 0) return 0;
+    let synced = 0;
+    for (const item of pendingItems) {
+      try {
+        const ok = await syncQueueItem(item);
+        if (ok) {
+          this.updateStatus(item.id, 'synced');
+          synced++;
+        }
+      } catch (err: any) {
+        this.updateStatus(item.id, 'failed', err?.message || 'Error syncing');
+      }
+    }
+    return synced;
   }
 }
 

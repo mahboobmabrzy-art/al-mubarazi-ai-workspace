@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   Menu,
   Building2,
@@ -11,7 +10,9 @@ import {
   Bell,
   ShieldAlert,
   Coins,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Lock,
+  KeyRound
 } from 'lucide-react';
 import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode } from '../../types';
 
@@ -37,6 +38,10 @@ interface AppHeaderProps {
   onOpenCurrencyModal?: () => void;
   pendingSyncCount?: number;
   onOpenGoogleSheetsModal?: () => void;
+  labOrdersOverdueCount?: number;
+  onOpenLabOrdersModal?: () => void;
+  onQuickLock?: () => void;
+  onRequestSupervisor?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -60,40 +65,48 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   activeCurrency = 'YER',
   onOpenCurrencyModal,
   pendingSyncCount = 0,
-  onOpenGoogleSheetsModal
+  onOpenGoogleSheetsModal,
+  labOrdersOverdueCount = 0,
+  onOpenLabOrdersModal,
+  onQuickLock,
+  onRequestSupervisor
 }) => {
   const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
-    dashboard: {
-      title: 'لوحة التحكم والتقارير المالية والرقابية',
-      subtitle: 'نظرة شاملة على مبيعات وأداء فروع المركز بالريال اليمني ومؤشرات الرقابة'
-    },
     sales: {
-      title: 'إدارة المبيعات والفواتير والمقبوضات',
-      subtitle: 'فواتير بيع النظارات والسماعات الرقمية، الدفعات، وسندات القبض'
-    },
-    customers: {
-      title: 'إدارة العملاء وفحوصات النظر والسمع',
-      subtitle: 'سجلات المرضى، قياسات النظر الكمبيوتري وتخطيط السمع'
+      title: 'المبيعات والفواتير (نقداً • آجل • تأمين)',
+      subtitle: 'مخصصة بالكامل لإنشاء وإدارة فواتير المبيعات وسندات القبض ومطالبات التأمين'
     },
     suppliers: {
-      title: 'إدارة الموردين والمشتريات',
-      subtitle: 'موردو الإطارات والعدسات ومعامل القص وتوريد السماعات'
+      title: 'الموردون والمشتريات',
+      subtitle: 'إدارة الموردين وعمليات التوريد والمشتريات وتتبع الأرصدة وسندات الصرف'
     },
     expenses: {
-      title: 'المصروفات التشغيلية وورشة الصيانة',
-      subtitle: 'أوامر تجهيز وصيانة النظارات والسماعات ومصروفات المركز'
+      title: 'المصروفات التشغيلية البحتة',
+      subtitle: 'مخصصة للمصروفات التشغيلية (إيجارات، رواتب، ونثريات ورشة) وخالية تماماً من فواتير المبيعات'
     },
-    branches: {
-      title: 'الفروع والصناديق النقدية والحسابات المصرفية',
-      subtitle: 'إدارة فروع المركز، صناديق الكاش، مطابقة وتأكيد الإيداعات البنكية'
-    },
-    staff: {
-      title: 'شؤون الموظفين والسلف والمسحوبات اليومية',
-      subtitle: 'متابعة الحضور والغياب، فترات الدوام، وحصر السلف مع أتمتة الخصم من الراتب'
+    dashboard: {
+      title: 'لوحة التحكم والملخصات المالية',
+      subtitle: 'عرض مؤشرات الأداء والملخصات المالية السريعة وحركة الصناديق'
     },
     settings: {
-      title: 'الإعدادات ومستويات الصلاحيات',
-      subtitle: 'ضبط النظام وتخصيص صلاحيات المستخدمين وبيانات المركز'
+      title: 'الإعدادات والصلاحيات وإدارة الصناديق',
+      subtitle: 'مصفوفة الصلاحيات، إدارة الصناديق/البنوك، وإضافة الموردين والموظفين وبنود المصروفات'
+    },
+    insurance: {
+      title: 'التأمين الطبي والمطالبات',
+      subtitle: 'كشوفات المطالبات المعتمدة وأرقام الموافقات'
+    },
+    customers: {
+      title: 'العملاء والفحوصات الطبية',
+      subtitle: 'سجلات المرضى وفحوصات النظر والسمع'
+    },
+    branches: {
+      title: 'الفروع والصناديق والبنوك',
+      subtitle: 'إدارة الصناديق النقدية والحسابات المصرفية'
+    },
+    staff: {
+      title: 'الموظفون والرواتب والسلف',
+      subtitle: 'سجلات العاملين والورديات والسلف'
     }
   };
 
@@ -189,6 +202,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </button>
           )}
 
+          {/* External Rx Lab Orders Button with Overdue Alert Badge */}
+          {onOpenLabOrdersModal && (
+            <button
+              onClick={onOpenLabOrdersModal}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                labOrdersOverdueCount > 0
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25 animate-pulse'
+                  : 'bg-slate-950 border-slate-800 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400'
+              }`}
+              title="طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم"
+            >
+              <span>🔬</span>
+              <span className="hidden lg:inline">طلبيات المعامل</span>
+              {labOrdersOverdueCount > 0 && (
+                <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.2 rounded-full font-mono font-black">
+                  {labOrdersOverdueCount} متأخر
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Smart Control & Audit Alerts Bell */}
           {onOpenAuditModal && (
             <button
@@ -207,6 +241,33 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 </span>
               )}
             </button>
+          )}
+
+          {/* Quick Lock & Supervisor Security Authorization */}
+          {(currentUserRole === 'admin' || currentUserRole === 'branch_manager') ? (
+            onQuickLock && (
+              <button
+                type="button"
+                onClick={onQuickLock}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-rose-500/50 hover:bg-rose-950/20 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-rose-300 shrink-0"
+                title="قفل الجلسة السريع فوراً والتحويل لوضع الكاشير الآمن"
+              >
+                <Lock className="w-3.5 h-3.5 text-rose-400" />
+                <span className="hidden sm:inline">قفل الجلسة</span>
+              </button>
+            )
+          ) : (
+            onRequestSupervisor && (
+              <button
+                type="button"
+                onClick={onRequestSupervisor}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-300 shrink-0"
+                title="طلب إذن المشرف للدخول إلى صلاحيات الإدارة"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">إذن المشرف</span>
+              </button>
+            )
           )}
 
           {/* Network Indicator */}
