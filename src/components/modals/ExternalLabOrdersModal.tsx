@@ -246,46 +246,52 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      style={{ touchAction: 'pan-y' }}
+    >
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
         
-        {/* Header */}
-        <div className="bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-4 sm:p-5 flex items-center justify-between shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center text-2xl border border-white/20 shadow-inner">
+        {/* Pinned Header */}
+        <div className="shrink-0 sticky top-0 z-30 bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-4 sm:p-5 flex items-center justify-between gap-2 shadow-md">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center text-2xl border border-white/20 shadow-inner shrink-0">
               🔬
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight">طلبيات تصنيع العدسات بالمعامل الخارجية</h2>
-                <span className="bg-teal-500/30 text-teal-100 text-xs px-2.5 py-0.5 rounded-full border border-teal-300/30 font-medium">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-xl font-bold tracking-tight truncate">طلبيات تصنيع العدسات بالمعامل الخارجية</h2>
+                <span className="bg-teal-500/30 text-teal-100 text-xs px-2.5 py-0.5 rounded-full border border-teal-300/30 font-medium hidden sm:inline">
                   متابعة التسليم وتفادي التأخير
                 </span>
               </div>
-              <p className="text-xs text-teal-100/90 mt-0.5">
+              <p className="text-xs text-teal-100/90 mt-0.5 truncate">
                 متابعة دقيقة لكل فحص طبي، إشعار فوري للعميل، وتنبيه تلقائي قبل تأخر مواعيد التسليم
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={() => setActiveTab(activeTab === 'list' ? 'new' : 'list')}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition shadow-sm ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition shadow-sm cursor-pointer ${
                 activeTab === 'new'
                   ? 'bg-white text-teal-900 hover:bg-teal-50'
                   : 'bg-emerald-500 text-white hover:bg-emerald-600'
               }`}
             >
-              {activeTab === 'new' ? '📋 عرض الطلبيات' : '➕ طلبية معمل جديدة'}
+              {activeTab === 'new' ? '📋 عرض الطلبيات' : '➕ طلبية جديدة'}
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="px-3 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer"
             >
               ← رجوع
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer font-bold text-base"
               title="إغلاق (×)"
@@ -297,7 +303,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
         {/* Proactive Delay Warning Banner */}
         {overdueCount > 0 && (
-          <div className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex items-center justify-between text-xs sm:text-sm text-rose-900 animate-pulse">
+          <div className="shrink-0 bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex items-center justify-between text-xs sm:text-sm text-rose-900 animate-pulse">
             <div className="flex items-center gap-2 font-bold">
               <span className="text-base">🚨</span>
               <span>تنبيه هام للمشرف:</span>
@@ -318,7 +324,10 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
         )}
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50">
+        <div
+          className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6 bg-slate-50"
+          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+        >
           {activeTab === 'new' ? (
             /* NEW LAB ORDER FORM */
             <form onSubmit={handleCreateOrder} className="max-w-4xl mx-auto space-y-6">
@@ -875,27 +884,30 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
       {/* PRINTABLE LAB WORK ORDER MODAL */}
       {selectedOrderForPrint && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-3">
-          <div className="bg-white rounded-2xl w-full max-w-2xl p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            {/* Top Bar with ← رجوع and × Buttons */}
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
-              <span className="font-bold text-slate-800 text-sm">أمر تشغيل معمل خارجي</span>
+        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4" style={{ touchAction: 'pan-y' }}>
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
+            {/* Pinned Top Bar with ← رجوع and × Buttons */}
+            <div className="shrink-0 sticky top-0 z-30 bg-white/95 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setSelectedOrderForPrint(null)}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                 >
                   ← رجوع
                 </button>
-                <button
-                  onClick={() => setSelectedOrderForPrint(null)}
-                  className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center justify-center font-bold text-base cursor-pointer"
-                  title="إغلاق (×)"
-                >
-                  ×
-                </button>
+                <span className="font-bold text-slate-800 text-sm">أمر تشغيل معمل خارجي</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderForPrint(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 flex items-center justify-center font-bold text-base cursor-pointer"
+                title="إغلاق (×)"
+              >
+                ×
+              </button>
             </div>
+            <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6" style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}>
 
             {/* Printable Content */}
             <div id="printable-lab-work-order" className="text-slate-900 border-2 border-slate-800 p-5 rounded-xl space-y-4">
@@ -976,6 +988,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
               >
                 🖨️ طباعة أمر التشغيل
               </button>
+            </div>
             </div>
           </div>
         </div>

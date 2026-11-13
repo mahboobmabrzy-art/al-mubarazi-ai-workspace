@@ -86,6 +86,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [ticketToDelete, setTicketToDelete] = useState<MaintenanceTicket | null>(null);
+  const [expenseToDelete, setExpenseToDelete] = useState<ExpenseItem | null>(null);
 
   // New Ticket Form State with direct manual entry support
   const [custName, setCustName] = useState('');
@@ -612,12 +613,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                           </button>
                           {currentUserRole === 'admin' && (
                             <button
-                              onClick={() => {
-                                if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
-                                  onDeleteExpense(exp.id);
-                                  onShowToast('تم حذف قيد المصروف', 'info');
-                                }
-                              }}
+                              type="button"
+                              onClick={() => setExpenseToDelete(exp)}
                               className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
                               title="حذف المصروف"
                             >
@@ -985,6 +982,22 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           }
         }}
         onClose={() => setTicketToDelete(null)}
+      />
+
+      {/* Delete Expense Confirmation */}
+      <ConfirmDeleteModal
+        isOpen={!!expenseToDelete}
+        title="تأكيد حذف قيد المصروف"
+        itemName={expenseToDelete ? `${expenseToDelete.title} (${expenseToDelete.amountYER.toLocaleString()} ر.ي)` : ''}
+        warningText="سيتم حذف قيد المصروف من السجلات المالية نهائياً."
+        onConfirm={() => {
+          if (expenseToDelete) {
+            onDeleteExpense(expenseToDelete.id);
+            onShowToast('تم حذف قيد المصروف', 'info');
+            setExpenseToDelete(null);
+          }
+        }}
+        onClose={() => setExpenseToDelete(null)}
       />
 
       {/* Export Accounting Data Modal (Excel / CSV) */}

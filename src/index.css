@@ -9,14 +9,14 @@
     font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
     background-color: #020617;
     color: #f8fafc;
-    overflow-x: hidden;
+    overflow-x: clip;
     overflow-y: auto;
     max-width: 100%;
     margin: 0;
     padding: 0;
   }
 
-  /* Stabilized root container with fluid touch scrolling & pinch-to-zoom */
+  /* Stabilized root container with fluid touch scrolling & sticky support */
   #root {
     min-height: 100vh;
     min-height: 100dvh;
@@ -25,10 +25,16 @@
     align-items: center;
     justify-content: flex-start;
     width: 100%;
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow-x: clip;
     touch-action: pan-y pinch-zoom;
-    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent 300ms mobile tap delay while keeping vertical pan-y scrolling unrestricted */
+  button,
+  [role="button"],
+  select,
+  a {
+    touch-action: manipulation;
   }
 
   /* Ensure all scrollable containers have smooth touch scrolling and pinch zoom */
@@ -56,7 +62,7 @@
   position: relative;
   background-color: #0b1120;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-  overflow-x: hidden;
+  overflow-x: clip;
   padding-bottom: env(safe-area-inset-bottom, 16px);
 }
 

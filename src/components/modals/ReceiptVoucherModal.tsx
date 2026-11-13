@@ -185,46 +185,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   });
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="xl">
-      <div className="p-4 sm:p-6 space-y-4 text-right select-none" dir="rtl">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>سندات القبض والصرف الرسمية</span>
-                <span className="text-[10px] font-bold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-full border border-sky-500/20">
-                  المبرزي VIP
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400">
-                إصدار وتوثيق سندات القبض، تتبع تحصيل المبيعات، والطباعة الفورية المباشرة
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-            >
-              ← رجوع
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-              aria-label="إغلاق"
-              title="إغلاق (×)"
-            >
-              <X className="w-4 h-4 stroke-[2.5]" />
-            </button>
-          </div>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="سندات القبض والصرف الرسمية (المبرزي VIP)"
+      subtitle="إصدار وتوثيق سندات القبض، تتبع تحصيل المبيعات، والطباعة الفورية"
+      icon={<Receipt className="w-4 h-4" />}
+      size="xl"
+    >
+      <div className="space-y-4 text-right" dir="rtl">
 
         {/* Sub-Tabs: إصدار سند جديد / سجل السندات */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
@@ -616,18 +585,19 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
         {/* 3. Printable Voucher Overlay if selected */}
         {printableVoucher && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/90 backdrop-blur-sm">
-            <div className="bg-slate-900 border border-slate-700 rounded-3xl p-4 sm:p-6 max-w-md w-full space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="font-bold text-white text-sm">معاينة سند رسمي للطباعة</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPrintableVoucher(null)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-                >
-                  ← رجوع
-                </button>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/90 backdrop-blur-sm" style={{ touchAction: 'pan-y' }}>
+            <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full flex flex-col max-h-[92vh] overflow-hidden shadow-2xl">
+              <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md px-4 sm:px-5 py-3.5 flex items-center justify-between border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPrintableVoucher(null)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+                  >
+                    ← رجوع
+                  </button>
+                  <span className="font-bold text-white text-sm">معاينة سند رسمي للطباعة</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setPrintableVoucher(null)}
@@ -637,7 +607,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   <X className="w-4 h-4 stroke-[2.5]" />
                 </button>
               </div>
-            </div>
+              <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-4">
 
               {/* Printable Paper Box */}
               <div
@@ -725,6 +695,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   <Printer className="w-4 h-4" />
                   <span>طباعة السند</span>
                 </button>
+              </div>
               </div>
             </div>
           </div>

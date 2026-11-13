@@ -122,46 +122,15 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   const hasRemaining = invoice.remainingYER > 0;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg">
-      <div className="p-4 sm:p-6 space-y-4 text-right select-none" dir="rtl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
-              <MessageCircle className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>مشاركة الفاتورة عبر واتساب (WhatsApp API)</span>
-                <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                  إشعار فوري
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400">
-                إرسال إشعارات الفواتير وتذكيرات الأقساط المستحقة مباشرة للعميل بنقرة واحدة
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-            >
-              ← رجوع
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-              aria-label="إغلاق"
-              title="إغلاق (×)"
-            >
-              <X className="w-4 h-4 stroke-[2.5]" />
-            </button>
-          </div>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="مشاركة الفاتورة عبر واتساب (WhatsApp API)"
+      subtitle="إرسال إشعارات الفواتير وتذكيرات الأقساط مباشرة للعميل"
+      icon={<MessageCircle className="w-4 h-4" />}
+      size="lg"
+    >
+      <div className="space-y-4 text-right" dir="rtl">
 
         {/* Invoice Summary Strip */}
         <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between flex-wrap gap-2 text-xs">

@@ -25,7 +25,8 @@ import {
   logoutGoogle,
   initAuth,
   syncQueueItem,
-  exportAllDataToGoogleSheets
+  exportAllDataToGoogleSheets,
+  getPersistedGoogleSessionInfo
 } from '../../services/googleSheetsService';
 import { syncQueueService, SyncQueueItem } from '../../services/syncQueueService';
 import { InvoiceRecord, ReceiptVoucher, BranchItem, ExpenseItem } from '../../types';
@@ -51,8 +52,15 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
   isOnline,
   onShowToast
 }) => {
-  const [currentUser, setCurrentUser] = useState<any>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const initialSession = getPersistedGoogleSessionInfo();
+  const [currentUser, setCurrentUser] = useState<{ email: string; displayName?: string; uid?: string } | null>(
+    initialSession.hasValidToken && initialSession.email
+      ? { email: initialSession.email, displayName: initialSession.displayName || undefined, uid: initialSession.uid || undefined }
+      : null
+  );
+  const [rememberedEmail, setRememberedEmail] = useState<string | null>(initialSession.email);
+  const [remainingMinutes, setRemainingMinutes] = useState<number>(initialSession.remainingMinutes);
+  const [accessToken, setAccessToken] = useState<string | null>(initialSession.accessToken);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -71,34 +79,72 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
   }, []);
 
   useEffect(() => {
+    // Sync persisted session snapshot whenever modal opens
+    const snapshot = getPersistedGoogleSessionInfo();
+    setRememberedEmail(snapshot.email);
+    setRemainingMinutes(snapshot.remainingMinutes);
+    if (snapshot.hasValidToken && snapshot.accessToken && snapshot.email) {
+      setCurrentUser({
+        email: snapshot.email,
+        displayName: snapshot.displayName || undefined,
+        uid: snapshot.uid || undefined
+      });
+      setAccessToken(snapshot.accessToken);
+    }
+
     // Listen to Firebase Auth state
     const unsubAuth = initAuth(
       (user, token) => {
         setCurrentUser(user);
         setAccessToken(token);
+        const info = getPersistedGoogleSessionInfo();
+        setRememberedEmail(info.email || user.email);
+        setRemainingMinutes(info.remainingMinutes);
       },
       () => {
-        setCurrentUser(null);
-        setAccessToken(null);
+        const info = getPersistedGoogleSessionInfo();
+        if (!info.hasValidToken) {
+          setCurrentUser(null);
+          setAccessToken(null);
+          setRememberedEmail(info.email);
+          setRemainingMinutes(0);
+        }
       }
     );
     return () => {
       if (typeof unsubAuth === 'function') unsubAuth();
     };
-  }, []);
+  }, [isOpen]);
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (forceSelect = false) => {
+    if (isSigningIn) return;
     setIsSigningIn(true);
     try {
-      const res = await googleSignIn();
+      const res = await googleSignIn(forceSelect);
       if (res) {
-        setCurrentUser(res.user);
+        setCurrentUser({
+          email: res.user.email || '',
+          displayName: res.user.displayName || undefined,
+          uid: res.user.uid
+        });
         setAccessToken(res.accessToken);
-        onShowToast(`تم تسجيل الدخول بنجاح بحساب (${res.user.email})`, 'success');
+        const info = getPersistedGoogleSessionInfo();
+        setRememberedEmail(info.email || res.user.email);
+        setRemainingMinutes(info.remainingMinutes || 55);
+        onShowToast(`تم ربط وحفظ جلسة Google (${res.user.email}) في المتصفح بنجاح`, 'success');
+
+        // Auto-process any queued offline operations in background once authenticated
+        if (isOnline && syncQueueService.getPendingCount() > 0) {
+          const syncedCount = await syncQueueService.processQueue();
+          if (syncedCount > 0) {
+            onShowToast(`تمت مزامنة ${syncedCount} عملية معلقة تلقائياً مع جدول Google`, 'success');
+          }
+        }
+      } else {
+        onShowToast('تم إغلاق نافذة تسجيل الدخول بـ Google — يمكنك المتابعة بالوضع المحلي', 'info');
       }
     } catch (err: any) {
-      console.error(err);
-      onShowToast(err.message || 'فشل تسجيل الدخول بحساب Google', 'error');
+      onShowToast(err?.message || 'تعذر تسجيل الدخول بحساب Google حالياً', 'error');
     } finally {
       setIsSigningIn(false);
     }
@@ -109,8 +155,10 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
       await logoutGoogle();
       setCurrentUser(null);
       setAccessToken(null);
-      onShowToast('تم تسجيل الخروج بنجاح', 'info');
-    } catch (err: any) {
+      setRememberedEmail(null);
+      setRemainingMinutes(0);
+      onShowToast('تم فصل حساب Google ومسح الجلسة المحفوظة بنجاح', 'info');
+    } catch {
       onShowToast('حدث خطأ أثناء تسجيل الخروج', 'error');
     }
   };
@@ -122,7 +170,7 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
       return;
     }
     if (!accessToken) {
-      onShowToast('يرجى تسجيل الدخول بحساب Google أولاً لمزامنة الجدول', 'error');
+      onShowToast('يرجى ربط أو تجديد جلسة Google أولاً لمزامنة الجدول', 'error');
       return;
     }
 
@@ -154,7 +202,7 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
       onShowToast(`تمت مزامنة ${successCount} عملية بنجاح مع جدول Google Sheets`, 'success');
     }
     if (failCount > 0) {
-      onShowToast(`فشلت مزامنة ${failCount} عملية، يرجى التحقق من صلاحيات الجدول`, 'error');
+      onShowToast(`فشلت مزامنة ${failCount} عملية — تحقق من صلاحية الجلسة أو معرف الجدول`, 'error');
     }
   };
 
@@ -165,7 +213,7 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
       return;
     }
     if (!accessToken) {
-      onShowToast('يرجى تسجيل الدخول بحساب Google أولاً للتصدير', 'error');
+      onShowToast('يرجى ربط أو تجديد جلسة Google أولاً للتصدير', 'error');
       return;
     }
 
@@ -278,53 +326,77 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
           </div>
         </div>
 
-        {/* Authentication & Connection Section */}
+        {/* Authentication & Persistent Connection Section */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div>
-              <h5 className="text-xs font-bold text-slate-200 mb-1 flex items-center gap-1.5">
-                <span>حالة الترخيص والربط مع Google</span>
-                {currentUser ? (
-                  <Badge variant="emerald">مفوض ومسجل الدخول</Badge>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h5 className="text-xs font-bold text-slate-200 flex items-center gap-1.5 flex-wrap">
+                <span>حالة الترخيص والربط الدائم مع Google</span>
+                {currentUser && accessToken ? (
+                  <Badge variant="emerald">متصل ومفوض تلقائياً (جلسة محفوظة)</Badge>
+                ) : rememberedEmail ? (
+                  <Badge variant="amber">يتطلب تجديد الرمز ({rememberedEmail})</Badge>
                 ) : (
                   <Badge variant="amber">غير مقترن</Badge>
                 )}
               </h5>
               <p className="text-xs text-slate-400">
-                {currentUser ? (
+                {currentUser && accessToken ? (
                   <span>
-                    متصل كـ <strong className="text-white">{currentUser.email}</strong> ومفوض بالكتابة وقراءة سجلات الفروع والمبيعات.
+                    متصل كـ <strong className="text-white">{currentUser.email}</strong> — الجلسة محفوظة بالمتصفح (صالحة لـ ~{remainingMinutes || 55} دقيقة) ويتم الترحيل في الخلفية دون إزعاج.
+                  </span>
+                ) : rememberedEmail ? (
+                  <span>
+                    تم تذكر حساب <strong className="text-white">{rememberedEmail}</strong> — اضغط "تجديد الجلسة" لتفعيل المزامنة المباشرة فوراً.
                   </span>
                 ) : (
-                  <span>قم بتسجيل الدخول بحساب Google المعتمد لتمكين المزامنة الحية والتصدير للجدول.</span>
+                  <span>اربط حساب Google مرة واحدة وسيتم حفظ الجلسة تلقائياً للعمل المستمر دون طلب تسجيل متكرر.</span>
                 )}
               </p>
             </div>
 
-            {currentUser ? (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>تسجيل الخروج</span>
-              </button>
+            {currentUser && accessToken ? (
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleSignIn(true)}
+                  disabled={isSigningIn}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  تبديل الحساب
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>فصل الحساب</span>
+                </button>
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                disabled={isSigningIn}
-                className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold transition flex items-center gap-2.5 shadow-md cursor-pointer shrink-0 disabled:opacity-50"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 48 48">
-                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-                </svg>
-                <span>{isSigningIn ? 'جاري الاتصال...' : 'Sign in with Google'}</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSignIn(false)}
+                  disabled={isSigningIn}
+                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold transition flex items-center gap-2.5 shadow-md cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 48 48">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                  </svg>
+                  <span>
+                    {isSigningIn
+                      ? 'جاري الاتصال...'
+                      : rememberedEmail
+                      ? 'تجديد الجلسة بنقرة واحدة'
+                      : 'ربط حساب Google الآن'}
+                  </span>
+                </button>
+              </div>
             )}
           </div>
         </div>

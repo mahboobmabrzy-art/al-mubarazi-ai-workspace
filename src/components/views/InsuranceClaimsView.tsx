@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Phone
 } from 'lucide-react';
+import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   InsuranceClaimRecord,
   InsuranceCompanyItem,
@@ -77,6 +78,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   const [selectedClaimForPrint, setSelectedClaimForPrint] = useState<InsuranceClaimRecord | null>(null);
   const [editingClaim, setEditingClaim] = useState<InsuranceClaimRecord | null>(null);
   const [selectedClaimForStatus, setSelectedClaimForStatus] = useState<InsuranceClaimRecord | null>(null);
+  const [claimToDelete, setClaimToDelete] = useState<InsuranceClaimRecord | null>(null);
 
   // Form State for new/edited claim
   const [formData, setFormData] = useState<{
@@ -922,11 +924,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                         {/* Delete Claim */}
                         {currentUserRole === 'admin' && (
                           <button
-                            onClick={() => {
-                              if (confirm(`هل أنت متأكد من حذف المطالبة ${claim.claimNumber}؟`)) {
-                                onDeleteClaim(claim.id);
-                              }
-                            }}
+                            type="button"
+                            onClick={() => setClaimToDelete(claim)}
                             className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/20 text-rose-400 border border-slate-700 hover:border-rose-500/30 transition cursor-pointer"
                             title="حذف المطالبة"
                           >
@@ -947,42 +946,46 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {/* MODAL 1: ADD / EDIT INSURANCE CLAIM                       */}
       {/* ========================================================= */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl p-5 my-auto">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
-                  <ShieldCheck className="w-5 h-5" />
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            {/* Pinned Modal Header */}
+            <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm shrink-0"
+                >
+                  ← رجوع
+                </button>
+                <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+                  <ShieldCheck className="w-4 h-4" />
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-white">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-white truncate">
                     {editingClaim ? 'تعديل مطالبة تأمين طبي' : 'تسجيل مطالبة تأمين طبي جديدة'}
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-[11px] text-slate-400 truncate">
                     رقم المطالبة: <span className="font-mono text-sky-300 font-bold">{formData.claimNumber}</span>
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-                >
-                  ← رجوع
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-                  title="إغلاق"
-                >
-                  <X className="w-4 h-4 stroke-[2.5]" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95 shrink-0"
+                title="إغلاق"
+              >
+                <X className="w-4 h-4 stroke-[2.5]" />
+              </button>
             </div>
-
+            <div
+              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5"
+              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+            >
             <form onSubmit={handleSaveClaim} className="space-y-4">
               {/* Row 1: Patient Name & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1346,6 +1349,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -1354,33 +1358,38 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {/* MODAL 2: INSURANCE COMPANIES DIRECTORY                    */}
       {/* ========================================================= */}
       {isCompanyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl p-5 my-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-sky-400" />
-                <h3 className="text-base font-bold text-white">
-                  دليل شركات وهيئات التأمين الصحي المعتمدة
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => setIsCompanyModalOpen(false)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm shrink-0"
                 >
                   ← رجوع
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCompanyModalOpen(false)}
-                  className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-                  title="إغلاق"
-                >
-                  <X className="w-4 h-4 stroke-[2.5]" />
-                </button>
+                <Building2 className="w-5 h-5 text-sky-400 shrink-0" />
+                <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                  دليل شركات وهيئات التأمين الصحي المعتمدة
+                </h3>
               </div>
+              <button
+                type="button"
+                onClick={() => setIsCompanyModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95 shrink-0"
+                title="إغلاق"
+              >
+                <X className="w-4 h-4 stroke-[2.5]" />
+              </button>
             </div>
+            <div
+              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5"
+              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+            >
 
             {/* List of existing companies */}
             <div className="space-y-2 mb-5">
@@ -1516,6 +1525,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                 </div>
               </form>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -1524,33 +1534,36 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {/* MODAL 3: STATUS WORKFLOW UPDATER                          */}
       {/* ========================================================= */}
       {selectedClaimForStatus && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                <RefreshCw className="w-4 h-4 text-sky-400" />
-                <span>تحديث حالة المطالبة {selectedClaimForStatus.claimNumber}</span>
-              </h4>
-              <div className="flex items-center gap-2">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => setSelectedClaimForStatus(null)}
-                  className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+                  className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm shrink-0"
                 >
                   ← رجوع
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedClaimForStatus(null)}
-                  className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-                  title="إغلاق"
-                >
-                  <X className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
+                <RefreshCw className="w-4 h-4 text-sky-400 shrink-0" />
+                <h4 className="text-xs sm:text-sm font-bold text-white truncate">
+                  تحديث حالة المطالبة {selectedClaimForStatus.claimNumber}
+                </h4>
               </div>
+              <button
+                type="button"
+                onClick={() => setSelectedClaimForStatus(null)}
+                className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95 shrink-0"
+                title="إغلاق"
+              >
+                <X className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-3" style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}>
               <p className="text-xs text-slate-300">
                 المريض: <strong className="text-white">{selectedClaimForStatus.patientName}</strong> •{' '}
                 شركة: <strong className="text-sky-300">{selectedClaimForStatus.insuranceCompanyName}</strong>
@@ -1574,8 +1587,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     onClick={() => {
                       let ref = selectedClaimForStatus.settledReference;
                       if (status === 'مسددة من التأمين' && !ref) {
-                        const promptRef = prompt('أدخل رقم الإشعار أو الحوالة البنكية المسددة بها:');
-                        ref = promptRef || 'TRF-BANK-' + Math.floor(1000 + Math.random() * 9000);
+                        ref = 'TRF-BANK-' + Math.floor(1000 + Math.random() * 9000);
                       }
                       onUpdateClaim({
                         ...selectedClaimForStatus,
@@ -1605,28 +1617,31 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {/* MODAL 4: OFFICIAL PRINTABLE CLAIM VOUCHER                 */}
       {/* ========================================================= */}
       {selectedClaimForPrint && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[95vh] overflow-y-auto shadow-2xl p-4 sm:p-6 my-auto text-slate-200">
-            {/* Top Toolbar */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4 print:hidden">
-              <div className="flex items-center gap-2">
-                <Printer className="w-5 h-5 text-sky-400" />
-                <span className="font-bold text-sm text-white">معاينة سند مطالبة التأمين الطبي الرسمي للطباعة</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-2 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>طباعة الآن (A4 / حراري)</span>
-                </button>
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl text-slate-200">
+            {/* Pinned Top Toolbar */}
+            <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800 print:hidden gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => setSelectedClaimForPrint(null)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm shrink-0"
                 >
                   ← رجوع
+                </button>
+                <Printer className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="font-bold text-xs sm:text-sm text-white truncate">معاينة سند مطالبة التأمين الطبي</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => window.print()}
+                  className="px-3 sm:px-4 py-1.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>طباعة</span>
                 </button>
                 <button
                   type="button"
@@ -1638,6 +1653,10 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                 </button>
               </div>
             </div>
+            <div
+              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6"
+              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+            >
 
             {/* Printable Paper Area (Styled for crisp white/black print) */}
             <div
@@ -1776,9 +1795,23 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                 طبع هذا الكشف آلياً بواسطة نظام المبرزي للبصريات والسمعيات الموحد • صنعاء - اليمن
               </div>
             </div>
+            </div>
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={!!claimToDelete}
+        title="تأكيد حذف مطالبة التأمين"
+        itemName={claimToDelete ? `${claimToDelete.claimNumber} — ${claimToDelete.patientName}` : ''}
+        warningText="سيتم حذف سجل المطالبة التأمينية نهائياً من النظام."
+        onConfirm={() => {
+          if (claimToDelete) {
+            onDeleteClaim(claimToDelete.id);
+            setClaimToDelete(null);
+          }
+        }}
+        onClose={() => setClaimToDelete(null)}
+      />
     </div>
   );
 };

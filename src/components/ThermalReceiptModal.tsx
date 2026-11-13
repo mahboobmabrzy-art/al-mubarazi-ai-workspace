@@ -121,8 +121,8 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
         className="w-full max-w-sm max-h-[94vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden text-right"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Top Bar */}
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+        {/* Pinned Top Bar */}
+        <div className="shrink-0 sticky top-0 z-30 p-3.5 sm:p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
               <Printer className="w-4 h-4" />

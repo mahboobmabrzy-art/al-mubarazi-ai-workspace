@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   ShieldCheck,
   Building2,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   CenterInfo,
   UserRole,
@@ -119,6 +120,24 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onOpenAttendanceView
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
+  const subContentRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectSubTab = (tabId: SettingsSubTab) => {
+    setActiveSubTab(tabId);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      requestAnimationFrame(() => {
+        subContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
+
+  // Non-blocking confirmation modal state (replaces window.confirm)
+  const [deleteTarget, setDeleteTarget] = useState<{
+    title: string;
+    itemName: string;
+    warningText?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Center Details Form State
   const [centerName, setCenterName] = useState(center.name);
@@ -190,7 +209,6 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [groupDesc, setGroupDesc] = useState('');
   const [groupDiscount, setGroupDiscount] = useState<number>(0);
   const [groupBranchId, setGroupBranchId] = useState<string>('all');
-  const [groupToDelete, setGroupToDelete] = useState<CustomerGroupItem | null>(null);
 
   // Expense Category Modal State
   const [showExpCatModal, setShowExpCatModal] = useState(false);
@@ -523,8 +541,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveSubTab(tab.id as SettingsSubTab)}
-                className={`min-h-[46px] py-2 px-2 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 text-center ${
+                onClick={() => handleSelectSubTab(tab.id as SettingsSubTab)}
+                className={`min-h-[48px] py-2 px-2 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 text-center touch-manipulation select-none ${
                   isSelected
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-300/40'
                     : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700/80'
@@ -537,6 +555,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         </div>
       </div>
 
+      <div ref={subContentRef} className="scroll-mt-20">
       {/* ========================================================= */}
       {/* 1. ROLES & CENTER INFO TAB                                */}
       {/* ========================================================= */}
@@ -557,7 +576,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSalesPermsModal(true)}
-                className="py-2 px-3.5 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 hover:to-teal-400 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95 self-start sm:self-auto"
+                className="py-2 px-3.5 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 hover:to-teal-400 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95 self-start sm:self-auto touch-manipulation"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>إدارة صلاحيات موظفي المبيعات الحية</span>
@@ -572,22 +591,23 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               {ROLES_INFO.map((r) => {
                 const isSelected = currentUserRole === r.role;
                 return (
-                  <div
+                  <button
                     key={r.role}
+                    type="button"
                     onClick={() => {
                       onChangeUserRole(r.role);
                       onShowToast(`تم تبديل الصلاحية النشطة إلى: ${r.name}`, 'info');
                     }}
-                    className={`p-4 rounded-2xl border transition cursor-pointer flex flex-col justify-between space-y-3 ${
+                    className={`w-full text-right p-4 rounded-2xl border transition cursor-pointer flex flex-col justify-between space-y-3 touch-manipulation select-none active:scale-[0.99] ${
                       isSelected
                         ? 'bg-sky-950/30 border-sky-500 shadow-md shadow-sky-600/10'
                         : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
+                    <div className="w-full">
+                      <div className="flex items-center justify-between mb-1.5 gap-2">
                         <span className="font-bold text-white text-sm flex items-center gap-1.5">
-                          {isSelected && <CheckCircle2 className="w-4 h-4 text-sky-400" />}
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />}
                           <span>{r.name}</span>
                         </span>
                         <Badge variant={r.badgeColor as any}>
@@ -605,7 +625,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         ))}
                       </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -798,13 +818,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       {onDeleteCashTill && cashTills.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(`هل أنت متأكد من حذف الصندوق ${till.name}؟`)) {
-                              onDeleteCashTill(till.id);
-                              onShowToast('تم حذف الصندوق', 'info');
-                            }
-                          }}
-                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف الصندوق النقدي',
+                              itemName: till.name,
+                              warningText: 'سيتم إزالة هذا الصندوق من قائمة الصناديق النشطة. هل ترغب بالاستمرار؟',
+                              onConfirm: () => {
+                                onDeleteCashTill(till.id);
+                                onShowToast('تم حذف الصندوق بنجاح', 'info');
+                              }
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                           title="حذف الصندوق"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -885,13 +910,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       {onDeleteBankAccount && bankAccounts.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(`هل أنت متأكد من حذف الحساب ${acc.bankName}؟`)) {
-                              onDeleteBankAccount(acc.id);
-                              onShowToast('تم حذف الحساب', 'info');
-                            }
-                          }}
-                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف الحساب البنكي',
+                              itemName: `${acc.bankName} (${acc.accountNumber})`,
+                              warningText: 'سيتم إزالة هذا الحساب المصرفي أو المحفظة من النظام. هل أنت متأكد؟',
+                              onConfirm: () => {
+                                onDeleteBankAccount(acc.id);
+                                onShowToast('تم حذف الحساب البنكي', 'info');
+                              }
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                           title="حذف الحساب"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1004,13 +1034,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         {onDeleteCustomerGroup && customerGroups.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => {
-                              if (confirm(`هل أنت متأكد من حذف فئة العملاء (${grp.name})؟`)) {
-                                onDeleteCustomerGroup(grp.id);
-                                onShowToast('تم حذف فئة العملاء', 'info');
-                              }
-                            }}
-                            className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                            onClick={() =>
+                              setDeleteTarget({
+                                title: 'تأكيد حذف فئة العملاء',
+                                itemName: grp.name,
+                                warningText: 'سيتم حذف هذه الفئة من التصنيفات المعتمدة للفواتير. هل أنت متأكد؟',
+                                onConfirm: () => {
+                                  onDeleteCustomerGroup(grp.id);
+                                  onShowToast('تم حذف فئة العملاء', 'info');
+                                }
+                              })
+                            }
+                            className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                             title="حذف الفئة"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1058,11 +1093,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   onClick={() => {
                     setEditingStaff(null);
                     setStaffName('');
+                    setStaffProfession('أخصائي بصريات وفاحص نظر');
+                    setStaffHireDate(new Date().toISOString().slice(0, 10));
+                    setStaffCommissionPercentage(5);
+                    setStaffRole('sales');
+                    setStaffRoleLabel('مسؤول مبيعات وكاشير');
+                    setStaffBranchId(branches[0]?.id || 'br-mabarzi-main');
                     setStaffPhone('');
                     setStaffSalary(180000);
                     setShowStaffModal(true);
                   }}
-                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer touch-manipulation"
                 >
                   <Plus className="w-4 h-4" />
                   <span>+ إضافة موظف جديد</span>
@@ -1112,17 +1153,20 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       onClick={() => {
                         setEditingStaff(s);
                         setStaffName(s.name);
+                        setStaffProfession(s.profession || s.roleLabel);
+                        setStaffHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
+                        setStaffCommissionPercentage(s.commissionPercentage ?? 0);
                         setStaffRole(s.role);
                         setStaffRoleLabel(s.roleLabel);
                         setStaffBranchId(s.branchId);
                         setStaffPhone(s.phone);
-                        setStaffSalary(s.salaryYER);
+                        setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
                         setStaffShift(s.shift);
                         setStaffHours(s.workingHours);
                         setStaffAdvanceLimit(s.maxAdvanceLimitYER);
                         setShowStaffModal(true);
                       }}
-                      className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
+                      className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
                       title="تعديل الموظف"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
@@ -1200,13 +1244,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     {onDeleteSupplier && suppliers.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`هل أنت متأكد من حذف المورد ${sup.name}؟`)) {
-                            onDeleteSupplier(sup.id);
-                            onShowToast('تم حذف المورد', 'info');
-                          }
-                        }}
-                        className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                        onClick={() =>
+                          setDeleteTarget({
+                            title: 'تأكيد حذف المورد',
+                            itemName: `${sup.name} (${sup.company})`,
+                            warningText: 'سيتم إزالة المورد من الدليل المعتمد. هل ترغب بالاستمرار؟',
+                            onConfirm: () => {
+                              onDeleteSupplier(sup.id);
+                              onShowToast('تم حذف المورد بنجاح', 'info');
+                            }
+                          })
+                        }
+                        className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                         title="حذف المورد"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1275,13 +1324,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       {onDeleteExpenseCategory && expenseCategories.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(`هل أنت متأكد من حذف البند ${cat.name}؟`)) {
-                              onDeleteExpenseCategory(cat.id);
-                              onShowToast('تم حذف تصنيف المصروف', 'info');
-                            }
-                          }}
-                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف بند المصروفات',
+                              itemName: cat.name,
+                              warningText: 'سيتم إزالة هذا التصنيف من بنود المصروفات التشغيلية. هل أنت متأكد؟',
+                              onConfirm: () => {
+                                onDeleteExpenseCategory(cat.id);
+                                onShowToast('تم حذف تصنيف المصروف', 'info');
+                              }
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                           title="حذف البند"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1296,6 +1350,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* ========================================================= */}
       {/* MODALS                                                    */}
@@ -1983,6 +2038,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         }}
         staffName="موظف المبيعات (المبرزي للبصريات والسمعيات)"
         isManager={currentUserRole === 'admin' || currentUserRole === 'branch_manager'}
+      />
+
+      {/* Unified Non-blocking Delete Confirmation Modal */}
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title={deleteTarget?.title || 'تأكيد الحذف'}
+        itemName={deleteTarget?.itemName || ''}
+        warningText={deleteTarget?.warningText}
+        onConfirm={() => {
+          deleteTarget?.onConfirm();
+        }}
+        onClose={() => setDeleteTarget(null)}
       />
     </div>
   );

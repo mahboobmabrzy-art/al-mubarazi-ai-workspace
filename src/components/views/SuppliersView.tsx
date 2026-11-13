@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   SupplierItem,
   SupplyInvoice,
@@ -84,6 +85,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierItem | null>(null);
+  const [supplierToDelete, setSupplierToDelete] = useState<SupplierItem | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentChannel, setPaymentChannel] = useState('صندوق_نقدي');
   const [paymentNotes, setPaymentNotes] = useState('');
@@ -259,11 +261,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     e.preventDefault();
     const sup = suppliers.find((s) => s.id === invSupplierId);
     if (!sup) {
-      alert('يرجى اختيار المورد');
+      onShowToast('يرجى اختيار المورد أولاً', 'error');
       return;
     }
     if (!invItemsDesc.trim()) {
-      alert('يرجى كتابة تفاصيل الأصناف الموردة');
+      onShowToast('يرجى كتابة تفاصيل الأصناف الموردة', 'error');
       return;
     }
 
@@ -548,12 +550,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
                     {currentUserRole === 'admin' && (
                       <button
-                        onClick={() => {
-                          if (window.confirm(`هل أنت متأكد من حذف المورد ${sup.name}؟`)) {
-                            onDeleteSupplier(sup.id);
-                            onShowToast(`تم حذف المورد ${sup.name}`, 'info');
-                          }
-                        }}
+                        type="button"
+                        onClick={() => setSupplierToDelete(sup)}
                         className="min-h-[44px] min-w-[44px] flex items-center justify-center text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition cursor-pointer"
                         title="حذف المورد"
                       >
@@ -1237,27 +1235,36 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
       {/* PRINTABLE SUPPLIER DISBURSEMENT VOUCHER (سند صرف رسمي للمورد) */}
       {printedVoucher && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-3">
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl relative text-slate-900 space-y-4">
-            {/* Top Bar with ← رجوع and × Buttons */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <span className="font-bold text-slate-800 text-sm">سند صرف مالي للمورد</span>
+        <div
+          className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl relative text-slate-900 flex flex-col max-h-[92vh] overflow-hidden">
+            {/* Pinned Top Bar with ← رجوع and × Buttons */}
+            <div className="shrink-0 sticky top-0 z-30 bg-white/95 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setPrintedVoucher(null)}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                 >
                   ← رجوع
                 </button>
-                <button
-                  onClick={() => setPrintedVoucher(null)}
-                  className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 flex items-center justify-center font-bold text-base cursor-pointer"
-                  title="إغلاق (×)"
-                >
-                  ×
-                </button>
+                <span className="font-bold text-slate-800 text-sm">سند صرف مالي للمورد</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setPrintedVoucher(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 flex items-center justify-center font-bold text-base cursor-pointer"
+                title="إغلاق (×)"
+              >
+                ×
+              </button>
             </div>
+            <div
+              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6 space-y-4"
+              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+            >
 
             <div className="border-2 border-slate-800 p-5 rounded-xl space-y-3 text-right">
               <div className="text-center border-b-2 border-slate-800 pb-2">
@@ -1307,10 +1314,25 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 <span>طباعة سند الصرف</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
 
+      <ConfirmDeleteModal
+        isOpen={!!supplierToDelete}
+        title="تأكيد حذف المورد"
+        itemName={supplierToDelete ? `${supplierToDelete.name} — ${supplierToDelete.company}` : ''}
+        warningText="سيتم حذف سجل المورد من الدليل نهائياً."
+        onConfirm={() => {
+          if (supplierToDelete) {
+            onDeleteSupplier(supplierToDelete.id);
+            onShowToast(`تم حذف المورد ${supplierToDelete.name}`, 'info');
+            setSupplierToDelete(null);
+          }
+        }}
+        onClose={() => setSupplierToDelete(null)}
+      />
     </div>
   );
 };

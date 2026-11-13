@@ -10,14 +10,28 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   User
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { InvoiceRecord, ReceiptVoucher, BranchItem, ExpenseItem } from '../types';
-import { SyncQueueItem } from './syncQueueService';
+import { SyncQueueItem, syncQueueService } from './syncQueueService';
 
 export const DEFAULT_SPREADSHEET_ID = '1Lq1NBPGjXJV-WnjuwH4bAKY2fNtKmImyQO6FLNsLV3c';
 export const STORAGE_KEY_SPREADSHEET_ID = 'mabarzi_spreadsheet_id_custom';
+export const STORAGE_KEY_OAUTH_SESSION = 'mabarzi_gsheets_oauth_session_v1';
+export const STORAGE_KEY_GOOGLE_ACCOUNT_HINT = 'mabarzi_gsheets_account_hint_v1';
+
+export interface PersistedGoogleSessionInfo {
+  accessToken: string | null;
+  expiresAt: number;
+  email: string | null;
+  displayName: string | null;
+  uid: string | null;
+  hasValidToken: boolean;
+  remainingMinutes: number;
+}
 
 export function extractSpreadsheetId(urlOrId: string): string {
   if (!urlOrId) return DEFAULT_SPREADSHEET_ID;
@@ -52,59 +66,251 @@ export function getSpreadsheetUrl(): string {
 export const SPREADSHEET_ID = getSpreadsheetId();
 export const SPREADSHEET_URL = getSpreadsheetUrl();
 
-// Initialize Firebase App
+// Initialize Firebase App with Persistent Browser Storage
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
 
-const provider = new GoogleAuthProvider();
-provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+function createGoogleProvider(forceAccountSelect = false, loginHint?: string): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  p.addScope('https://www.googleapis.com/auth/spreadsheets');
+  const params: Record<string, string> = {};
+  if (forceAccountSelect) {
+    params.prompt = 'select_account';
+  } else if (loginHint) {
+    params.login_hint = loginHint;
+  } else {
+    params.prompt = 'select_account';
+  }
+  p.setCustomParameters(params);
+  return p;
+}
 
-let cachedAccessToken: string | null = null;
+interface StoredOAuthPayload {
+  accessToken: string;
+  expiresAt: number;
+  email: string;
+  displayName?: string;
+  uid?: string;
+}
+
+function readStoredOAuthSession(): StoredOAuthPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_OAUTH_SESSION);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredOAuthPayload;
+    if (!parsed?.accessToken || !parsed?.expiresAt) return null;
+    // Consider valid if more than 60 seconds remain
+    if (parsed.expiresAt <= Date.now() + 60_000) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function readAccountHint(): { email: string; displayName?: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_GOOGLE_ACCOUNT_HINT);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistOAuthSession(payload: StoredOAuthPayload): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY_OAUTH_SESSION, JSON.stringify(payload));
+    if (payload.email) {
+      localStorage.setItem(
+        STORAGE_KEY_GOOGLE_ACCOUNT_HINT,
+        JSON.stringify({ email: payload.email, displayName: payload.displayName || '' })
+      );
+    }
+  } catch {}
+}
+
+function clearStoredAccessTokenOnly(): void {
+  if (typeof window === 'undefined') return;
+  cachedAccessToken = null;
+  try {
+    localStorage.removeItem(STORAGE_KEY_OAUTH_SESSION);
+  } catch {}
+}
+
+const initialStored = readStoredOAuthSession();
+let cachedAccessToken: string | null = initialStored?.accessToken || null;
 let isSigningIn = false;
 
+export const getPersistedGoogleSessionInfo = (): PersistedGoogleSessionInfo => {
+  const stored = readStoredOAuthSession();
+  const hint = readAccountHint();
+  const fbUser = auth.currentUser;
+  const activeToken = cachedAccessToken || stored?.accessToken || null;
+  const expiresAt = stored?.expiresAt || 0;
+  const remainingMinutes = expiresAt > Date.now() ? Math.max(1, Math.round((expiresAt - Date.now()) / 60000)) : 0;
+
+  return {
+    accessToken: activeToken,
+    expiresAt,
+    email: fbUser?.email || stored?.email || hint?.email || null,
+    displayName: fbUser?.displayName || stored?.displayName || hint?.displayName || null,
+    uid: fbUser?.uid || stored?.uid || null,
+    hasValidToken: Boolean(activeToken),
+    remainingMinutes
+  };
+};
+
+export const hasValidAccessToken = (): boolean => {
+  if (cachedAccessToken) {
+    const stored = readStoredOAuthSession();
+    if (!stored || stored.expiresAt > Date.now() + 60_000) {
+      return true;
+    }
+    cachedAccessToken = null;
+  }
+  const stored = readStoredOAuthSession();
+  if (stored?.accessToken) {
+    cachedAccessToken = stored.accessToken;
+    return true;
+  }
+  return false;
+};
+
 export const initAuth = (
-  onAuthSuccess?: (user: User, token: string) => void,
+  onAuthSuccess?: (user: { email: string; displayName?: string; uid?: string }, token: string) => void,
   onAuthFailure?: () => void
 ) => {
+  // Immediately hydrate UI from persisted localStorage session before async Firebase settles
+  const persisted = getPersistedGoogleSessionInfo();
+  if (persisted.hasValidToken && persisted.accessToken && persisted.email) {
+    cachedAccessToken = persisted.accessToken;
+    if (onAuthSuccess) {
+      onAuthSuccess(
+        {
+          email: persisted.email,
+          displayName: persisted.displayName || undefined,
+          uid: persisted.uid || undefined
+        },
+        persisted.accessToken
+      );
+    }
+  }
+
   return onAuthStateChanged(auth, async (user: User | null) => {
-    if (user) {
-      if (cachedAccessToken) {
-        if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        if (onAuthFailure) onAuthFailure();
+    const stored = readStoredOAuthSession();
+    if (stored?.accessToken) {
+      cachedAccessToken = stored.accessToken;
+    }
+
+    if (user && cachedAccessToken) {
+      if (onAuthSuccess) {
+        onAuthSuccess(
+          {
+            email: user.email || stored?.email || '',
+            displayName: user.displayName || stored?.displayName,
+            uid: user.uid
+          },
+          cachedAccessToken
+        );
       }
-    } else {
-      cachedAccessToken = null;
+    } else if (stored?.accessToken && stored.email) {
+      // Keep cached OAuth token alive even while Firebase finishes background check
+      if (onAuthSuccess) {
+        onAuthSuccess(
+          {
+            email: stored.email,
+            displayName: stored.displayName,
+            uid: stored.uid
+          },
+          stored.accessToken
+        );
+      }
+    } else if (!isSigningIn) {
       if (onAuthFailure) onAuthFailure();
     }
   });
 };
 
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+export const googleSignIn = async (
+  forceAccountSelect = false
+): Promise<{ user: User; accessToken: string } | null> => {
+  if (isSigningIn) {
+    return null;
+  }
+
   try {
     isSigningIn = true;
+    const hint = readAccountHint();
+    const provider = createGoogleProvider(forceAccountSelect, hint?.email);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('تعذر استخراج رمز وصول OAuth من المصادقة');
+      throw new Error('تعذر استخراج رمز وصول Google Sheets من جلسة المصادقة');
     }
     cachedAccessToken = credential.accessToken;
+    persistOAuthSession({
+      accessToken: credential.accessToken,
+      // Standard Google OAuth access token lasts 60 minutes; cache safely for 55 minutes
+      expiresAt: Date.now() + 55 * 60 * 1000,
+      email: result.user.email || hint?.email || '',
+      displayName: result.user.displayName || undefined,
+      uid: result.user.uid
+    });
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
-    console.error('Google Sign In Error:', error);
-    throw error;
+    const code = error?.code || '';
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/user-cancelled'
+    ) {
+      // User closed or cancelled the OAuth popup intentionally; treat as a clean cancellation.
+      return null;
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error('تم حظر نافذة تسجيل الدخول المنبثقة من المتصفح — يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('تعذر الاتصال بخدمة Google بسبب ضعف أو انقطاع الإنترنت');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('نطاق التشغيل الحالي غير مفعل في إعدادات المصادقة — يرجى فتح التطبيق من الرابط الرسمي المعتمد');
+    }
+    throw new Error(error?.message || 'تعذر إتمام تسجيل الدخول بحساب Google حالياً');
   } finally {
     isSigningIn = false;
   }
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
-  return cachedAccessToken;
+  if (cachedAccessToken) {
+    const stored = readStoredOAuthSession();
+    if (!stored || stored.expiresAt > Date.now() + 60_000) {
+      return cachedAccessToken;
+    }
+    cachedAccessToken = null;
+  }
+  const stored = readStoredOAuthSession();
+  if (stored?.accessToken) {
+    cachedAccessToken = stored.accessToken;
+    return stored.accessToken;
+  }
+  return null;
 };
 
 export const logoutGoogle = async () => {
   await auth.signOut();
-  cachedAccessToken = null;
+  clearStoredAccessTokenOnly();
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_KEY_GOOGLE_ACCOUNT_HINT);
+    } catch {}
+  }
 };
 
 export const getCurrentUser = (): User | null => {
@@ -120,7 +326,7 @@ export async function appendRowToSheet(
 ): Promise<boolean> {
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('يرجى تسجيل الدخول بحساب Google أولاً للمزامنة مع الجدول');
+    throw new Error('جلسة Google Sheets غير نشطة — يرجى ربط أو تجديد الجلسة من أيقونة المزامنة');
   }
 
   const encodedSheet = encodeURIComponent(sheetName);
@@ -139,6 +345,11 @@ export async function appendRowToSheet(
       values: [rowValues]
     })
   });
+
+  if (res.status === 401) {
+    clearStoredAccessTokenOnly();
+    throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+  }
 
   if (!res.ok) {
     const errText = await res.text();
@@ -286,15 +497,7 @@ export async function exportImmediateToGoogleSheets(
   data: any
 ): Promise<{ success: boolean; message: string; method: 'api' | 'clipboard' }> {
   try {
-    let token = await getAccessToken();
-    if (!token) {
-      try {
-        const signResult = await googleSignIn();
-        token = signResult?.accessToken || null;
-      } catch (authErr) {
-        console.warn('Google Sign-in prompt skipped or cancelled:', authErr);
-      }
-    }
+    const token = await getAccessToken();
 
     if (token) {
       let sheetName = 'الفواتير';
@@ -386,15 +589,19 @@ export async function exportImmediateToGoogleSheets(
       await appendRowToSheet(sheetName, rowValues);
       return {
         success: true,
-        message: `تم إدراج الصف بنجاح في ورقة [${sheetName}] في جدول Google Sheets المركزي`,
+        message: `تم إدراج الصف تلقائياً في ورقة [${sheetName}] بجدول Google Sheets`,
         method: 'api'
       };
     }
   } catch (err: any) {
-    console.warn('Sheets API append failed, using clipboard & direct link fallback:', err);
+    console.warn('Sheets API background append deferred to queue:', err);
   }
 
-  // Fallback: Copy row as tab-delimited text & provide feedback
+  // Enqueue in persistent offline-first queue (without interrupting user with OAuth popups) + clipboard fallback
+  try {
+    syncQueueService.enqueue(entity, 'create', data);
+  } catch {}
+
   try {
     const rowText = Object.values(data).filter(v => typeof v === 'string' || typeof v === 'number').join('\t');
     if (navigator?.clipboard?.writeText) {
@@ -404,7 +611,7 @@ export async function exportImmediateToGoogleSheets(
 
   return {
     success: true,
-    message: 'تم حفظ البيانات ونسخ السطر لترحيله إلى جدول Google Sheets بنجاح',
+    message: 'تم الحفظ محلياً وفي طابور المزامنة ونسخ السطر (اربط Google مرة واحدة من أيقونة المزامنة للترحيل الآلي)',
     method: 'clipboard'
   };
 }

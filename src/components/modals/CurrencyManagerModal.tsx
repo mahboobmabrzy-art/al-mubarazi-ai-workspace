@@ -82,45 +82,15 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg">
-      <div className="p-4 sm:p-6 space-y-6 text-right select-none" dir="rtl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
-              <Coins className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>إدارة العملات المتعددة وأسعار الصرف</span>
-                <span className="text-xs font-normal text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-                  صنعاء - سوق الصرف
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400">
-                تعديل يدوي لحظي لأسعار صرف الريال السعودي والدولار مع تحويل مباشر للفواتير والمبيعات
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-            >
-              ← رجوع
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-              aria-label="إغلاق"
-              title="إغلاق (×)"
-            >
-              <X className="w-4 h-4 stroke-[2.5]" />
-            </button>
-          </div>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="إدارة العملات المتعددة وأسعار الصرف"
+      subtitle="صنعاء - تعديل لحظي لأسعار الصرف وتحويل مباشر للفواتير"
+      icon={<Coins className="w-4 h-4" />}
+      size="lg"
+    >
+      <div className="space-y-6 text-right" dir="rtl">
 
         {/* Currency Rates Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   X,
@@ -65,6 +65,12 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   const [perms, setPerms] = useState<SalesStaffPermissions>(currentPermissions);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setPerms(currentPermissions);
+    }
+  }, [isOpen, currentPermissions]);
+
   if (!isOpen) return null;
 
   const handleToggle = (key: keyof SalesStaffPermissions) => {
@@ -85,18 +91,21 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+      style={{ touchAction: 'pan-y' }}
+    >
       <div
-        className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-right"
+        className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-right"
         dir="rtl"
       >
-        {/* Modal Header with (X) Close Button & Back Button */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 gap-2">
-          <div className="flex items-center gap-2.5">
+        {/* Pinned Sticky Top Bar with (← رجوع) & (×) Close Button */}
+        <div className="shrink-0 sticky top-0 z-30 flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-slate-900/98 backdrop-blur-md gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 border border-slate-700/60 shrink-0"
+              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 border border-slate-700/60 shrink-0 touch-manipulation"
               title="رجوع / إغلاق"
             >
               <span>← رجوع</span>
@@ -104,11 +113,11 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
             <div className="p-2 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30 shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 truncate">
                 <span>إدارة صلاحيات موظفي المبيعات الحية</span>
               </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
                 تخصيص صلاحيات العمليات لـ: <span className="text-amber-300 font-bold">{staffName}</span>
               </p>
             </div>
@@ -118,7 +127,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-rose-900/40 text-slate-400 hover:text-rose-400 font-bold transition cursor-pointer text-sm shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold transition cursor-pointer text-sm shrink-0 touch-manipulation"
             title="إغلاق النافذة"
             aria-label="إغلاق"
           >
@@ -127,7 +136,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
         </div>
 
         {/* Manager Exclusive Safeguard Notice */}
-        <div className="px-4 sm:px-5 py-2.5 bg-sky-950/40 border-b border-sky-800/30 flex items-center justify-between text-xs text-sky-200">
+        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-sky-950/40 border-b border-sky-800/30 flex items-center justify-between text-xs text-sky-200">
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-sky-400 shrink-0" />
             <span>
@@ -142,7 +151,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
         </div>
 
         {/* Tabs Navigation */}
-        <div className="flex items-center border-b border-slate-800 bg-slate-950/50 px-4 sm:px-5 pt-2 gap-2 overflow-x-auto">
+        <div className="shrink-0 flex items-center border-b border-slate-800 bg-slate-950/50 px-4 sm:px-5 pt-2 gap-2 overflow-x-auto">
           <button
             onClick={() => setActiveTab('invoices')}
             className={`py-3 px-4 font-bold text-xs rounded-t-2xl border-b-2 flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
@@ -181,7 +190,10 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
         </div>
 
         {/* Tabs Content Area */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+        <div
+          className="p-4 sm:p-6 overflow-y-auto touch-pan-y overscroll-contain flex-1 space-y-4"
+          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+        >
           {/* TAB 1: إدخال الفواتير */}
           {activeTab === 'invoices' && (
             <div className="space-y-3 animate-in fade-in">

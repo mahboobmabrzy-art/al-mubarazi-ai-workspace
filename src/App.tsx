@@ -24,6 +24,7 @@ import { EndOfDayReportModal } from './components/modals/EndOfDayReportModal';
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService } from './services/securityService';
+import { hasValidAccessToken } from './services/googleSheetsService';
 import {
   AppNavTab,
   UserRole,
@@ -249,12 +250,19 @@ export default function App() {
   useEffect(() => {
     // Initialise dual-tier IndexedDB + LocalStorage sync
     storageService.initDualPersistence();
+    if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
+      syncQueueService.processQueue();
+    }
   }, []);
 
   useEffect(() => {
     const handleOnlineEvent = () => {
-      showToast('تمت استعادة الاتصال بالإنترنت - جاري معالجة طابور المزامنة في جدول Google تلقائياً', 'info');
-      syncQueueService.processQueue();
+      if (hasValidAccessToken()) {
+        showToast('تمت استعادة الاتصال بالإنترنت - جاري مزامنة الطابور مع Google Sheets تلقائياً', 'info');
+        syncQueueService.processQueue();
+      } else {
+        showToast('تمت استعادة الاتصال بالإنترنت — البيانات محفوظة محلياً', 'info');
+      }
     };
     window.addEventListener('online', handleOnlineEvent);
     return () => window.removeEventListener('online', handleOnlineEvent);
@@ -1383,7 +1391,7 @@ export default function App() {
       />
 
       {/* 2. Main Viewport Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden min-h-screen">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip min-h-screen">
         {/* Top Header Bar */}
         <AppHeader
           currentTab={currentTab}

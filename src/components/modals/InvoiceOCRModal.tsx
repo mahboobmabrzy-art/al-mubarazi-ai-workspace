@@ -142,46 +142,15 @@ export const InvoiceOCRModal: React.FC<InvoiceOCRModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="xl">
-      <div className="p-4 sm:p-6 space-y-6 text-right select-none" dir="rtl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/20 text-sky-400 flex items-center justify-center border border-sky-500/30">
-              <Camera className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>التقاط وتصوير الفواتير (OCR الذكي)</span>
-                <span className="text-[11px] font-bold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-full border border-sky-500/20 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" />
-                  <span>استخراج آلي مع تعديل يدوي</span>
-                </span>
-              </h3>
-              <p className="text-xs text-slate-400">
-                التقط صورة الفاتورة الورقية أو سند العميل واستخرج بيانات المبيعات تلقائياً بدقة
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition cursor-pointer active:scale-95 shadow-sm"
-            >
-              ← رجوع
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center justify-center transition cursor-pointer active:scale-95"
-              aria-label="إغلاق"
-              title="إغلاق (×)"
-            >
-              <X className="w-4 h-4 stroke-[2.5]" />
-            </button>
-          </div>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="التقاط وتصوير الفواتير (OCR الذكي)"
+      subtitle="التقط صورة الفاتورة الورقية واستخرج بيانات المبيعات تلقائياً"
+      icon={<Camera className="w-4 h-4" />}
+      size="xl"
+    >
+      <div className="space-y-6 text-right" dir="rtl">
 
         {/* Hidden File Inputs */}
         <input
