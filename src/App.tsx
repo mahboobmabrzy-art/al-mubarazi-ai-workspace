@@ -18,8 +18,9 @@ import { ReceiptVoucherModal } from './components/modals/ReceiptVoucherModal';
 import { ThermalReceiptModal } from './components/ThermalReceiptModal';
 import { PWAInstallModal } from './components/PWAInstallModal';
 import { GoogleSheetsSyncModal } from './components/modals/GoogleSheetsSyncModal';
-import { SupervisorPinModal } from './components/modals/SupervisorPinModal';
 import { ExternalLabOrdersModal } from './components/modals/ExternalLabOrdersModal';
+import { AuthLoginModal } from './components/modals/AuthLoginModal';
+import { EndOfDayReportModal } from './components/modals/EndOfDayReportModal';
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService } from './services/securityService';
@@ -51,7 +52,8 @@ import {
   InsuranceClaimRecord,
   ExternalLabOrder,
   LabOrderStatus,
-  SupplyInvoice
+  SupplyInvoice,
+  AuthUserSession
 } from './types';
 
 export type TabKey = AppNavTab | 'receipt';
@@ -199,13 +201,10 @@ export default function App() {
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [showLabOrdersModal, setShowLabOrdersModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showEndOfDayModal, setShowEndOfDayModal] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthUserSession>(() => storageService.getAuthSession());
   const [receiptModalInitialVoucher, setReceiptModalInitialVoucher] = useState<ReceiptVoucher | null>(null);
-  const [showSupervisorPinModal, setShowSupervisorPinModal] = useState(false);
-  const [pinAuthTarget, setPinAuthTarget] = useState<{
-    action: () => void;
-    title: string;
-    description: string;
-  } | null>(null);
 
   // Toast Helper
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -312,27 +311,20 @@ export default function App() {
     showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
   };
 
-  // Open or switch to a tab with RBAC permission check
+  // Open or switch to a tab while enforcing strict RBAC for 'sales' role
   const openTab = (tabId: TabKey) => {
-    // If opening a restricted tab and not authorized, request supervisor PIN
-    if (tabId !== 'receipt' && !securityService.canAccessTab(currentUserRole, tabId)) {
-      const tabMeta = ALL_SYSTEM_TABS.find((t) => t.id === tabId) || { id: tabId, label: tabId };
-      setPinAuthTarget({
-        action: () => {
-          const newRole: UserRole = tabId === 'settings' ? 'admin' : 'branch_manager';
-          setCurrentUserRole(newRole);
-          storageService.saveUserRole(newRole);
-          showToast(`تم التحقق من رمز أمان المشرف وفتح تبويب (${tabMeta.label}) بنجاح`, 'success');
-          openTabDirectly(tabId);
-        },
-        title: `قفل أمان تبويب (${tabMeta.label})`,
-        description: `يتطلب فتح قسم (${tabMeta.label}) صلاحية المشرف / المدير المالي لمنع الاطلاع أو التعديل غير المصرح به. أدخل رمز أمان المشرف (الافتراضي: 1234).`
-      });
-      setShowSupervisorPinModal(true);
-      setShowAddTabDropdown(false);
+    if (
+      currentUserRole === 'sales' &&
+      tabId !== 'receipt' &&
+      !securityService.canAccessTab(currentUserRole, tabId)
+    ) {
+      showToast(
+        '🔒 صلاحية الموظف مقتصرة على المبيعات وسندات القبض الخاصة بفرعه فقط — لتبديل الحساب اضغط على الحساب بالأعلى',
+        'info'
+      );
+      setShowAuthModal(true);
       return;
     }
-
     openTabDirectly(tabId);
   };
 
@@ -429,30 +421,21 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // User Role Switcher with Supervisor PIN verification
+  // User Role Switcher - 100% DIRECT and instant without any PIN or intermediate prompt
   const handleRoleChange = (role: UserRole) => {
     if (role === currentUserRole) return;
+    const roleName =
+      role === 'admin'
+        ? 'مدير عام ومحاسب مالي'
+        : role === 'branch_manager'
+        ? 'مدير فرع'
+        : role === 'sales'
+        ? 'موظف مبيعات'
+        : 'فني ورشة';
 
-    // Moving up to admin or branch_manager requires supervisor PIN verification
-    if ((role === 'admin' || role === 'branch_manager') && currentUserRole !== 'admin') {
-      const roleName = role === 'admin' ? 'مدير عام ومحاسب مالي' : 'مدير فرع';
-      setPinAuthTarget({
-        action: () => {
-          setCurrentUserRole(role);
-          storageService.saveUserRole(role);
-          showToast(`تم تأكيد رمز أمان المشرف بنجاح! الصلاحية الحالية: ${roleName}`, 'success');
-        },
-        title: `التحقق من صلاحية المشرف (${roleName})`,
-        description: `التبديل إلى ${roleName} يمنحك صلاحيات متقدمة للتحكم المالي وحذف وتعديل الفروع والحسابات. أدخل رمز الأمان (الافتراضي: 1234).`
-      });
-      setShowSupervisorPinModal(true);
-      return;
-    }
-
-    // Downgrading or switching between sales/technician
     setCurrentUserRole(role);
     storageService.saveUserRole(role);
-    showToast(`تم التبديل إلى صلاحية (${role === 'sales' ? 'موظف مبيعات' : 'فني ورشة'})`, 'info');
+    showToast(`تم التبديل المباشر إلى صلاحية: ${roleName} بنجاح 🔑`, 'success');
   };
 
   // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
@@ -463,22 +446,54 @@ export default function App() {
     showToast('تم قفل الجلسة بنجاح والتحويل إلى وضع المبيعات الآمن 🔒', 'info');
   };
 
-  // Request Supervisor Access from Header
+  // Direct Switch to Admin / Supervisor Access from Header
   const handleRequestSupervisor = () => {
-    setPinAuthTarget({
-      action: () => {
-        setCurrentUserRole('admin');
-        storageService.saveUserRole('admin');
-        showToast('تم تفعيل صلاحية المدير العام والمحاسب المالي بنجاح 🔑', 'success');
-      },
-      title: 'طلب إذن المشرف / المدير المالي',
-      description: 'أدخل رمز أمان المشرف (الافتراضي: 1234) لتسجيل الدخول بصفة مدير عام ومحاسب مالي.'
-    });
-    setShowSupervisorPinModal(true);
+    setCurrentUserRole('admin');
+    storageService.saveUserRole('admin');
+    showToast('تم التحويل المباشر إلى صلاحية المدير العام والمحاسب المالي بنجاح 🔑', 'success');
+  };
+
+  // Official RBAC Authentication Handlers
+  const handleLoginSuccess = (session: AuthUserSession) => {
+    setAuthSession(session);
+    storageService.saveAuthSession(session);
+    setCurrentUserRole(session.role);
+    storageService.saveUserRole(session.role);
+    if (session.role === 'sales') {
+      setSelectedBranchId(session.branchId);
+      storageService.saveBranchFilter(session.branchId);
+      openTabDirectly('sales');
+    }
+    showToast(`مرحباً بك: ${session.name} [${session.role === 'admin' ? 'صلاحيات كاملة' : 'كاشير فرع'}]`, 'success');
+  };
+
+  const handleLogout = () => {
+    const defaultSalesSession: AuthUserSession = {
+      email: 'cashier.shumaila@mabarzi.ye',
+      name: 'كاشير فرع شميلة - الشارع العام',
+      role: 'sales',
+      branchId: 'br-mabarzi-shumaila',
+      branchName: 'فرع شميلة - الشارع العام',
+      loginTime: new Date().toISOString()
+    };
+    setAuthSession(defaultSalesSession);
+    storageService.saveAuthSession(defaultSalesSession);
+    setCurrentUserRole('sales');
+    storageService.saveUserRole('sales');
+    setSelectedBranchId(defaultSalesSession.branchId);
+    storageService.saveBranchFilter(defaultSalesSession.branchId);
+    openTabDirectly('sales');
+    showToast('تم تسجيل الخروج وتأمين الجلسة على وضع الكاشير الخاص بالفرع', 'info');
   };
 
   // Branch Filter Change
   const handleBranchFilterChange = (branchId: string) => {
+    // If cashier is logged in, keep locked to their branch
+    if (currentUserRole === 'sales' || authSession.role === 'sales') {
+      setSelectedBranchId(authSession.branchId);
+      storageService.saveBranchFilter(authSession.branchId);
+      return;
+    }
     setSelectedBranchId(branchId);
     storageService.saveBranchFilter(branchId);
   };
@@ -1363,6 +1378,8 @@ export default function App() {
         onCloseMobile={() => setIsMobileDrawerOpen(false)}
         alertsCount={totalActiveAlertsCount}
         onOpenAuditModal={() => setShowAuditModal(true)}
+        authSession={authSession}
+        onOpenAuthModal={() => setShowAuthModal(true)}
       />
 
       {/* 2. Main Viewport Area */}
@@ -1394,12 +1411,15 @@ export default function App() {
           onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
           onQuickLock={handleQuickLockSession}
           onRequestSupervisor={handleRequestSupervisor}
+          authSession={authSession}
+          onOpenAuthModal={() => setShowAuthModal(true)}
+          onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
         />
 
         {/* View Content Viewport with Extra Bottom Touch Padding for Mobile FAB and Navigation */}
         <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-28 sm:pb-12 touch-pan-y">
           {/* Strict 5-Icon Core Navigation Bar (الهيكل الخماسي الدقيق للواجهة الرئيسية) */}
-          <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-1.5 shadow-xl select-none">
+          <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-1.5 shadow-xl select-none space-y-1.5">
             <div className="grid grid-cols-5 gap-1 sm:gap-2">
               {[
                 { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
@@ -1409,22 +1429,27 @@ export default function App() {
                 { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
               ].map((item) => {
                 const isActive = currentTab === item.id && !showReceiptModal;
+                const isLockedForSales =
+                  currentUserRole === 'sales' &&
+                  !securityService.canAccessTab(currentUserRole, item.id as AppNavTab);
                 return (
                   <button
                     key={item.id}
                     id={`nav-${item.id}`}
                     type="button"
-                    onClick={() => {
-                      setCurrentTab(item.id as AppNavTab);
-                      setShowReceiptModal(false);
-                    }}
+                    onClick={() => openTab(item.id as TabKey)}
                     className={`min-h-[50px] py-2 px-1 sm:px-3 rounded-2xl font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer active:scale-95 text-center ${
                       isActive
                         ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-lg shadow-sky-600/30 ring-2 ring-sky-300/40'
+                        : isLockedForSales
+                        ? 'bg-slate-950/40 text-slate-500 border border-slate-800/50 opacity-60 hover:opacity-85'
                         : 'bg-slate-950/70 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
                     }`}
+                    title={isLockedForSales ? 'مقيد بصلاحية المدير / المحاسب 🔒' : item.label}
                   >
-                    <span className="text-base sm:text-lg shrink-0">{item.icon}</span>
+                    <span className="text-base sm:text-lg shrink-0">
+                      {isLockedForSales ? '🔒' : item.icon}
+                    </span>
                     <span className="text-[11px] sm:text-xs truncate hidden sm:inline">
                       {item.label}
                     </span>
@@ -1435,6 +1460,38 @@ export default function App() {
                 );
               })}
             </div>
+
+            {currentUserRole === 'sales' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-2xl bg-amber-950/30 border border-amber-500/25 text-[11px]">
+                <div className="flex items-center gap-1.5 text-amber-300 font-bold">
+                  <span>👤</span>
+                  <span>وضع كاشير الفرع ({authSession.branchName}) — مقتصر على المبيعات وسندات القبض</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowReceiptModal(true)}
+                    className="px-2.5 py-1 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 font-bold cursor-pointer active:scale-95"
+                  >
+                    💵 سند قبض للفرع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEndOfDayModal(true)}
+                    className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/30 font-bold cursor-pointer active:scale-95"
+                  >
+                    🌙 إغلاق الدوام
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthModal(true)}
+                    className="px-2.5 py-1 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/30 font-bold cursor-pointer active:scale-95"
+                  >
+                    🔐 تبديل الحساب
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Smart Alerts Strip (شريط التنبيهات الذكية الفورية) */}
@@ -1518,6 +1575,7 @@ export default function App() {
           {currentTab === 'dashboard' && (
             <DashboardView
               invoices={invoices}
+              expenses={expenses}
               exams={exams}
               tickets={tickets}
               cashTills={cashTills}
@@ -1532,6 +1590,8 @@ export default function App() {
               onOpenNewInvoice={() => setCurrentTab('sales')}
               onOpenNewCustomer={() => setCurrentTab('customers')}
               onOpenAuditModal={() => setShowAuditModal(true)}
+              onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
+              onShowToast={showToast}
               currentUserRole={currentUserRole}
             />
           )}
@@ -1575,6 +1635,8 @@ export default function App() {
               insuranceCompanies={insuranceCompanies}
               onAddInsuranceClaim={handleAddInsuranceClaim}
               onPayInstallment={handlePayInvoiceInstallment}
+              onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
+              onOpenReceiptModal={() => setShowReceiptModal(true)}
             />
           )}
 
@@ -1703,6 +1765,7 @@ export default function App() {
               cashTills={cashTills}
               center={centerInfo}
               currentUserRole={currentUserRole}
+              invoices={invoices}
               onAddStaff={handleAddStaff}
               onUpdateStaff={handleUpdateStaff}
               onUpdateAttendance={handleUpdateAttendance}
@@ -1751,6 +1814,7 @@ export default function App() {
                 onAddCustomerGroup={handleAddCustomerGroup}
                 onUpdateCustomerGroup={handleUpdateCustomerGroup}
                 onDeleteCustomerGroup={handleDeleteCustomerGroup}
+                onOpenAttendanceView={() => openTabDirectly('staff')}
               />
             )}
           </div>
@@ -1828,6 +1892,8 @@ export default function App() {
         activeCurrency={activeCurrency}
         center={centerInfo}
         initialVoucher={receiptModalInitialVoucher}
+        currentUserRole={currentUserRole}
+        lockedBranchId={selectedBranchId}
         onAddReceipt={handleAddReceipt}
         onShowToast={showToast}
       />
@@ -1857,21 +1923,28 @@ export default function App() {
         activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name || centerInfo.shortName : centerInfo.shortName}
       />
 
-      {/* Supervisor PIN Verification & Security Modal */}
-      <SupervisorPinModal
-        isOpen={showSupervisorPinModal}
-        onClose={() => {
-          setShowSupervisorPinModal(false);
-          setPinAuthTarget(null);
-        }}
-        onSuccess={() => {
-          if (pinAuthTarget?.action) {
-            pinAuthTarget.action();
-          }
-          setPinAuthTarget(null);
-        }}
-        title={pinAuthTarget?.title}
-        description={pinAuthTarget?.description}
+      {/* Official RBAC Authentication Modal */}
+      <AuthLoginModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        currentSession={authSession}
+        branches={branches}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
+        onShowToast={showToast}
+      />
+
+      {/* End-of-Day Reconciliation & Sync Modal */}
+      <EndOfDayReportModal
+        isOpen={showEndOfDayModal}
+        onClose={() => setShowEndOfDayModal(false)}
+        currentSession={authSession}
+        invoices={invoices}
+        receipts={receipts}
+        expenses={expenses}
+        supplyInvoices={supplyInvoices}
+        branches={branches}
+        onShowToast={showToast}
       />
 
       {/* Toast Notification Banner */}

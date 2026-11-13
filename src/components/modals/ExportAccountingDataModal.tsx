@@ -11,6 +11,7 @@ import {
   generateInvoicesCSV,
   generateExpensesCSV,
   generateCombinedFinancialCSV,
+  generateDesktopERPJournalCSV,
   downloadCSV
 } from '../../services/csvExportService';
 
@@ -22,7 +23,7 @@ interface ExportAccountingDataModalProps {
   branches: BranchItem[];
   currentBranchId: string;
   currentUserRole: UserRole;
-  initialExportType?: 'invoices' | 'expenses' | 'combined';
+  initialExportType?: 'invoices' | 'expenses' | 'combined' | 'erp_journal';
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -49,7 +50,7 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
   });
 
   // Export Type
-  const [exportType, setExportType] = useState<'invoices' | 'expenses' | 'combined' | 'both_files'>(initialExportType);
+  const [exportType, setExportType] = useState<'invoices' | 'expenses' | 'combined' | 'both_files' | 'erp_journal'>(initialExportType);
 
   // Date Range state
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -155,6 +156,10 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
         const csv = generateCombinedFinancialCSV(filteredInvoices, filteredExpenses, branchNameDisplay, dateRangeLabel);
         downloadCSV(`التقرير_المالي_المحاسبي_الشامل_المبرزي_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير التقرير المالي المجمع بنجاح إلى ملف Excel (CSV)`, 'success');
+      } else if (exportType === 'erp_journal') {
+        const csv = generateDesktopERPJournalCSV(filteredInvoices, filteredExpenses, branchNameDisplay);
+        downloadCSV(`قيود_محاسبية_معيارية_ERP_${branchTag}_${timestamp}.csv`, csv);
+        onShowToast(`تم تصدير القيود المحاسبية المعيارية (${filteredInvoices.length + filteredExpenses.length} حركة) بنجاح بتنسيق [رقم الحساب | مدين | دائن | البيان]`, 'success');
       } else if (exportType === 'both_files') {
         // Download both files sequentially
         if (filteredInvoices.length > 0) {
@@ -219,7 +224,7 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
           {/* Section 1: Export Type */}
           <div className="space-y-2">
             <label className="text-slate-300 font-bold block">1. اختر نوع البيانات المراد تصديرها:</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <button
                 type="button"
                 onClick={() => setExportType('invoices')}
@@ -274,6 +279,20 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
                 <span className="text-lg">📦</span>
                 <span>حزمة الملفين</span>
                 <span className="text-[10px] text-slate-400 font-mono">مبيعات + مصروفات</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExportType('erp_journal')}
+                className={`py-2.5 px-2 rounded-2xl border font-bold text-center transition flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 col-span-2 sm:col-span-1 ${
+                  exportType === 'erp_journal'
+                    ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200 ring-1 ring-indigo-400'
+                    : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                <span className="text-lg">🏛️</span>
+                <span>قيود معيارية (ERP)</span>
+                <span className="text-[10px] text-indigo-300 font-mono">OnyxPro / يمن سوفت</span>
               </button>
             </div>
           </div>
@@ -420,9 +439,79 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
             </div>
           </div>
 
+          {/* Special Preview & Clipboard for Desktop ERP Journal Entries */}
+          {exportType === 'erp_journal' && (
+            <div className="p-3.5 bg-indigo-950/40 rounded-2xl border border-indigo-500/40 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-300 flex items-center gap-1.5 text-xs">
+                  <span>🏛️</span>
+                  <span>معاينة تنسيق القيود المحاسبية [رقم الحساب | مدين | دائن | البيان]:</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const csv = generateDesktopERPJournalCSV(filteredInvoices, filteredExpenses, branchNameDisplay);
+                    try {
+                      await navigator.clipboard.writeText(csv);
+                      onShowToast('تم نسخ القيود المحاسبية المعيارية إلى الحافظة (Clipboard) بنجاح!', 'success');
+                    } catch {
+                      onShowToast('تم إنشاء القيود المحاسبية وجاهزة للتصدير كملف CSV', 'info');
+                    }
+                  }}
+                  className="py-1 px-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-[11px] transition cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
+                >
+                  <span>📋</span>
+                  <span>نسخ القيود للحافظة</span>
+                </button>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/90 max-h-44">
+                <table className="w-full text-right text-[11px]">
+                  <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800 sticky top-0">
+                    <tr>
+                      <th className="p-2">رقم الحساب</th>
+                      <th className="p-2">مدين</th>
+                      <th className="p-2">دائن</th>
+                      <th className="p-2">البيان</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 font-mono text-slate-200">
+                    <tr className="hover:bg-slate-800/30">
+                      <td className="p-2 font-bold text-sky-400">1111</td>
+                      <td className="p-2 text-emerald-400 font-bold">15,000</td>
+                      <td className="p-2 text-slate-500">0</td>
+                      <td className="p-2 font-sans text-xs">مبيعات نقداً فاتورة رقم INV-2026-001 - العميل: سالم الوادعي</td>
+                    </tr>
+                    <tr className="hover:bg-slate-800/30">
+                      <td className="p-2 font-bold text-sky-400">4111</td>
+                      <td className="p-2 text-slate-500">0</td>
+                      <td className="p-2 text-emerald-400 font-bold">15,000</td>
+                      <td className="p-2 font-sans text-xs">إيرادات مبيعات النظارات والعدسات الطبية</td>
+                    </tr>
+                    <tr className="hover:bg-slate-800/30">
+                      <td className="p-2 font-bold text-sky-400">5111</td>
+                      <td className="p-2 text-rose-400 font-bold">8,500</td>
+                      <td className="p-2 text-slate-500">0</td>
+                      <td className="p-2 font-sans text-xs">مصروفات تشغيلية: نثريات وضيافة المركز</td>
+                    </tr>
+                    <tr className="hover:bg-slate-800/30">
+                      <td className="p-2 font-bold text-sky-400">1111</td>
+                      <td className="p-2 text-slate-500">0</td>
+                      <td className="p-2 text-rose-400 font-bold">8,500</td>
+                      <td className="p-2 font-sans text-xs">الصندوق الرئيسي وصناديق الفروع</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[10px] text-slate-400">
+                جاهزة تماماً للاستيراد الآلي المباشر بأنظمة: أونكس برو (OnyxPro ERP)، يمن سوفت (YemenSoft)، ونظام المتكامل.
+              </p>
+            </div>
+          )}
+
           <div className="text-[11px] text-slate-400 space-y-1 bg-slate-950/40 p-2.5 rounded-xl border border-slate-800/80">
-            <p>💡 <strong className="text-slate-300">توافق تام مع برنامج Excel و Google Sheets:</strong></p>
-            <p>يتم تضمين كود ترميز اللغة العربية المعتمد (UTF-8 BOM) تلقائياً لمنع أي تشوه في النصوص العربية وأسماء العملاء والموردين.</p>
+            <p>💡 <strong className="text-slate-300">توافق تام مع برنامج Excel و Google Sheets والأنظمة المحاسبية:</strong></p>
+            <p>يتم تضمين كود ترميز اللغة العربية المعتمد (UTF-8 BOM) تلقائياً لمنع أي تشوه في النصوص العربية وأسماء الحسابات والعملاء والموردين.</p>
           </div>
         </div>
 

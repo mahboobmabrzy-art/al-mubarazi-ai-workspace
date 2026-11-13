@@ -72,7 +72,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissionRule> = {
     canExportFinancials: true
   },
   sales: {
-    canAccessDashboard: true,
+    canAccessDashboard: false,
     canAccessSales: true,
     canAccessInsurance: true,
     canAccessCustomers: true,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   DollarSign,
   TrendingUp,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { StatCard } from '../ui/StatCard';
 import { Badge } from '../ui/Badge';
+import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import {
   InvoiceRecord,
   PatientExamRecord,
@@ -31,11 +32,13 @@ import {
   StaffAdvanceRecord,
   CustomerGroupItem,
   AppNavTab,
-  UserRole
+  UserRole,
+  ExpenseItem
 } from '../../types';
 
 interface DashboardViewProps {
   invoices: InvoiceRecord[];
+  expenses?: ExpenseItem[];
   exams: PatientExamRecord[];
   tickets: MaintenanceTicket[];
   cashTills: CashTillItem[];
@@ -50,11 +53,14 @@ interface DashboardViewProps {
   onOpenNewInvoice: () => void;
   onOpenNewCustomer: () => void;
   onOpenAuditModal?: () => void;
+  onOpenEndOfDayModal?: () => void;
+  onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
   currentUserRole: UserRole;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   invoices,
+  expenses = [],
   exams,
   tickets,
   cashTills,
@@ -69,8 +75,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenNewInvoice,
   onOpenNewCustomer,
   onOpenAuditModal,
+  onOpenEndOfDayModal,
+  onShowToast,
   currentUserRole
 }) => {
+  const [showERPExportModal, setShowERPExportModal] = useState(false);
   // Filter data by selected branch if specified
   const filteredInvoices = selectedBranchId === 'all'
     ? invoices
@@ -140,21 +149,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
             <button
-              onClick={() => onNavigateTab('branches')}
-              className="py-2.5 px-3 rounded-2xl bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-              title="إدارة وتعديل الفروع ومجموعات العملاء والقوائم المنسدلة"
+              type="button"
+              onClick={() => onNavigateTab('staff')}
+              className="py-2.5 px-3 rounded-2xl bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              title="سجل الحضور والغياب اليدوي للموظفين"
             >
-              <Building2 className="w-4 h-4 text-indigo-400" />
-              <span>إدارة القوائم ({branches.length} فروع / {customerGroups.length} مجموعات)</span>
+              <span>✍️</span>
+              <span>الحضور والغياب</span>
             </button>
             <button
+              type="button"
+              onClick={() => setShowERPExportModal(true)}
+              className="py-2.5 px-3 rounded-2xl bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              title="تصدير القيود المحاسبية المعيارية للنظام المكتبي"
+            >
+              <span>🏛️</span>
+              <span>قيود ERP</span>
+            </button>
+            {onOpenEndOfDayModal && (
+              <button
+                type="button"
+                onClick={onOpenEndOfDayModal}
+                className="py-2.5 px-3 rounded-2xl bg-amber-950/70 hover:bg-amber-900/80 text-amber-300 border border-amber-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                title="إغلاق وترحيل نهاية الدوام"
+              >
+                <span>🌙</span>
+                <span>إغلاق الدوام</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigateTab('branches')}
+              className="py-2.5 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              title="إدارة وتعديل الفروع ومجموعات العملاء والقوائم المنسدلة"
+            >
+              <Building2 className="w-4 h-4 text-sky-400" />
+              <span>الفروع ({branches.length})</span>
+            </button>
+            <button
+              type="button"
               onClick={onOpenNewInvoice}
               className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold text-xs shadow-lg shadow-sky-600/20 transition cursor-pointer flex items-center gap-2 active:scale-95"
             >
               <Receipt className="w-4 h-4" />
-              <span>إصدار فاتورة جديدة</span>
+              <span>إصدار فاتورة</span>
             </button>
             <button
+              type="button"
               onClick={onOpenNewCustomer}
               className="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
             >
@@ -551,6 +592,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal: Export Accounting Data & Desktop ERP Journal */}
+      <ExportAccountingDataModal
+        isOpen={showERPExportModal}
+        onClose={() => setShowERPExportModal(false)}
+        invoices={invoices}
+        expenses={expenses}
+        branches={branches}
+        currentBranchId={selectedBranchId}
+        currentUserRole={currentUserRole}
+        initialExportType="erp_journal"
+        onShowToast={(msg, type) => onShowToast?.(msg, type)}
+      />
     </div>
   );
 };

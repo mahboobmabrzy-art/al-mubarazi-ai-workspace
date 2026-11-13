@@ -22,6 +22,7 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
+import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   MaintenanceTicket,
   ExpenseItem,
@@ -99,7 +100,9 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [urgency, setUrgency] = useState<'عادي' | 'عاجل ومستعجل'>('عادي');
   const [warrantyStatus, setWarrantyStatus] = useState<'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)'>('خارج الضمان (مدفوع)');
 
-  // New Expense Form State with full open manual typing support
+  // New Expense Form State with full open manual typing support & editable date
+  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [quickExpDate, setQuickExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState<string>(expenseCategories[0]?.name || 'قص وتركيب عدسات بالورشة');
   const [isCustomCategory, setIsCustomCategory] = useState(false);
@@ -125,7 +128,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: new Date().toISOString().slice(0, 10),
+      date: quickExpDate || new Date().toISOString().slice(0, 10),
       title: quickExpTitle.trim(),
       category: quickExpCategory,
       amountYER: parsedAmount,
@@ -140,6 +143,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     onShowToast(`تم تسجيل المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي بنجاح`, 'success');
     setQuickExpTitle('');
     setQuickExpAmount('');
+  };
+
+  const handleExportExpenseToSheets = async (exp: ExpenseItem) => {
+    try {
+      const res = await exportImmediateToGoogleSheets('expense', exp);
+      onShowToast(res.message, 'success');
+    } catch {
+      onShowToast('تم نسخ بيانات المصروف إلى الحافظة لترحيلها لجدول جوجل', 'info');
+    }
   };
 
   // Financial totals
@@ -197,7 +209,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: new Date().toISOString().slice(0, 10),
+      date: expDate || new Date().toISOString().slice(0, 10),
       title: expTitle.trim(),
       category: finalCategory,
       amountYER: expAmount,
@@ -439,8 +451,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
             {/* Quick Expense Form Matching User Interface */}
             <form onSubmit={handleQuickExpenseSubmit} className="space-y-2.5 pt-1">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                <div className="md:col-span-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-2">
+                <div className="md:col-span-4">
                   <input
                     type="text"
                     required
@@ -475,6 +487,16 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     <option value="ضيافة وتسويق">☕ ضيافة وتسويق</option>
                     <option value="نثريات ومشتريات يومية">🛒 نثريات ومشتريات يومية</option>
                   </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <input
+                    type="date"
+                    value={quickExpDate}
+                    onChange={(e) => setQuickExpDate(e.target.value)}
+                    title="تاريخ سند المصروف (افتراضي اليوم)"
+                    className="w-full min-h-[46px] p-2.5 px-2 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer font-mono text-center"
+                  />
                 </div>
               </div>
 
@@ -579,20 +601,30 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                         {exp.amountYER.toLocaleString()} ر.ي
                       </td>
                       <td className="py-2.5 px-3">
-                        {currentUserRole === 'admin' && (
+                        <div className="flex items-center gap-1">
                           <button
-                            onClick={() => {
-                              if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
-                                onDeleteExpense(exp.id);
-                                onShowToast('تم حذف قيد المصروف', 'info');
-                              }
-                            }}
-                            className="p-1 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
-                            title="حذف المصروف"
+                            type="button"
+                            onClick={() => handleExportExpenseToSheets(exp)}
+                            className="p-1.5 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition cursor-pointer text-xs"
+                            title="📊 تصدير فوري إلى Google Sheets"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            📊
                           </button>
-                        )}
+                          {currentUserRole === 'admin' && (
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`تأكيد حذف المصروف: ${exp.title}؟`)) {
+                                  onDeleteExpense(exp.id);
+                                  onShowToast('تم حذف قيد المصروف', 'info');
+                                }
+                              }}
+                              className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                              title="حذف المصروف"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -762,16 +794,28 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         maxWidth="md"
       >
         <form onSubmit={handleCreateExpense} className="space-y-3.5 text-right text-xs">
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">بيان وتفاصيل المصروف:</label>
-            <input
-              type="text"
-              required
-              value={expTitle}
-              onChange={(e) => setExpTitle(e.target.value)}
-              placeholder="مثال: أجور قص وتصليب 20 إطار طبية بالمعمل"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="sm:col-span-2">
+              <label className="block text-slate-300 font-semibold mb-1">بيان وتفاصيل المصروف:</label>
+              <input
+                type="text"
+                required
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+                placeholder="مثال: أجور قص وتصليب 20 إطار طبية بالمعمل"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">تاريخ سند الصرف:</label>
+              <input
+                type="date"
+                required
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">

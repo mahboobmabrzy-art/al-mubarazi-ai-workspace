@@ -2,21 +2,21 @@
 
 @layer base {
   html, body {
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
-    -webkit-touch-callout: none;
     overscroll-behavior-y: contain;
     font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
     background-color: #020617;
     color: #f8fafc;
     overflow-x: hidden;
+    overflow-y: auto;
     max-width: 100%;
     margin: 0;
     padding: 0;
   }
 
-  /* Stabilized root container with fluid touch scrolling */
+  /* Stabilized root container with fluid touch scrolling & pinch-to-zoom */
   #root {
     min-height: 100vh;
     min-height: 100dvh;
@@ -26,17 +26,19 @@
     justify-content: flex-start;
     width: 100%;
     overflow-x: hidden;
-    touch-action: pan-y;
+    overflow-y: auto;
+    touch-action: pan-y pinch-zoom;
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Ensure all scrollable containers have smooth touch scrolling without blocking gestures */
+  /* Ensure all scrollable containers have smooth touch scrolling and pinch zoom */
   [role="dialog"],
   .overflow-y-auto,
   .overflow-x-auto,
   main,
+  section,
   .tab-content {
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     -webkit-overflow-scrolling: touch;
   }
 }

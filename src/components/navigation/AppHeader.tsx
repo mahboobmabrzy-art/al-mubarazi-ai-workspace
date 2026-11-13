@@ -14,7 +14,7 @@ import {
   Lock,
   KeyRound
 } from 'lucide-react';
-import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode } from '../../types';
+import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode, AuthUserSession } from '../../types';
 
 interface AppHeaderProps {
   currentTab: AppNavTab;
@@ -42,6 +42,9 @@ interface AppHeaderProps {
   onOpenLabOrdersModal?: () => void;
   onQuickLock?: () => void;
   onRequestSupervisor?: () => void;
+  authSession?: AuthUserSession;
+  onOpenAuthModal?: () => void;
+  onOpenEndOfDayModal?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -69,8 +72,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   labOrdersOverdueCount = 0,
   onOpenLabOrdersModal,
   onQuickLock,
-  onRequestSupervisor
+  onRequestSupervisor,
+  authSession,
+  onOpenAuthModal,
+  onOpenEndOfDayModal
 }) => {
+  const isBranchLocked = currentUserRole === 'sales' || authSession?.role === 'sales';
+
   const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
     sales: {
       title: 'المبيعات والفواتير (نقداً • آجل • تأمين)',
@@ -154,16 +162,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         {/* Left Section: Multi-Branch Selector & Action Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          {/* Multi-Branch Filter Dropdown */}
+          {/* Multi-Branch Filter Dropdown with Branch Isolation for Cashiers */}
           <div className="relative flex items-center">
             <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
             <select
               value={selectedBranchId}
+              disabled={isBranchLocked}
               onChange={(e) => onSelectBranch(e.target.value)}
-              className="bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right max-w-[140px] sm:max-w-none"
-              title="تصفية حسب فرع المركز"
+              className={`bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right max-w-[140px] sm:max-w-none ${
+                isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
+              }`}
+              title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
             >
-              <option value="all">جميع فروع صنعاء (الكل)</option>
+              {!isBranchLocked && <option value="all">جميع فروع صنعاء (الكل)</option>}
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -243,31 +254,39 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </button>
           )}
 
-          {/* Quick Lock & Supervisor Security Authorization */}
-          {(currentUserRole === 'admin' || currentUserRole === 'branch_manager') ? (
-            onQuickLock && (
-              <button
-                type="button"
-                onClick={onQuickLock}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-rose-500/50 hover:bg-rose-950/20 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-rose-300 shrink-0"
-                title="قفل الجلسة السريع فوراً والتحويل لوضع الكاشير الآمن"
-              >
-                <Lock className="w-3.5 h-3.5 text-rose-400" />
-                <span className="hidden sm:inline">قفل الجلسة</span>
-              </button>
-            )
-          ) : (
-            onRequestSupervisor && (
-              <button
-                type="button"
-                onClick={onRequestSupervisor}
-                className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-300 shrink-0"
-                title="طلب إذن المشرف للدخول إلى صلاحيات الإدارة"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">إذن المشرف</span>
-              </button>
-            )
+          {/* End-of-Day Shift Close & Sync Button */}
+          {onOpenEndOfDayModal && (
+            <button
+              type="button"
+              onClick={onOpenEndOfDayModal}
+              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-600/20 to-orange-600/20 border border-amber-500/40 hover:bg-amber-600/30 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 shadow-sm"
+              title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
+            >
+              <span>🌙</span>
+              <span className="hidden md:inline">إغلاق وترحيل الدوام</span>
+            </button>
+          )}
+
+          {/* User Account / RBAC Status Badge & Switcher */}
+          {onOpenAuthModal && (
+            <button
+              type="button"
+              onClick={onOpenAuthModal}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
+                authSession?.role === 'admin'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+              }`}
+              title="إدارة الحساب وتسجيل الدخول المعتمد وتحديد الصلاحيات"
+            >
+              <span>{authSession?.role === 'admin' ? '👑' : '💼'}</span>
+              <span className="hidden xl:inline max-w-[120px] truncate">
+                {authSession?.name.split(' ')[0] || 'الحساب'}
+              </span>
+              <span className="text-[10px] bg-slate-900/80 px-1 py-0.2 rounded font-mono font-normal hidden lg:inline">
+                {authSession?.role === 'admin' ? 'مدير عام' : 'كاشير'}
+              </span>
+            </button>
           )}
 
           {/* Network Indicator */}

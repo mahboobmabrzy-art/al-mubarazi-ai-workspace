@@ -7,7 +7,17 @@ import { syncQueueItem } from './googleSheetsService';
 
 export interface SyncQueueItem {
   id: string;
-  entity: 'invoice' | 'receipt' | 'branch' | 'expense' | 'supplier' | 'advance';
+  entity:
+    | 'invoice'
+    | 'receipt'
+    | 'branch'
+    | 'expense'
+    | 'supplier'
+    | 'advance'
+    | 'staff'
+    | 'supply_invoice'
+    | 'attendance'
+    | 'eod_report';
   action: 'create' | 'update' | 'delete';
   payload: any;
   timestamp: string;

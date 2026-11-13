@@ -90,33 +90,39 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
         className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-right"
         dir="rtl"
       >
-        {/* Modal Header with (X) Close Button */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30">
-              <ShieldCheck className="w-6 h-6" />
+        {/* Modal Header with (X) Close Button & Back Button */}
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 gap-2">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 border border-slate-700/60 shrink-0"
+              title="رجوع / إغلاق"
+            >
+              <span>← رجوع</span>
+            </button>
+            <div className="p-2 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/30 shrink-0">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+              <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
                 <span>إدارة صلاحيات موظفي المبيعات الحية</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                  المبرزي للبصريات والسمعيات
-                </span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                تخصيص صلاحيات الوصول والعمليات الحية لـ: <span className="text-amber-300 font-bold">{staffName}</span>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                تخصيص صلاحيات العمليات لـ: <span className="text-amber-300 font-bold">{staffName}</span>
               </p>
             </div>
           </div>
 
           {/* Top Close Button (X) */}
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-2xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer border border-transparent hover:border-slate-700 active:scale-95"
+            className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-rose-900/40 text-slate-400 hover:text-rose-400 font-bold transition cursor-pointer text-sm shrink-0"
             title="إغلاق النافذة"
             aria-label="إغلاق"
           >
-            <X className="w-5 h-5" />
+            ×
           </button>
         </div>
 
@@ -428,9 +434,9 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+              className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition cursor-pointer border border-slate-700 flex items-center gap-1.5 active:scale-95"
             >
-              إلغاء
+              <span>← إغلاق أو رجوع</span>
             </button>
 
             {isManager && (

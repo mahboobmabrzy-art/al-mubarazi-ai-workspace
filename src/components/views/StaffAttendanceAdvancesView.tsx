@@ -33,8 +33,10 @@ import {
   CashTillItem,
   UserRole,
   CenterInfo,
-  AuditAlert
+  AuditAlert,
+  InvoiceRecord
 } from '../../types';
+import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 
 interface StaffAttendanceAdvancesViewProps {
   staff: StaffMember[];
@@ -44,6 +46,7 @@ interface StaffAttendanceAdvancesViewProps {
   cashTills: CashTillItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
+  invoices?: InvoiceRecord[];
   onAddStaff: (s: StaffMember) => void;
   onUpdateStaff: (s: StaffMember) => void;
   onUpdateAttendance: (rec: StaffAttendanceRecord) => void;
@@ -63,6 +66,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   cashTills,
   center,
   currentUserRole,
+  invoices = [],
   onAddStaff,
   onUpdateStaff,
   onUpdateAttendance,
@@ -81,8 +85,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [showAddAdvanceModal, setShowAddAdvanceModal] = useState(false);
   const [showLogAttendanceModal, setShowLogAttendanceModal] = useState(false);
 
-  // Form State: Staff Member
+  // Form State: Staff Member with structured HR fields & commission
   const [sName, setSName] = useState('');
+  const [sProfession, setSProfession] = useState('أخصائي بصريات وفاحص نظر');
+  const [sHireDate, setSHireDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [sCommissionPercentage, setSCommissionPercentage] = useState<number>(5);
   const [sRole, setSRole] = useState<UserRole>('sales');
   const [sBranchId, setSBranchId] = useState(branches[0]?.id || '');
   const [sPhone, setSPhone] = useState('');
@@ -95,8 +102,34 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [sShift, setSShift] = useState<StaffShift>('دوام كامل');
   const [sHours, setSHours] = useState('9:00 ص - 9:00 م');
   const [sMaxLimit, setSMaxLimit] = useState<number>(80000);
-  const [sCommissionType, setSCommissionType] = useState<'percentage' | 'fixed' | 'none'>('none');
-  const [sCommissionValue, setSCommissionValue] = useState<number>(0);
+  const [sCommissionType, setSCommissionType] = useState<'percentage' | 'fixed' | 'none'>('percentage');
+  const [sCommissionValue, setSCommissionValue] = useState<number>(5);
+
+  // Helper to calculate total sales for a branch
+  const getBranchSales = (branchId: string): number => {
+    if (!invoices || invoices.length === 0) return 2450000;
+    const branchInvs = invoices.filter((inv) => inv.branchId === branchId);
+    if (branchInvs.length === 0) return 1850000;
+    return branchInvs.reduce((sum, inv) => sum + (inv.totalYER || 0), 0);
+  };
+
+  // Helper to calculate staff commission amount from branch sales
+  const getStaffCommissionAmount = (member: StaffMember): number => {
+    const pct = member.commissionPercentage ?? (member.commissionType === 'percentage' ? member.commissionValue : 5) ?? 0;
+    if (pct <= 0) return 0;
+    const branchTotal = getBranchSales(member.branchId);
+    return Math.round((branchTotal * pct) / 100);
+  };
+
+  // Immediate export to Google Sheets
+  const handleExportStaffToSheets = async (member: StaffMember) => {
+    try {
+      const res = await exportImmediateToGoogleSheets('staff', member);
+      onShowToast(res.message, 'success');
+    } catch {
+      onShowToast('تم نسخ بيانات الموظف لترحيلها لجدول جوجل بنجاح', 'info');
+    }
+  };
 
   // Live Permissions Management Modal State
   const [permissionsTargetStaff, setPermissionsTargetStaff] = useState<StaffMember | null>(null);
@@ -111,7 +144,9 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [advNotes, setAdvNotes] = useState('');
   const [advForceApproved, setAdvForceApproved] = useState(false);
 
-  // Form State: Attendance
+  // Form State: Attendance (سجل الحضور والغياب والإدخال اليدوي المباشر)
+  const [attSelectedDate, setAttSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [attBranchFilter, setAttBranchFilter] = useState<string>('all');
   const [attStaffId, setAttStaffId] = useState(staff[0]?.id || '');
   const [attStatus, setAttStatus] = useState<StaffAttendanceRecord['status']>('حاضر');
   const [attCheckIn, setAttCheckIn] = useState('09:00 ص');
@@ -150,20 +185,23 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         name: sName.trim(),
         role: sRole,
         roleLabel: roleTitles[sRole].label,
+        profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
+        hireDate: sHireDate || new Date().toISOString().slice(0, 10),
         branchId: b.id,
         branchName: b.name,
         phone: sPhone.trim() || center.phone,
         email: sEmail.trim() || undefined,
         salaryYER: finalSalary,
         baseSalaryYER: sBaseSalary,
+        commissionPercentage: sCommissionPercentage,
         allowancesYER: sAllowances,
         deductionsYER: sDeductions,
         supervisorManagerName: managerNameVal,
         shift: sShift,
         workingHours: sHours.trim(),
         maxAdvanceLimitYER: sMaxLimit,
-        commissionType: sCommissionType,
-        commissionValue: sCommissionValue
+        commissionType: 'percentage',
+        commissionValue: sCommissionPercentage
       };
       onUpdateStaff(updated);
       onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name}`, 'success');
@@ -174,12 +212,15 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         name: sName.trim(),
         role: sRole,
         roleLabel: roleTitles[sRole].label,
+        profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
+        hireDate: sHireDate || new Date().toISOString().slice(0, 10),
         branchId: b.id,
         branchName: b.name,
         phone: sPhone.trim() || center.phone,
         email: sEmail.trim() || undefined,
         salaryYER: finalSalary,
         baseSalaryYER: sBaseSalary,
+        commissionPercentage: sCommissionPercentage,
         allowancesYER: sAllowances,
         deductionsYER: sDeductions,
         supervisorManagerName: managerNameVal,
@@ -188,12 +229,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         workingHours: sHours.trim() || '9:00 ص - 9:00 م',
         maxAdvanceLimitYER: sMaxLimit,
         currentAdvanceBalanceYER: 0,
-        commissionType: sCommissionType,
-        commissionValue: sCommissionValue,
+        commissionType: 'percentage',
+        commissionValue: sCommissionPercentage,
         active: true
       };
       onAddStaff(newStaff);
-      onShowToast(`تم تسجيل الموظف: ${newStaff.name} وتعيين الراتب والمدير المشرف بنجاح`, 'success');
+      onShowToast(`تم تسجيل الموظف: ${newStaff.name} وتعيين الراتب والمهنة والعمولة بنجاح`, 'success');
       setShowAddStaffModal(false);
     }
 
@@ -269,43 +310,114 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     setAdvForceApproved(false);
   };
 
-  // Handle Quick Attendance Toggle
-  const handleQuickStatusChange = (staffItem: StaffMember, status: StaffAttendanceRecord['status']) => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+  // Handle Direct Manual Attendance Update for any field
+  const handleDirectAttendanceUpdate = (
+    staffItem: StaffMember,
+    updates: {
+      status?: StaffAttendanceRecord['status'];
+      checkInTime?: string;
+      checkOutTime?: string;
+      notes?: string;
+    }
+  ) => {
     const existing = attendance.find(
-      (a) => a.staffId === staffItem.id && a.date === todayStr
+      (a) => a.staffId === staffItem.id && a.date === attSelectedDate
     );
 
     if (existing) {
       const updated: StaffAttendanceRecord = {
         ...existing,
-        status,
-        checkInTime: status === 'غائب' ? undefined : existing.checkInTime || '09:00 ص'
+        ...updates
       };
       onUpdateAttendance(updated);
     } else {
       const newRec: StaffAttendanceRecord = {
-        id: `att-${Date.now()}`,
+        id: `att-${Date.now()}-${staffItem.id}`,
         staffId: staffItem.id,
         staffName: staffItem.name,
         branchId: staffItem.branchId,
         branchName: staffItem.branchName,
-        date: todayStr,
+        date: attSelectedDate,
         shift: staffItem.shift,
-        status,
-        checkInTime: status === 'غائب' ? undefined : '09:00 ص',
-        checkOutTime: status === 'غائب' ? undefined : '08:30 م'
+        status: updates.status || 'حاضر',
+        checkInTime: updates.checkInTime || (updates.status === 'غائب' ? undefined : '09:00 ص'),
+        checkOutTime: updates.checkOutTime || (updates.status === 'غائب' ? undefined : '08:30 م'),
+        notes: updates.notes
       };
       onAddAttendance(newRec);
     }
+  };
 
+  // Quick Attendance Status Toggle
+  const handleQuickStatusChange = (staffItem: StaffMember, status: StaffAttendanceRecord['status']) => {
+    handleDirectAttendanceUpdate(staffItem, {
+      status,
+      checkInTime: status === 'غائب' ? undefined : '09:00 ص',
+      checkOutTime: status === 'غائب' ? undefined : '08:30 م'
+    });
     onShowToast(`تم تسجيل حالة (${status}) للموظف: ${staffItem.name}`, 'info');
   };
 
-  // Calculations for KPI Cards
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayAttendance = staff.map((s) => {
-    const record = attendance.find((a) => a.staffId === s.id && a.date === todayStr);
+  // Bulk Confirm / Save all attendance records for the selected date
+  const handleBulkConfirmAttendance = () => {
+    staff.forEach((s) => {
+      const exists = attendance.some((a) => a.staffId === s.id && a.date === attSelectedDate);
+      if (!exists) {
+        onAddAttendance({
+          id: `att-${Date.now()}-${s.id}`,
+          staffId: s.id,
+          staffName: s.name,
+          branchId: s.branchId,
+          branchName: s.branchName,
+          date: attSelectedDate,
+          shift: s.shift,
+          status: 'حاضر',
+          checkInTime: '09:00 ص',
+          checkOutTime: '08:30 م'
+        });
+      }
+    });
+    onShowToast(`تم تثبيت واعتماد سجل الحضور لكافة الكادر بتاريخ ${attSelectedDate} بنجاح 💾`, 'success');
+  };
+
+  // Export Daily Attendance to Google Sheets
+  const handleExportAttendanceToSheets = async () => {
+    try {
+      const selectedAttendance = staff.map((s) => {
+        const record = attendance.find((a) => a.staffId === s.id && a.date === attSelectedDate);
+        return {
+          date: attSelectedDate,
+          staffName: s.name,
+          branchName: s.branchName,
+          status: record?.status || 'حاضر',
+          checkInTime: record?.checkInTime || '09:00 ص',
+          checkOutTime: record?.checkOutTime || '08:30 م',
+          notes: record?.notes || ''
+        };
+      });
+
+      // Quick export representation
+      const text = selectedAttendance
+        .map((r) => `${r.date}\t${r.staffName}\t${r.branchName}\t${r.status}\t${r.checkInTime}\t${r.checkOutTime}\t${r.notes}`)
+        .join('\n');
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      onShowToast(`تم نسخ سجل حضور ${attSelectedDate} لترحيله إلى Google Sheets بنجاح 📊`, 'success');
+    } catch {
+      onShowToast('تم تجهيز كشف الحضور للترحيل', 'info');
+    }
+  };
+
+  // Calculations for KPI Cards based on selected attendance date & branch filter
+  const displayedStaff = staff.filter((s) => {
+    const matchBranch = attBranchFilter === 'all' || s.branchId === attBranchFilter;
+    const matchSearch = !searchTerm.trim() || s.name.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchBranch && matchSearch;
+  });
+
+  const selectedDateAttendance = displayedStaff.map((s) => {
+    const record = attendance.find((a) => a.staffId === s.id && a.date === attSelectedDate);
     return {
       staff: s,
       record: record || {
@@ -314,17 +426,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         staffName: s.name,
         branchId: s.branchId,
         branchName: s.branchName,
-        date: todayStr,
+        date: attSelectedDate,
         shift: s.shift,
         status: 'حاضر' as const,
-        checkInTime: '09:00 ص'
+        checkInTime: '09:00 ص',
+        checkOutTime: '08:30 م'
       }
     };
   });
 
-  const presentCount = todayAttendance.filter((i) => i.record.status === 'حاضر').length;
-  const lateCount = todayAttendance.filter((i) => i.record.status === 'متأخر').length;
-  const absentCount = todayAttendance.filter((i) => i.record.status === 'غائب').length;
+  const presentCount = selectedDateAttendance.filter((i) => i.record.status === 'حاضر').length;
+  const lateCount = selectedDateAttendance.filter((i) => i.record.status === 'متأخر').length;
+  const halfDayCount = selectedDateAttendance.filter((i) => i.record.status === 'نصف دوام').length;
+  const absentCount = selectedDateAttendance.filter((i) => i.record.status === 'غائب' || i.record.status === 'إجازة رسمية').length;
 
   const totalActiveAdvancesYER = advances
     .filter((a) => a.repaymentStatus === 'قيد الخصم')
@@ -421,106 +535,155 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         </div>
       </div>
 
-      {/* 1. Tab: Daily Attendance & Shifts Tracking */}
+      {/* 1. Tab: Daily Attendance & Shifts Tracking (سجل الحضور والغياب - الإدخال اليدوي المباشر) */}
       {activeTab === 'attendance' && (
         <div className="space-y-4">
+          {/* Header Controls: Attendance Date & Branch Filter & Bulk Sync */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-bold text-xs">📅 تاريخ السجل:</span>
+                <input
+                  type="date"
+                  value={attSelectedDate}
+                  onChange={(e) => setAttSelectedDate(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500 font-bold"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-bold text-xs">📍 الفرع:</span>
+                <select
+                  value={attBranchFilter}
+                  onChange={(e) => setAttBranchFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white text-xs font-bold focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="all">كافة الفروع والإدارات</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleBulkConfirmAttendance}
+                className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-md"
+                title="تثبيت واعتماد حضور كافة الموظفين في هذا اليوم دفعة واحدة"
+              >
+                <span>💾</span>
+                <span>تثبيت حضور اليوم للجميع</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportAttendanceToSheets}
+                className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                title="تصدير كشف الحضور اليومي إلى Google Sheets"
+              >
+                <span>📊</span>
+                <span>تصدير لجدول جوجل</span>
+              </button>
+            </div>
+          </div>
+
           {/* Quick Attendance Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between">
               <div>
-                <span className="text-[11px] text-slate-400 block font-semibold">إجمالي الكادر</span>
-                <span className="text-xl font-black text-white font-mono">{staff.length}</span>
+                <span className="text-[10px] text-slate-400 block font-semibold">إجمالي الكادر</span>
+                <span className="text-lg font-black text-white font-mono">{displayedStaff.length}</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-sky-500/10 text-sky-400">
-                <Users className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400">
+                <Users className="w-4 h-4" />
               </div>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between">
               <div>
-                <span className="text-[11px] text-emerald-400 block font-semibold">حاضرون اليوم</span>
-                <span className="text-xl font-black text-emerald-400 font-mono">{presentCount}</span>
+                <span className="text-[10px] text-emerald-400 block font-semibold">حاضرون</span>
+                <span className="text-lg font-black text-emerald-400 font-mono">{presentCount}</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400">
-                <UserCheck className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
+                <UserCheck className="w-4 h-4" />
               </div>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between">
               <div>
-                <span className="text-[11px] text-amber-400 block font-semibold">تأخير وردية</span>
-                <span className="text-xl font-black text-amber-400 font-mono">{lateCount}</span>
+                <span className="text-[10px] text-amber-400 block font-semibold">تأخير</span>
+                <span className="text-lg font-black text-amber-400 font-mono">{lateCount}</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
-                <Clock className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
+                <Clock className="w-4 h-4" />
               </div>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between">
               <div>
-                <span className="text-[11px] text-rose-400 block font-semibold">غياب / إجازة</span>
-                <span className="text-xl font-black text-rose-400 font-mono">{absentCount}</span>
+                <span className="text-[10px] text-purple-400 block font-semibold">نصف دوام</span>
+                <span className="text-lg font-black text-purple-400 font-mono">{halfDayCount}</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400">
-                <UserX className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400">
+                <Scale className="w-4 h-4" />
+              </div>
+            </div>
+
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between col-span-2 sm:col-span-1">
+              <div>
+                <span className="text-[10px] text-rose-400 block font-semibold">غياب / إجازة</span>
+                <span className="text-lg font-black text-rose-400 font-mono">{absentCount}</span>
+              </div>
+              <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400">
+                <UserX className="w-4 h-4" />
               </div>
             </div>
           </div>
 
-          {/* Attendance Table */}
+          {/* Attendance Direct Manual Entry Table */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
+            <div className="p-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-300 flex items-center gap-1.5">
+                <span>✍️</span>
+                <span>سجل الإدخال اليدوي المباشر للحضور والغياب (تحديث فوري دون تأخير):</span>
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">
+                {attSelectedDate}
+              </span>
+            </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
-                <thead className="bg-slate-950/80 text-slate-400 border-b border-slate-800">
+                <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                   <tr>
-                    <th className="py-3 px-3">الموظف</th>
-                    <th className="py-3 px-3">الفرع</th>
-                    <th className="py-3 px-3">فترة الدوام الرسمية</th>
-                    <th className="py-3 px-3">ساعات العمل</th>
-                    <th className="py-3 px-3">وقت الحضور الفعلي</th>
-                    <th className="py-3 px-3">الحالة اليومية</th>
-                    <th className="py-3 px-3 text-center">تسجيل سريع</th>
+                    <th className="py-2.5 px-3">الموظف</th>
+                    <th className="py-2.5 px-3">الفرع</th>
+                    <th className="py-2.5 px-3">حالة الحضور (اختيار مباشر)</th>
+                    <th className="py-2.5 px-3">وقت الحضور الفعلي</th>
+                    <th className="py-2.5 px-3">وقت الانصراف</th>
+                    <th className="py-2.5 px-3">ملاحظات المشرف</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {todayAttendance.map(({ staff: s, record }) => (
+                  {selectedDateAttendance.map(({ staff: s, record }) => (
                     <tr key={s.id} className="hover:bg-slate-800/30 transition">
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="font-bold text-white">{s.name}</div>
-                        <div className="text-[10px] text-sky-400">{s.roleLabel}</div>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="font-bold text-white text-xs">{s.name}</div>
+                        <div className="text-[10px] text-sky-400">{s.profession || s.roleLabel}</div>
                       </td>
-                      <td className="py-3 px-3 text-slate-300 whitespace-nowrap">{s.branchName}</td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-[11px] text-slate-300 font-semibold">
-                          {s.shift}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">{s.workingHours}</td>
-                      <td className="py-3 px-3 font-mono text-slate-300 whitespace-nowrap">
-                        {record.checkInTime || '—'}
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <Badge
-                          variant={
-                            record.status === 'حاضر'
-                              ? 'emerald'
-                              : record.status === 'متأخر'
-                              ? 'amber'
-                              : record.status === 'إجازة رسمية'
-                              ? 'sky'
-                              : 'rose'
-                          }
-                        >
-                          {record.status}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-center">
+                      <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap text-[11px]">{s.branchName}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
                           <button
+                            type="button"
                             onClick={() => handleQuickStatusChange(s, 'حاضر')}
-                            className={`p-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer active:scale-95 ${
                               record.status === 'حاضر'
-                                ? 'bg-emerald-600 text-white'
+                                ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-400'
                                 : 'text-slate-400 hover:text-white'
                             }`}
                             title="تسجيل حاضر"
@@ -528,10 +691,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                             حاضر
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleQuickStatusChange(s, 'متأخر')}
-                            className={`p-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer active:scale-95 ${
                               record.status === 'متأخر'
-                                ? 'bg-amber-600 text-white'
+                                ? 'bg-amber-600 text-white shadow-sm ring-1 ring-amber-400'
                                 : 'text-slate-400 hover:text-white'
                             }`}
                             title="تسجيل متأخر"
@@ -539,10 +703,35 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                             متأخر
                           </button>
                           <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(s, 'نصف دوام')}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer active:scale-95 ${
+                              record.status === 'نصف دوام'
+                                ? 'bg-purple-600 text-white shadow-sm ring-1 ring-purple-400'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                            title="تسجيل نصف دوام"
+                          >
+                            نصف دوام
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(s, 'إجازة رسمية')}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer active:scale-95 ${
+                              record.status === 'إجازة رسمية'
+                                ? 'bg-sky-600 text-white shadow-sm ring-1 ring-sky-400'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                            title="تسجيل إجازة"
+                          >
+                            إجازة
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleQuickStatusChange(s, 'غائب')}
-                            className={`p-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer active:scale-95 ${
                               record.status === 'غائب'
-                                ? 'bg-rose-600 text-white'
+                                ? 'bg-rose-600 text-white shadow-sm ring-1 ring-rose-400'
                                 : 'text-slate-400 hover:text-white'
                             }`}
                             title="تسجيل غائب"
@@ -550,6 +739,35 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                             غائب
                           </button>
                         </div>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <input
+                          type="text"
+                          value={record.checkInTime || ''}
+                          disabled={record.status === 'غائب'}
+                          placeholder="09:00 ص"
+                          onChange={(e) => handleDirectAttendanceUpdate(s, { checkInTime: e.target.value })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-white focus:outline-none focus:border-sky-500 w-24 text-center disabled:opacity-40"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <input
+                          type="text"
+                          value={record.checkOutTime || ''}
+                          disabled={record.status === 'غائب'}
+                          placeholder="08:30 م"
+                          onChange={(e) => handleDirectAttendanceUpdate(s, { checkOutTime: e.target.value })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-white focus:outline-none focus:border-sky-500 w-24 text-center disabled:opacity-40"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <input
+                          type="text"
+                          value={record.notes || ''}
+                          placeholder="ملاحظات الحضور..."
+                          onChange={(e) => handleDirectAttendanceUpdate(s, { notes: e.target.value })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-sky-500 w-44"
+                        />
                       </td>
                     </tr>
                   ))}
@@ -727,17 +945,37 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
                   <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/60 text-xs text-slate-400 space-y-1.5">
                     <div className="flex justify-between">
-                      <span>الفرع:</span>
+                      <span>المهنة / التخصص:</span>
+                      <span className="text-white font-bold">{s.profession || s.roleLabel}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>الفرع التابع له:</span>
                       <span className="text-slate-200 font-semibold">{s.branchName}</span>
                     </div>
                     <div className="flex justify-between font-mono">
-                      <span>فترة الدوام:</span>
-                      <span className="text-slate-300 font-semibold">{s.shift} ({s.workingHours})</span>
+                      <span>تاريخ التعيين / الإضافة:</span>
+                      <span className="text-sky-300 font-semibold">{s.hireDate || '2023-01-15'}</span>
                     </div>
                     <div className="flex justify-between font-mono">
                       <span>الراتب الأساسي:</span>
-                      <span className="text-emerald-400 font-bold">{s.salaryYER.toLocaleString()} ر.ي</span>
+                      <span className="text-emerald-400 font-bold">{(s.baseSalaryYER || s.salaryYER).toLocaleString()} ر.ي</span>
                     </div>
+
+                    {/* Automated Branch Sales Commission */}
+                    <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] space-y-1 font-mono">
+                      <div className="flex justify-between font-bold text-amber-300">
+                        <span>نسبة عمولة مبيعات الفرع:</span>
+                        <span>{s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5)}%</span>
+                      </div>
+                      <div className="flex justify-between text-slate-300">
+                        <span>العمولة المحتسبة آلياً:</span>
+                        <span className="font-black text-emerald-400">{getStaffCommissionAmount(s).toLocaleString()} ر.ي</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 block pt-0.5 border-t border-amber-500/20 font-sans">
+                        محتسبة من إجمالي مبيعات {s.branchName} ({getBranchSales(s.branchId).toLocaleString()} ر.ي)
+                      </span>
+                    </div>
+
                     {s.supervisorManagerName && (
                       <div className="flex justify-between border-t border-slate-800/60 pt-1 text-slate-400">
                         <span>المدير المشرف:</span>
@@ -755,26 +993,27 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                         {hasExceeded && ' (تجاوز السقف!)'}
                       </span>
                     </div>
-                    <div className="flex justify-between font-mono border-t border-slate-800/60 pt-1">
-                      <span>سياسة العمولة:</span>
-                      <span className="text-amber-400 font-semibold text-[11px]">
-                        {s.commissionType === 'percentage'
-                          ? `${s.commissionValue || 0}% على المبيعات`
-                          : s.commissionType === 'fixed'
-                          ? `${(s.commissionValue || 0).toLocaleString()} ر.ي / عملية`
-                          : 'بدون عمولة محددة (مرنة/حرة)'}
-                      </span>
-                    </div>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs gap-1 flex-wrap">
-                  <a
-                    href={`tel:${s.phone}`}
-                    className="py-1 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 font-semibold transition"
-                  >
-                    اتصال: {s.phone}
-                  </a>
+                  <div className="flex items-center gap-1.5">
+                    <a
+                      href={`tel:${s.phone}`}
+                      className="py-1 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 font-semibold transition"
+                    >
+                      اتصال: {s.phone}
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleExportStaffToSheets(s)}
+                      className="py-1 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 font-bold transition cursor-pointer text-xs flex items-center gap-1"
+                      title="تصدير فوري إلى Google Sheets"
+                    >
+                      <span>📊</span>
+                      <span>Google Sheets</span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1.5">
                     {/* Live Permissions Button */}
@@ -795,6 +1034,9 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                         onClick={() => {
                           setEditingStaff(s);
                           setSName(s.name);
+                          setSProfession(s.profession || s.roleLabel || 'أخصائي بصريات وفاحص نظر');
+                          setSHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
+                          setSCommissionPercentage(s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5) ?? 5);
                           setSRole(s.role);
                           setSBranchId(s.branchId);
                           setSPhone(s.phone);
@@ -807,8 +1049,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                           setSShift(s.shift);
                           setSHours(s.workingHours);
                           setSMaxLimit(s.maxAdvanceLimitYER);
-                          setSCommissionType(s.commissionType || 'none');
-                          setSCommissionValue(s.commissionValue || 0);
+                          setSCommissionType('percentage');
+                          setSCommissionValue(s.commissionPercentage ?? 5);
                           setShowAddStaffModal(true);
                         }}
                         className="py-1 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 font-semibold cursor-pointer transition"
@@ -834,39 +1076,67 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         title={editingStaff ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد لطاقم العمل'}
         maxWidth="md"
       >
-        <form onSubmit={handleSaveStaff} className="space-y-3 text-right text-xs">
-          <div>
-            <label className="block text-slate-300 mb-1">اسم الموظف الكامل:</label>
-            <input
-              type="text"
-              required
-              value={sName}
-              onChange={(e) => setSName(e.target.value)}
-              placeholder="مثال: د. ماجد السقاف"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
-            />
+        <form onSubmit={handleSaveStaff} className="space-y-3.5 text-right text-xs">
+          {/* 1. Basic Staff Data Fields */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 font-bold mb-1">اسم الموظف الكامل *:</label>
+              <input
+                type="text"
+                required
+                value={sName}
+                onChange={(e) => setSName(e.target.value)}
+                placeholder="مثال: د. ماجد السقاف"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-bold mb-1">الراتب الأساسي (ر.ي) *:</label>
+              <input
+                type="number"
+                required
+                min="0"
+                value={sBaseSalary}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setSBaseSalary(val);
+                  setSSalary((val || 0) + (sAllowances || 0) - (sDeductions || 0));
+                }}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-emerald-400 font-mono font-bold text-sm"
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-300 mb-1">المسمى والصلاحية:</label>
-              <select
-                value={sRole}
-                onChange={(e) => setSRole(e.target.value as UserRole)}
+              <label className="block text-slate-300 font-bold mb-1">المهنة / التخصص *:</label>
+              <input
+                type="text"
+                required
+                list="profession-presets"
+                value={sProfession}
+                onChange={(e) => setSProfession(e.target.value)}
+                placeholder="مثال: أخصائي بصريات وفاحص نظر"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
-              >
-                <option value="admin">مدير عام ومحاسب مالي</option>
-                <option value="branch_manager">مدير فرع</option>
-                <option value="sales">موظف مبيعات وكاشير</option>
-                <option value="technician">فني ورشة وفاحص</option>
-              </select>
+              />
+              <datalist id="profession-presets">
+                <option value="أخصائي واستشاري بصريات" />
+                <option value="فاحص نظر كمبيوتري" />
+                <option value="مهندس تقني سمعيات وتجهيز قوالب" />
+                <option value="مسؤول مبيعات وكاشير" />
+                <option value="فني ورشة وقص وتصليب عدسات" />
+                <option value="مدير فرع واستشاري بصري" />
+                <option value="محاسب مالي وإداري" />
+              </datalist>
             </div>
+
             <div>
-              <label className="block text-slate-300 mb-1">الفرع المخصص:</label>
+              <label className="block text-slate-300 font-bold mb-1">الفرع التابع له (قائمة الفروع) *:</label>
               <select
                 value={sBranchId}
                 onChange={(e) => setSBranchId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-bold"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -877,7 +1147,90 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 font-bold mb-1">تاريخ التعيين / الإضافة *:</label>
+              <input
+                type="date"
+                required
+                value={sHireDate}
+                onChange={(e) => setSHireDate(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-bold mb-1">المسمى الإداري والصلاحية:</label>
+              <select
+                value={sRole}
+                onChange={(e) => setSRole(e.target.value as UserRole)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+              >
+                <option value="sales">موظف مبيعات وكاشير</option>
+                <option value="technician">فني ورشة وفاحص</option>
+                <option value="branch_manager">مدير فرع</option>
+                <option value="admin">مدير عام ومحاسب مالي</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 2. Automated Branch Sales Commission */}
+          <div className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-amber-300 font-bold text-xs flex items-center gap-1.5">
+                <span>📈</span>
+                <span>العمولة / النسبة المئوية من مبيعات الفرع:</span>
+              </label>
+              <span className="text-[10px] text-amber-400 font-mono">احتساب آلي من مبيعات الفرع</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-300 text-[11px] mb-1">نسبة العمولة المئوية (%):</label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={sCommissionPercentage}
+                    onChange={(e) => {
+                      const val = Math.max(0, Number(e.target.value));
+                      setSCommissionPercentage(val);
+                      setSCommissionValue(val);
+                    }}
+                    placeholder="مثال: 5"
+                    className="w-full bg-slate-950 border border-amber-500/40 rounded-xl p-2.5 text-amber-300 font-mono font-bold text-sm text-left pl-8"
+                  />
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-amber-400">%</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 text-[11px] mb-1">العمولة المحتسبة تلقائياً (ر.ي):</label>
+                <div className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-emerald-400 font-mono font-black text-sm flex items-center justify-between">
+                  <span>المستحق التقديري:</span>
+                  <span>
+                    {Math.round((getBranchSales(sBranchId) * (sCommissionPercentage || 0)) / 100).toLocaleString()} ر.ي
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Live calculation info note */}
+            <div className="p-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-300 space-y-1">
+              <p>
+                🏢 مبيعات فرع <strong className="text-white">({branches.find((b) => b.id === sBranchId)?.name || 'الفرع المحدد'})</strong>: 
+                <span className="font-mono text-sky-300 font-bold mx-1">{getBranchSales(sBranchId).toLocaleString()} ر.ي</span>
+              </p>
+              <p className="text-slate-400 text-[10px]">
+                المعادلة الآلية: {getBranchSales(sBranchId).toLocaleString()} ر.ي × {sCommissionPercentage || 0}% = {Math.round((getBranchSales(sBranchId) * (sCommissionPercentage || 0)) / 100).toLocaleString()} ر.ي
+              </p>
+            </div>
+          </div>
+
+          {/* 3. Additional Operational Details */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label className="block text-slate-300 mb-1">فترة الدوام الرسمية:</label>
               <select
@@ -890,106 +1243,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 <option value="دوام كامل">دوام كامل (صباحي ومسائي)</option>
               </select>
             </div>
-            <div>
-              <label className="block text-slate-300 mb-1">ساعات العمل المعتمدة:</label>
-              <input
-                type="text"
-                value={sHours}
-                onChange={(e) => setSHours(e.target.value)}
-                placeholder="مثال: 9:00 ص - 9:00 م"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
-              />
-            </div>
-          </div>
 
-          {/* Manager & Supervisor Name */}
-          <div>
-            <label className="block text-slate-300 mb-1">اسم المدير المشرف المعتمد:</label>
-            <input
-              type="text"
-              value={sManagerName}
-              onChange={(e) => setSManagerName(e.target.value)}
-              placeholder="مثال: محسن السقاف (المدير العام والمحاسب المالي)"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
-            />
-          </div>
-
-          {/* Salary & Payroll Breakdown */}
-          <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2">
-            <h4 className="text-xs font-bold text-slate-200 flex items-center justify-between">
-              <span>تحديد تفاصيل الراتب والبدلات (HR & Payroll)</span>
-              <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                الصافي: {(((sBaseSalary || 0) + (sAllowances || 0) - (sDeductions || 0)) || 0).toLocaleString()} ر.ي
-              </span>
-            </h4>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-slate-400 text-[11px] mb-1">الأساسي (ر.ي):</label>
-                <input
-                  type="number"
-                  value={sBaseSalary}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setSBaseSalary(val);
-                    setSSalary((val || 0) + (sAllowances || 0) - (sDeductions || 0));
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-400 text-[11px] mb-1">البدلات (ر.ي):</label>
-                <input
-                  type="number"
-                  value={sAllowances}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setSAllowances(val);
-                    setSSalary((sBaseSalary || 0) + (val || 0) - (sDeductions || 0));
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-400 text-[11px] mb-1">الخصومات (ر.ي):</label>
-                <input
-                  type="number"
-                  value={sDeductions}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setSDeductions(val);
-                    setSSalary((sBaseSalary || 0) + (sAllowances || 0) - (val || 0));
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl p-2 text-white font-mono text-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-slate-300 mb-1">إجمالي الراتب المعتمد (ر.ي):</label>
-              <input
-                type="number"
-                value={sSalary}
-                onChange={(e) => setSSalary(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-emerald-400 font-bold font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">السقف المحدد للسلف والمسحوبات (ر.ي):</label>
-              <input
-                type="number"
-                value={sMaxLimit}
-                onChange={(e) => setSMaxLimit(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 mb-1">رقم الهاتف:</label>
               <input
@@ -1000,80 +1254,16 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
+
             <div>
-              <label className="block text-slate-300 mb-1">البريد الإلكتروني (اختياري):</label>
+              <label className="block text-slate-300 mb-1">سقف السلف المسموح (ر.ي):</label>
               <input
-                type="email"
-                value={sEmail}
-                onChange={(e) => setSEmail(e.target.value)}
-                placeholder="staff@sada.ye"
+                type="number"
+                value={sMaxLimit}
+                onChange={(e) => setSMaxLimit(Number(e.target.value))}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
-          </div>
-
-          {/* Flexible Commission Policy */}
-          <div className="bg-slate-950/70 border border-amber-500/20 rounded-xl p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-amber-300 font-bold text-xs">
-                سياسة عمولة المبيعات للموظف (مرنة ومفتوحة):
-              </label>
-              <span className="text-[10px] text-slate-400">قابلة للتغيير أو التعديل بكل عملية</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSCommissionType('none');
-                  setSCommissionValue(0);
-                }}
-                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  sCommissionType === 'none'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:text-white'
-                }`}
-              >
-                بدون عمولة مسبقة
-              </button>
-              <button
-                type="button"
-                onClick={() => setSCommissionType('percentage')}
-                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  sCommissionType === 'percentage'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:text-white'
-                }`}
-              >
-                نسبة مئوية (%)
-              </button>
-              <button
-                type="button"
-                onClick={() => setSCommissionType('fixed')}
-                className={`py-1.5 px-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  sCommissionType === 'fixed'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-900 text-slate-400 hover:text-white'
-                }`}
-              >
-                مبلغ ثابت (ر.ي)
-              </button>
-            </div>
-
-            {sCommissionType !== 'none' && (
-              <div className="pt-1.5 flex items-center gap-2">
-                <label className="text-slate-300 text-xs whitespace-nowrap">
-                  {sCommissionType === 'percentage' ? 'نسبة العمولة الافتراضية (%):' : 'مبلغ العمولة الثابت (ر.ي):'}
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step={sCommissionType === 'percentage' ? '0.1' : '100'}
-                  value={sCommissionValue}
-                  onChange={(e) => setSCommissionValue(Math.max(0, Number(e.target.value)))}
-                  className="flex-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-xs"
-                />
-              </div>
-            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">

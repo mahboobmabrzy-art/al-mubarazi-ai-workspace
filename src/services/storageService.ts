@@ -25,7 +25,9 @@ import {
   InsuranceCompanyItem,
   InsuranceClaimRecord,
   ExternalLabOrder,
-  SupplyInvoice
+  SupplyInvoice,
+  AuthUserSession,
+  EndOfDayReport
 } from '../types';
 import {
   SADA_CENTER_INFO,
@@ -83,7 +85,9 @@ export const STORAGE_KEYS = {
   INSURANCE_COMPANIES: 'mabarzi_insurance_companies_v2',
   INSURANCE_CLAIMS: 'mabarzi_insurance_claims_v2',
   LAB_ORDERS: 'mabarzi_lab_orders_v2',
-  SUPPLY_INVOICES: 'mabarzi_supply_invoices_v2'
+  SUPPLY_INVOICES: 'mabarzi_supply_invoices_v2',
+  AUTH_SESSION: 'mabarzi_auth_session_v2',
+  EOD_REPORTS: 'mabarzi_eod_reports_v2'
 };
 
 // IndexedDB Dual Storage Engine
@@ -476,6 +480,33 @@ export const storageService = {
   },
   saveSupplyInvoices(invoices: SupplyInvoice[]): boolean {
     return safeSet(STORAGE_KEYS.SUPPLY_INVOICES, invoices);
+  },
+
+  getAuthSession(): AuthUserSession {
+    return safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
+      email: 'mahboobmabrzy@gmail.com',
+      name: 'محبوب المبرزي (المدير العام والمحاسب المالي)',
+      role: 'admin',
+      branchId: 'all',
+      branchName: 'كافة الفروع والإدارات',
+      token: 'master-token-mabarzi',
+      loginTime: new Date().toISOString()
+    });
+  },
+  saveAuthSession(session: AuthUserSession): boolean {
+    return safeSet(STORAGE_KEYS.AUTH_SESSION, session);
+  },
+
+  getEndOfDayReports(): EndOfDayReport[] {
+    return safeGet<EndOfDayReport[]>(STORAGE_KEYS.EOD_REPORTS, []);
+  },
+  saveEndOfDayReports(reports: EndOfDayReport[]): boolean {
+    return safeSet(STORAGE_KEYS.EOD_REPORTS, reports);
+  },
+  addEndOfDayReport(report: EndOfDayReport): boolean {
+    const existing = this.getEndOfDayReports();
+    const updated = [report, ...existing.filter((r) => r.id !== report.id)];
+    return this.saveEndOfDayReports(updated);
   },
 
   // Reset only master dropdowns to clean dynamic state (without deleting business data)

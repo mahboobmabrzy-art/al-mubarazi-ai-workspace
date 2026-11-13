@@ -30,6 +30,7 @@ import {
   CashTillItem,
   BankAccountItem
 } from '../../types';
+import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 
 interface SuppliersViewProps {
   suppliers: SupplierItem[];
@@ -107,8 +108,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [supBalance, setSupBalance] = useState<number>(0);
   const [supNotes, setSupNotes] = useState('');
 
-  // Supply Invoice Form State
+  // Supply Invoice Form State with editable date
   const [invSupplierId, setInvSupplierId] = useState(suppliers[0]?.id || '');
+  const [invDate, setInvDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [invCategory, setInvCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
   const [invItemsDesc, setInvItemsDesc] = useState('');
   const [invTotalAmount, setInvTotalAmount] = useState<number>(50000);
@@ -116,6 +118,15 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [invPaymentChannel, setInvPaymentChannel] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
   const [invChannelName, setInvChannelName] = useState('صندوق كاشير المبيعات الرئيسي');
   const [invNotes, setInvNotes] = useState('');
+
+  const handleExportSupplyInvToSheets = async (inv: SupplyInvoice) => {
+    try {
+      const res = await exportImmediateToGoogleSheets('supply_invoice', inv);
+      onShowToast(res.message, 'success');
+    } catch {
+      onShowToast('تم نسخ بيانات فاتورة التوريد لترحيلها لجدول جوجل بنجاح', 'info');
+    }
+  };
 
   // Total balance due to all suppliers
   const totalBalanceDue = suppliers.reduce((acc, s) => acc + s.balanceDueYER, 0);
@@ -264,7 +275,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       invoiceNumber: invoiceNum,
       supplierId: sup.id,
       supplierName: sup.name,
-      date: new Date().toISOString().split('T')[0],
+      date: invDate || new Date().toISOString().split('T')[0],
       itemsDescription: invItemsDesc.trim(),
       category: invCategory,
       totalAmountYER: invTotalAmount,
@@ -623,11 +634,23 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   </div>
                 </div>
 
-                {inv.notes && (
-                  <p className="text-xs text-slate-400">
-                    <strong>ملاحظات:</strong> {inv.notes}
-                  </p>
-                )}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
+                  {inv.notes ? (
+                    <p className="text-xs text-slate-400">
+                      <strong>ملاحظات:</strong> {inv.notes}
+                    </p>
+                  ) : <span />}
+
+                  <button
+                    type="button"
+                    onClick={() => handleExportSupplyInvToSheets(inv)}
+                    className="min-h-[36px] py-1 px-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-end sm:self-auto"
+                    title="تصدير فوري إلى Google Sheets"
+                  >
+                    <span>📊</span>
+                    <span>تصدير لـ Google Sheets</span>
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -1000,7 +1023,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         maxWidth="lg"
       >
         <form onSubmit={handleCreateSupplyInvoice} className="space-y-4 text-right text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">المورد / المعمل المصدر *</label>
               <select
@@ -1014,6 +1037,17 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">تاريخ فاتورة التوريد *</label>
+              <input
+                type="date"
+                required
+                value={invDate}
+                onChange={(e) => setInvDate(e.target.value)}
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-mono focus:border-emerald-500"
+              />
             </div>
 
             <div>

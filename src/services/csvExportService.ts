@@ -324,3 +324,84 @@ export function generateCombinedFinancialCSV(
     txCSV
   ].join('\r\n');
 }
+
+/**
+ * Standard Chart of Accounts Mapping for Yemen Desktop ERPs
+ * (OnyxPro / YemenSoft / Al-Motakamel)
+ */
+export const ERP_CHART_OF_ACCOUNTS = {
+  CASH_DRAWER: { code: '1111', name: 'الصندوق الرئيسي وصناديق الفروع' },
+  BANK_ACCOUNTS: { code: '1112', name: 'الحسابات المصرفية (الكريمي/التضامن)' },
+  CUSTOMERS_RECEIVABLE: { code: '1121', name: 'العملاء والمدينون (الذمم المدينة)' },
+  INSURANCE_RECEIVABLE: { code: '1122', name: 'شركات التأمين الطبي ومطالبات البصريات' },
+  SUPPLIERS_PAYABLE: { code: '2111', name: 'الموردون والذمم الدائنة' },
+  SALES_OPTICS: { code: '4111', name: 'إيرادات مبيعات النظارات والعدسات الطبية' },
+  SALES_AUDIOLOGY: { code: '4112', name: 'إيرادات مبيعات السماعات ومستلزمات السمع' },
+  SALES_SERVICES: { code: '4113', name: 'إيرادات خدمات الفحص والصيانة' },
+  OPERATIONAL_EXPENSES: { code: '5111', name: 'مصروفات تشغيلية وإيجارات ونثريات' },
+  STAFF_ADVANCES: { code: '1131', name: 'سلف العاملين ومسحوبات الشركاء' }
+};
+
+/**
+ * Generates Standard Double-Entry ERP Journal Entries CSV
+ * Format: [رقم الحساب | مدين | دائن | البيان]
+ * Compatible directly with OnyxPro, YemenSoft, Al-Motakamel
+ */
+export function generateDesktopERPJournalCSV(
+  invoices: InvoiceRecord[],
+  expenses: ExpenseItem[],
+  branchName: string = 'كافة الفروع'
+): string {
+  const headers = ['رقم الحساب', 'مدين', 'دائن', 'البيان'];
+  const rows: (string | number)[][] = [];
+
+  // 1. Convert Invoices to standard double-entry journal lines
+  invoices.forEach((inv) => {
+    const isAudiology = inv.isAudiologyOrder || inv.items.some((it) => it.productName.includes('سماع'));
+    const salesAccountCode = isAudiology ? ERP_CHART_OF_ACCOUNTS.SALES_AUDIOLOGY.code : ERP_CHART_OF_ACCOUNTS.SALES_OPTICS.code;
+    const invDesc = `فاتورة مبيعات ${inv.invoiceNumber} - العميل: ${inv.customerName} (${inv.branchName || branchName})`;
+
+    // Case A: Cash Sales
+    if (inv.paidYER > 0 && inv.remainingYER <= 0) {
+      // Debit Cash
+      rows.push([ERP_CHART_OF_ACCOUNTS.CASH_DRAWER.code, inv.paidYER, 0, `${invDesc} - سداد نقدي كامل`]);
+      // Credit Sales
+      rows.push([salesAccountCode, 0, inv.paidYER, `${invDesc} - إيراد مبيعات`]);
+    }
+    // Case B: Credit / Partial Debt Sales
+    else if (inv.remainingYER > 0 && !inv.isInsuranceOrder) {
+      // Debit Cash (if partial payment)
+      if (inv.paidYER > 0) {
+        rows.push([ERP_CHART_OF_ACCOUNTS.CASH_DRAWER.code, inv.paidYER, 0, `${invDesc} - دفعة مقدمة نقدية`]);
+      }
+      // Debit Customer Receivables for remaining
+      rows.push([ERP_CHART_OF_ACCOUNTS.CUSTOMERS_RECEIVABLE.code, inv.remainingYER, 0, `${invDesc} - متبقي ذمة آجلة`]);
+      // Credit Sales Total
+      rows.push([salesAccountCode, 0, inv.totalYER, `${invDesc} - إيراد مبيعات`]);
+    }
+    // Case C: Insurance Sales
+    else if (inv.isInsuranceOrder) {
+      const copayPaid = inv.paidYER;
+      const claimAmount = inv.remainingYER > 0 ? inv.remainingYER : (inv.totalYER - copayPaid);
+
+      if (copayPaid > 0) {
+        rows.push([ERP_CHART_OF_ACCOUNTS.CASH_DRAWER.code, copayPaid, 0, `${invDesc} - تحمل المريض نقداً`]);
+      }
+      if (claimAmount > 0) {
+        rows.push([ERP_CHART_OF_ACCOUNTS.INSURANCE_RECEIVABLE.code, claimAmount, 0, `${invDesc} - مطالبة تأمين مستحقة`]);
+      }
+      rows.push([salesAccountCode, 0, inv.totalYER, `${invDesc} - إجمالي إيراد خدمة التأمين`]);
+    }
+  });
+
+  // 2. Convert Expenses to standard double-entry journal lines
+  expenses.forEach((exp) => {
+    const expDesc = `سند صرف ${exp.id} - ${exp.category}: ${exp.title} (${exp.branchName || branchName})`;
+    // Debit Expenses Account
+    rows.push([ERP_CHART_OF_ACCOUNTS.OPERATIONAL_EXPENSES.code, exp.amountYER, 0, expDesc]);
+    // Credit Cash Drawer
+    rows.push([ERP_CHART_OF_ACCOUNTS.CASH_DRAWER.code, 0, exp.amountYER, `${expDesc} - منصرف من ${exp.paidFromChannel}`]);
+  });
+
+  return buildCSV(headers, rows);
+}

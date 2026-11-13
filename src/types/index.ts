@@ -315,12 +315,15 @@ export interface StaffMember {
   name: string;
   role: UserRole;
   roleLabel: string;
+  profession?: string; // المهنة (أخصائي بصريات، مهندس سمعيات، كاشير ومبيعات، فني ورشة...)
+  hireDate?: string; // تاريخ التعيين / الإضافة
   branchId: string;
   branchName: string;
   phone: string;
   email?: string;
   salaryYER: number;
   baseSalaryYER?: number;
+  commissionPercentage?: number; // نسبة العمولة المئوية المحتسبة من مبيعات الفرع
   allowancesYER?: number;
   deductionsYER?: number;
   supervisorManagerName?: string; // اسم المدير المشرف المعتمد
@@ -343,7 +346,7 @@ export interface StaffAttendanceRecord {
   branchName: string;
   date: string;
   shift: StaffShift;
-  status: 'حاضر' | 'متأخر' | 'غائب' | 'إجازة رسمية';
+  status: 'حاضر' | 'متأخر' | 'نصف دوام' | 'غائب' | 'إجازة رسمية';
   checkInTime?: string;
   checkOutTime?: string;
   notes?: string;
@@ -551,5 +554,78 @@ export interface SupplyInvoice {
   branchName: string;
   notes?: string;
   createdAt: string;
+}
+
+// ----------------------------------------------------
+// Auth User Session & RBAC Profiles
+// ----------------------------------------------------
+export interface AuthUserSession {
+  email: string;
+  name: string;
+  role: UserRole;
+  branchId: string;
+  branchName: string;
+  token?: string;
+  loginTime: string;
+}
+
+// ----------------------------------------------------
+// End of Day (EOD) Reconciliation & Shift Closing Report
+// ----------------------------------------------------
+export interface EndOfDayReport {
+  id: string;
+  reportNumber: string;
+  date: string;
+  branchId: string;
+  branchName: string;
+  cashierName: string;
+  cashierEmail: string;
+
+  // 1. Sales Breakdown
+  totalSalesYER: number;
+  cashSalesYER: number;
+  creditSalesYER: number;
+  insuranceSalesYER: number;
+  installmentsSalesYER: number;
+  invoicesCount: number;
+
+  // 2. Receipts & Expenses
+  receiptsCollectedYER: number;
+  receiptsCount: number;
+  expensesPaidYER: number;
+  expensesCount: number;
+  netCashFlowYER: number;
+
+  // 3. Purchases & Supplier Obligations
+  supplyPurchasesYER: number;
+  supplyPaidYER: number;
+  supplyRemainingDueYER: number;
+
+  // 4. Cash Till Reconciliation
+  openingBalanceYER: number;
+  expectedDrawerCashYER: number;
+  actualCountedCashYER: number;
+  cashVarianceYER: number;
+  varianceStatus: 'مطابق تماماً' | 'عجز نقدي' | 'فائض نقدي';
+
+  notes?: string;
+  syncedToGoogleSheets: boolean;
+  syncedAt?: string;
+  createdAt: string;
+}
+
+// ----------------------------------------------------
+// Desktop ERP Journal Entries (قيود محاسبية معيارية)
+// [رقم الحساب | مدين | دائن | البيان]
+// ----------------------------------------------------
+export interface ERPJournalEntry {
+  accountNumber: string;
+  accountName: string;
+  debitYER: number;
+  creditYER: number;
+  description: string;
+  referenceNumber: string;
+  date: string;
+  branchName?: string;
 }
 

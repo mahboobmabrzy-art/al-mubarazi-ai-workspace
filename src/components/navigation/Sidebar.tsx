@@ -16,7 +16,7 @@ import {
   UserCheck,
   ShieldAlert
 } from 'lucide-react';
-import { AppNavTab, UserRole, CenterInfo } from '../../types';
+import { AppNavTab, UserRole, CenterInfo, AuthUserSession } from '../../types';
 
 interface SidebarProps {
   currentTab: AppNavTab;
@@ -30,6 +30,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   alertsCount?: number;
   onOpenAuditModal?: () => void;
+  authSession?: AuthUserSession;
+  onOpenAuthModal?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -43,7 +45,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen,
   onCloseMobile,
   alertsCount = 0,
-  onOpenAuditModal
+  onOpenAuditModal,
+  authSession,
+  onOpenAuthModal
 }) => {
   // Navigation tabs definitions
   const NAV_ITEMS: {
@@ -66,28 +70,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'الموردون والمشتريات',
       englishKey: 'Suppliers Management',
       icon: <Truck className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin', 'branch_manager']
     },
     {
       id: 'expenses',
       label: 'المصروفات',
       englishKey: 'Expenses',
       icon: <Wrench className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin', 'branch_manager', 'technician']
     },
     {
       id: 'dashboard',
       label: 'لوحة التحكم',
       englishKey: 'Control Dashboard',
       icon: <LayoutDashboard className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin', 'branch_manager']
+    },
+    {
+      id: 'staff',
+      label: 'الموظفون والحضور والغياب',
+      englishKey: 'Staff & Attendance',
+      icon: <Users className="w-5 h-5 shrink-0" />,
+      roles: ['admin', 'branch_manager']
     },
     {
       id: 'settings',
       label: 'الإعدادات',
       englishKey: 'Settings',
       icon: <Settings className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin']
     }
   ];
 
@@ -168,8 +179,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Active User Role Indicator */}
           {(!isCollapsed || isMobileOpen) && (
-            <div className="p-3 mx-3 mt-3 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-right">
-              <div className="flex items-center justify-between mb-1">
+            <div className="p-3 mx-3 mt-3 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-right space-y-1.5">
+              <div className="flex items-center justify-between">
                 <span className="text-[10px] text-slate-400 flex items-center gap-1 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
                   الصلاحية الحالية:
@@ -181,9 +192,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span className="truncate">محسن السقاف (المحاسب)</span>
+                <span className="truncate font-bold">{authSession?.name || 'محبوب المبرزي (المدير العام)'}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">متصل</span>
               </div>
+              {authSession?.email && (
+                <div className="text-[10px] font-mono text-sky-400 truncate">
+                  {authSession.email}
+                </div>
+              )}
+              {onOpenAuthModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAuthModal();
+                    onCloseMobile();
+                  }}
+                  className="w-full mt-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 transition cursor-pointer"
+                >
+                  🔐 تبديل الحساب / تسجيل الدخول
+                </button>
+              )}
             </div>
           )}
 

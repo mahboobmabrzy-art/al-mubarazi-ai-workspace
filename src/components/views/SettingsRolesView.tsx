@@ -79,6 +79,7 @@ interface SettingsRolesViewProps {
   onAddCustomerGroup?: (g: CustomerGroupItem) => void;
   onUpdateCustomerGroup?: (g: CustomerGroupItem) => void;
   onDeleteCustomerGroup?: (id: string) => void;
+  onOpenAttendanceView?: () => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -114,7 +115,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   customerGroups = [],
   onAddCustomerGroup,
   onUpdateCustomerGroup,
-  onDeleteCustomerGroup
+  onDeleteCustomerGroup,
+  onOpenAttendanceView
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
 
@@ -160,6 +162,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [showStaffModal, setShowStaffModal] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [staffName, setStaffName] = useState('');
+  const [staffProfession, setStaffProfession] = useState('أخصائي بصريات وفاحص نظر');
+  const [staffHireDate, setStaffHireDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [staffCommissionPercentage, setStaffCommissionPercentage] = useState<number>(5);
   const [staffRole, setStaffRole] = useState<UserRole>('sales');
   const [staffRoleLabel, setStaffRoleLabel] = useState('مسؤول مبيعات وكاشير');
   const [staffBranchId, setStaffBranchId] = useState(branches[0]?.id || 'br-mabarzi-main');
@@ -345,10 +350,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         name: staffName.trim(),
         role: staffRole,
         roleLabel: staffRoleLabel,
+        profession: staffProfession.trim() || staffRoleLabel,
+        hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
         branchId: b ? b.id : editingStaff.branchId,
         branchName: b ? b.name : editingStaff.branchName,
         phone: staffPhone.trim(),
         salaryYER: staffSalary,
+        baseSalaryYER: staffSalary,
+        commissionPercentage: staffCommissionPercentage,
         shift: staffShift,
         workingHours: staffHours,
         maxAdvanceLimitYER: staffAdvanceLimit
@@ -360,10 +369,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         name: staffName.trim(),
         role: staffRole,
         roleLabel: staffRoleLabel,
+        profession: staffProfession.trim() || staffRoleLabel,
+        hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
         branchId: b ? b.id : 'br-mabarzi-main',
         branchName: b ? b.name : 'المركز الرئيسي - شارع الزبيري',
         phone: staffPhone.trim() || '770000000',
         salaryYER: staffSalary,
+        baseSalaryYER: staffSalary,
+        commissionPercentage: staffCommissionPercentage,
         shift: staffShift,
         workingHours: staffHours,
         maxAdvanceLimitYER: staffAdvanceLimit,
@@ -1028,20 +1041,33 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingStaff(null);
-                  setStaffName('');
-                  setStaffPhone('');
-                  setStaffSalary(180000);
-                  setShowStaffModal(true);
-                }}
-                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>+ إضافة موظف جديد</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenAttendanceView && (
+                  <button
+                    type="button"
+                    onClick={onOpenAttendanceView}
+                    className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                  >
+                    <span>✍️</span>
+                    <span>سجل الحضور والغياب (إدخال يدوي)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingStaff(null);
+                    setStaffName('');
+                    setStaffPhone('');
+                    setStaffSalary(180000);
+                    setShowStaffModal(true);
+                  }}
+                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ إضافة موظف جديد</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1512,7 +1538,32 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">الراتب الشهري (ر.ي):</label>
+                <label className="block text-slate-300 font-semibold mb-1">المهنة / التخصص:</label>
+                <input
+                  type="text"
+                  required
+                  value={staffProfession}
+                  onChange={(e) => setStaffProfession(e.target.value)}
+                  placeholder="أخصائي بصريات / مهندس سمعيات"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">تاريخ التعيين / الإضافة:</label>
+                <input
+                  type="date"
+                  required
+                  value={staffHireDate}
+                  onChange={(e) => setStaffHireDate(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">الراتب الأساسي (ر.ي):</label>
                 <input
                   type="number"
                   value={staffSalary}
@@ -1522,12 +1573,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">حد السلفة المسموح (ر.ي):</label>
+                <label className="block text-slate-300 font-semibold mb-1">عمولة مبيعات الفرع (%):</label>
                 <input
                   type="number"
-                  value={staffAdvanceLimit}
-                  onChange={(e) => setStaffAdvanceLimit(Number(e.target.value) || 0)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={staffCommissionPercentage}
+                  onChange={(e) => setStaffCommissionPercentage(Math.max(0, Number(e.target.value)))}
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-amber-300 font-mono font-bold"
                 />
               </div>
             </div>

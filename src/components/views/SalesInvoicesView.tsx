@@ -35,6 +35,7 @@ import { WhatsAppShareModal, WhatsAppTemplateType } from '../modals/WhatsAppShar
 import { InstallmentsReminderCenterModal } from '../modals/InstallmentsReminderCenterModal';
 import { BarcodeCameraScannerModal } from '../modals/BarcodeCameraScannerModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
+import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   InvoiceRecord,
   ProductItem,
@@ -101,6 +102,8 @@ interface SalesInvoicesViewProps {
     notes?: string
   ) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onOpenEndOfDayModal?: () => void;
+  onOpenReceiptModal?: () => void;
 }
 
 // Fast Touch Quick-Tap Presets for Fast Mobile POS Sales
@@ -152,7 +155,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onDeleteProduct,
   onAddBankDeposit,
   onPayInstallment,
-  onShowToast
+  onShowToast,
+  onOpenEndOfDayModal,
+  onOpenReceiptModal
 }) => {
   // Filters (نقداً / أجل / دفعات مجدولة / تأمين)
   const [searchTerm, setSearchTerm] = useState('');
@@ -830,7 +835,7 @@ ${itemsText}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {quickSalesFilter !== 'all' && (
               <button
                 type="button"
@@ -838,6 +843,19 @@ ${itemsText}
                 className="text-xs text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 transition cursor-pointer"
               >
                 إلغاء التصفية (عرض الكل)
+              </button>
+            )}
+
+            {/* Quick Branch Receipt Voucher Button */}
+            {onOpenReceiptModal && (
+              <button
+                type="button"
+                onClick={onOpenReceiptModal}
+                className="py-1.5 px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                title="إصدار سند قبض نقدي/بنكي للفرع (اختصار: F4)"
+              >
+                <span>💵</span>
+                <span>سند قبض</span>
               </button>
             )}
 
@@ -856,6 +874,19 @@ ${itemsText}
                 </span>
               )}
             </button>
+
+            {/* End of Day Shift Close Button */}
+            {onOpenEndOfDayModal && (
+              <button
+                type="button"
+                onClick={onOpenEndOfDayModal}
+                className="py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
+              >
+                <span>🌙</span>
+                <span className="hidden sm:inline">إغلاق وترحيل الدوام</span>
+              </button>
+            )}
 
             {/* Export Accounting Data to Excel (CSV) */}
             <button
@@ -1285,6 +1316,24 @@ ${itemsText}
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>السند الحراري</span>
+                  </button>
+
+                  {/* Immediate Google Sheets Export */}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await exportImmediateToGoogleSheets('invoice', inv);
+                        onShowToast(res.message, 'success');
+                      } catch {
+                        onShowToast('تم نسخ بيانات الفاتورة للحافظة لترحيلها لجدول جوجل بنجاح', 'info');
+                      }
+                    }}
+                    className="min-h-[38px] px-3 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    title="تصدير فوري ومباشر إلى Google Sheets"
+                  >
+                    <span>📊</span>
+                    <span>Google Sheets</span>
                   </button>
                 </div>
               </div>

@@ -23,8 +23,10 @@ import {
   CurrencyConfig,
   CurrencyCode,
   CenterInfo,
-  InvoiceRecord
+  InvoiceRecord,
+  UserRole
 } from '../../types';
+import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 
 interface ReceiptVoucherModalProps {
   isOpen: boolean;
@@ -38,6 +40,8 @@ interface ReceiptVoucherModalProps {
   activeCurrency: CurrencyCode;
   center: CenterInfo;
   initialVoucher?: ReceiptVoucher | null;
+  currentUserRole?: UserRole;
+  lockedBranchId?: string;
   onAddReceipt: (voucher: ReceiptVoucher) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -54,9 +58,20 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   activeCurrency,
   center,
   initialVoucher = null,
+  currentUserRole = 'admin',
+  lockedBranchId = 'all',
   onAddReceipt,
   onShowToast
 }) => {
+  const isCashierRestricted = currentUserRole === 'sales' && lockedBranchId !== 'all';
+  const allowedBranches = isCashierRestricted
+    ? branches.filter((b) => b.id === lockedBranchId)
+    : branches;
+  const lockedBranchName = allowedBranches[0]?.name || '';
+  const allowedCashTills = isCashierRestricted
+    ? cashTills.filter((t) => t.branchId === lockedBranchId)
+    : cashTills;
+
   const [activeSubTab, setActiveSubTab] = useState<'create' | 'list'>('create');
   const [searchQuery, setSearchQuery] = useState('');
   const [printableVoucher, setPrintableVoucher] = useState<ReceiptVoucher | null>(null);
@@ -69,19 +84,40 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     }
   }, [initialVoucher, isOpen]);
 
-  // Form State for New Receipt Voucher
+  // Form State for New Receipt Voucher with custom editable date
   const [voucherType, setVoucherType] = useState<'قبض' | 'صرف'>('قبض');
+  const [voucherDate, setVoucherDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [partyName, setPartyName] = useState('');
   const [amount, setAmount] = useState<number>(0);
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(activeCurrency);
   const [voucherCategory, setVoucherCategory] = useState<ReceiptVoucher['category']>('مبيعات نظارات');
-  const [selectedBranchId, setSelectedBranchId] = useState(branches[0]?.id || '');
+  const [selectedBranchId, setSelectedBranchId] = useState(
+    isCashierRestricted ? lockedBranchId : (branches[0]?.id || '')
+  );
   const [channelType, setChannelType] = useState<'till' | 'bank'>('till');
-  const [selectedTillId, setSelectedTillId] = useState(cashTills[0]?.id || '');
+  const [selectedTillId, setSelectedTillId] = useState(allowedCashTills[0]?.id || cashTills[0]?.id || '');
   const [selectedBankId, setSelectedBankId] = useState(bankAccounts[0]?.id || '');
   const [receivedBy, setReceivedBy] = useState('أمين الصندوق - المبرزي');
   const [referenceInv, setReferenceInv] = useState('');
   const [notes, setNotes] = useState('');
+
+  React.useEffect(() => {
+    if (isCashierRestricted) {
+      setVoucherType('قبض');
+      setSelectedBranchId(lockedBranchId);
+      const branchTill = cashTills.find((t) => t.branchId === lockedBranchId);
+      if (branchTill) setSelectedTillId(branchTill.id);
+    }
+  }, [isCashierRestricted, lockedBranchId, cashTills, isOpen]);
+
+  const handleExportVoucherToSheets = async (v: ReceiptVoucher) => {
+    try {
+      const res = await exportImmediateToGoogleSheets('receipt', v);
+      onShowToast(res.message, 'success');
+    } catch {
+      onShowToast('تم نسخ بيانات السند لترحيلها لجدول جوجل بنجاح', 'info');
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -107,7 +143,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     const newVoucher: ReceiptVoucher = {
       id: `rcv-${Date.now()}`,
       voucherNumber: `${voucherType === 'قبض' ? 'RCV' : 'PAY'}-2026-${Math.floor(100 + Math.random() * 900)}`,
-      date: new Date().toISOString().slice(0, 10),
+      date: voucherDate || new Date().toISOString().slice(0, 10),
       type: voucherType,
       partyName: partyName.trim(),
       amountYER: amountInYER,
@@ -136,6 +172,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   };
 
   const filteredReceipts = receipts.filter((r) => {
+    if (isCashierRestricted && lockedBranchName && r.branchName && r.branchName !== lockedBranchName) {
+      return false;
+    }
     const q = searchQuery.toLowerCase();
     return (
       r.voucherNumber.toLowerCase().includes(q) ||
@@ -229,17 +268,29 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
         {/* 1. Create Receipt Voucher Form */}
         {activeSubTab === 'create' && (
           <form onSubmit={handleCreateVoucher} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className="text-[11px] text-slate-400 font-bold block mb-1">نوع السند:</label>
                 <select
                   value={voucherType}
+                  disabled={isCashierRestricted}
                   onChange={(e) => setVoucherType(e.target.value as any)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold"
+                  className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold ${isCashierRestricted ? 'opacity-80 cursor-not-allowed' : ''}`}
                 >
                   <option value="قبض">سند قبض (استلام نقدية)</option>
-                  <option value="صرف">سند صرف (دفع نقدية)</option>
+                  {!isCashierRestricted && <option value="صرف">سند صرف (دفع نقدية)</option>}
                 </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 font-bold block mb-1">تاريخ السند:</label>
+                <input
+                  type="date"
+                  required
+                  value={voucherDate}
+                  onChange={(e) => setVoucherDate(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono focus:border-sky-500"
+                />
               </div>
 
               <div className="sm:col-span-2">
@@ -285,13 +336,16 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 font-bold block mb-1">الفرع المنفذ:</label>
+                <label className="text-[11px] text-slate-400 font-bold block mb-1">
+                  الفرع المنفذ: {isCashierRestricted && <span className="text-amber-400">(مقيد بالفرع 🔒)</span>}
+                </label>
                 <select
                   value={selectedBranchId}
+                  disabled={isCashierRestricted}
                   onChange={(e) => setSelectedBranchId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold"
+                  className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold ${isCashierRestricted ? 'opacity-80 cursor-not-allowed border-amber-500/40' : ''}`}
                 >
-                  {branches.map((b) => (
+                  {allowedBranches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
                     </option>
@@ -362,7 +416,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     onChange={(e) => setSelectedTillId(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold"
                   >
-                    {cashTills.map((t) => (
+                    {allowedCashTills.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
@@ -533,13 +587,23 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                         <td className="p-2.5 text-slate-300">{rcv.branchName || 'المركز الرئيسي'}</td>
                         <td className="p-2.5 text-slate-400">{rcv.category}</td>
                         <td className="p-2.5 text-center">
-                          <button
-                            onClick={() => setPrintableVoucher(rcv)}
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
-                            title="معاينة وطباعة السند"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleExportVoucherToSheets(rcv)}
+                              className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer text-xs"
+                              title="📊 تصدير فوري إلى Google Sheets"
+                            >
+                              📊
+                            </button>
+                            <button
+                              onClick={() => setPrintableVoucher(rcv)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
+                              title="معاينة وطباعة السند"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -640,8 +704,17 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
+                  type="button"
+                  onClick={() => handleExportVoucherToSheets(printableVoucher)}
+                  className="py-1.5 px-3 rounded-xl bg-emerald-700/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  title="تصدير فوري إلى Google Sheets"
+                >
+                  <span>📊</span>
+                  <span>تصدير لـ Google Sheets</span>
+                </button>
+                <button
                   onClick={() => setPrintableVoucher(null)}
-                  className="py-1.5 px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                  className="py-1.5 px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
                 >
                   إغلاق
                 </button>
