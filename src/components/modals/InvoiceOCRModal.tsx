@@ -17,6 +17,7 @@ import {
   Building2
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { NumericInput } from '../ui/NumericInput';
 import { ProductItem, BranchItem } from '../../types';
 
 export interface ExtractedInvoiceData {
@@ -311,29 +312,29 @@ export const InvoiceOCRModal: React.FC<InvoiceOCRModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div>
                         <label className="text-[11px] text-slate-400 block mb-1">المبلغ الإجمالي (ر.ي):</label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={extractedData.totalAmountYER}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             setExtractedData({
                               ...extractedData,
-                              totalAmountYER: parseFloat(e.target.value) || 0
+                              totalAmountYER: v
                             })
                           }
+                          min={0}
                           className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono font-black text-emerald-400"
                         />
                       </div>
                       <div>
                         <label className="text-[11px] text-slate-400 block mb-1">المبلغ الواصل (ر.ي):</label>
-                        <input
-                          type="number"
+                        <NumericInput
                           value={extractedData.paidAmountYER}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             setExtractedData({
                               ...extractedData,
-                              paidAmountYER: parseFloat(e.target.value) || 0
+                              paidAmountYER: v
                             })
                           }
+                          min={0}
                           className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono font-black text-sky-400"
                         />
                       </div>

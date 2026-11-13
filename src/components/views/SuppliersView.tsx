@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   SupplierItem,
@@ -200,8 +201,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
   const handleSendLabOrderWhatsApp = (order: ExternalLabOrder) => {
     const rawPhone = order.patientPhone?.replace(/\D/g, '') || '';
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : '967770375650';
-    const message = `مرحباً أستاذ/ة: ${order.patientName} الكريم 🌸\n\nنود إفادتكم من *${center.name}* (صنعاء - شارع الزبيري) بخصوص طلبيتكم لتصنيع: *${order.lensType}*:\n\n📌 رقم أمر التشغيل: *${order.orderNumber}*\n📌 حالة الطلبية الحالية: *${order.status}*\n📅 موعد التسليم المحدد: *${order.expectedDeliveryDate}*\n\n💰 الحساب المالي:\n• إجمالي الطلبية: ${order.priceYER.toLocaleString()} ر.ي\n• الواصل: ${order.paidYER.toLocaleString()} ر.ي\n• المتبقي: ${order.remainingYER.toLocaleString()} ر.ي\n\nنحرص على دقة فحصكم وتسليمكم في الموعد بدون أي تأخير.\nللاستفسار: ${center.phone}`;
+    const fallbackWa = (center.whatsapp || center.phone).replace(/\D/g, '') || '967770375650';
+    const fullFallbackWa = fallbackWa.startsWith('967') ? fallbackWa : `967${fallbackWa}`;
+    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : fullFallbackWa;
+    const message = `مرحباً أستاذ/ة: ${order.patientName} الكريم 🌸\n\nنود إفادتكم من *${center.name}* (${center.address}) بخصوص طلبيتكم لتصنيع: *${order.lensType}*:\n\n📌 رقم أمر التشغيل: *${order.orderNumber}*\n📌 حالة الطلبية الحالية: *${order.status}*\n📅 موعد التسليم المحدد: *${order.expectedDeliveryDate}*\n\n💰 الحساب المالي:\n• إجمالي الطلبية: ${order.priceYER.toLocaleString()} ر.ي\n• الواصل: ${order.paidYER.toLocaleString()} ر.ي\n• المتبقي: ${order.remainingYER.toLocaleString()} ر.ي\n\nنحرص على دقة فحصكم وتسليمكم في الموعد بدون أي تأخير.\nللاستفسار: ${center.phone}`;
     window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank');
     onShowToast(`تم فتح واتساب لإرسال إشعار متابعة الطلبية للعميل ${order.patientName}`, 'info');
   };
@@ -972,10 +975,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">الرصيد الافتتاحي المستحق (ر.ي):</label>
-              <input
-                type="number"
-                value={supBalance || ''}
-                onChange={(e) => setSupBalance(Number(e.target.value) || 0)}
+              <NumericInput
+                min={0}
+                value={supBalance}
+                onValueChange={setSupBalance}
                 placeholder="0"
                 className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 text-sm"
               />
@@ -1078,23 +1081,21 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">إجمالي الفاتورة (ر.ي) *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min="1"
+                min={1}
                 value={invTotalAmount}
-                onChange={(e) => setInvTotalAmount(Number(e.target.value) || 0)}
+                onValueChange={setInvTotalAmount}
                 className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-base font-bold text-center"
               />
             </div>
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">المبلغ المسدد نقداً/بنكياً</label>
-              <input
-                type="number"
-                min="0"
+              <NumericInput
+                min={0}
                 value={invPaidAmount}
-                onChange={(e) => setInvPaidAmount(Number(e.target.value) || 0)}
+                onValueChange={setInvPaidAmount}
                 className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-emerald-400 font-mono text-base font-bold text-center"
               />
             </div>
@@ -1181,12 +1182,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">مبلغ السداد المدفوع (ر.ي) *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min="1"
+                min={1}
                 value={paymentAmount}
-                onChange={(e) => setPaymentAmount(Number(e.target.value) || 0)}
+                onValueChange={setPaymentAmount}
                 className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-base font-bold text-center focus:outline-none focus:border-emerald-500"
               />
             </div>

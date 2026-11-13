@@ -15,6 +15,7 @@ import {
   DollarSign
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { NumericInput } from '../ui/NumericInput';
 import {
   ReceiptVoucher,
   BranchItem,
@@ -97,7 +98,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const [channelType, setChannelType] = useState<'till' | 'bank'>('till');
   const [selectedTillId, setSelectedTillId] = useState(allowedCashTills[0]?.id || cashTills[0]?.id || '');
   const [selectedBankId, setSelectedBankId] = useState(bankAccounts[0]?.id || '');
-  const [receivedBy, setReceivedBy] = useState('أمين الصندوق - المبرزي');
+  const [receivedBy, setReceivedBy] = useState(`أمين الصندوق - ${center.shortName || center.name}`);
   const [referenceInv, setReferenceInv] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -188,7 +189,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="سندات القبض والصرف الرسمية (المبرزي VIP)"
+      title={`سندات القبض والصرف الرسمية (${center.shortName || center.name} VIP)`}
       subtitle="إصدار وتوثيق سندات القبض، تتبع تحصيل المبيعات، والطباعة الفورية"
       icon={<Receipt className="w-4 h-4" />}
       size="xl"
@@ -280,12 +281,11 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-[11px] text-slate-400 font-bold block mb-1">المبلغ:</label>
-                <input
-                  type="number"
+                <NumericInput
                   required
-                  min="1"
-                  value={amount || ''}
-                  onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
+                  min={1}
+                  value={amount}
+                  onValueChange={setAmount}
                   placeholder="0"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-emerald-400 font-mono font-black text-left"
                 />
@@ -615,9 +615,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                 className="bg-white text-slate-900 p-4 rounded-xl border border-slate-300 font-mono text-xs space-y-2"
               >
                 <div className="text-center pb-2 border-b-2 border-dashed border-slate-400 space-y-0.5">
-                  <h3 className="font-black text-sm text-slate-900">{center.name || 'المبرزي للبصريات والسمعيات'}</h3>
+                  <h3 className="font-black text-sm text-slate-900">{center.name}</h3>
                   <p className="text-[10px] text-sky-800 font-bold">النظام المؤسسي VIP - النظام المحاسبي المركزي</p>
-                  <p className="text-[10px] text-slate-600">هاتف: 733367588 / 770375650</p>
+                  <p className="text-[10px] text-slate-600">هاتف: {center.phone}{center.whatsapp && center.whatsapp !== center.phone ? ` / ${center.whatsapp}` : ''}</p>
                   <h4 className="font-black text-xs pt-1 text-slate-900">
                     [ سند {printableVoucher.type} نقدية ]
                   </h4>

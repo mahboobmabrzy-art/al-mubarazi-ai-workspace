@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import {
   CustomerItem,
   PatientExamRecord,
@@ -176,7 +177,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     const newCust: CustomerItem = {
       id: `cust-${Date.now()}`,
       name: custName.trim(),
-      phone: custPhone.trim() || '770375650',
+      phone: custPhone.trim() || center.phone,
       groupId: group.id,
       groupName: group.name,
       branchId: branch.id,
@@ -305,7 +306,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       phone: selectedCustomer.phone,
       date: new Date().toISOString().slice(0, 10),
       examType: newExamType,
-      notes: examNotes || 'فحص دوري مسجل لدى المبرزي للبصريات والسمعيات',
+      notes: examNotes || `فحص دوري مسجل لدى ${center.name}`,
       optics:
         newExamType === 'optics_computer'
           ? {
@@ -343,7 +344,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     const latestAudio = custExams.find((e) => e.audiology);
 
     const rawPhone = c.phone?.replace(/\D/g, '') || '';
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : '967770375650';
+    const fallbackWa = (center.whatsapp || center.phone).replace(/\D/g, '') || '967770375650';
+    const fullFallbackWa = fallbackWa.startsWith('967') ? fallbackWa : `967${fallbackWa}`;
+    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : fullFallbackWa;
 
     let clinicalBody = '';
 
@@ -363,15 +366,15 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     }
 
     if (!clinicalBody) {
-      clinicalBody = `سجل العميل معتمد ومسجل لدى *${center.name}* (صنعاء - شارع الزبيري).\nفئة العميل: ${c.groupName}\n`;
+      clinicalBody = `سجل العميل معتمد ومسجل لدى *${center.name}* (${center.address}).\nفئة العميل: ${c.groupName}\n`;
     }
 
     const message = `السلام عليكم ورحمة الله وبركاته 🌹
 الأخ/ت الفاضل/ة: *${c.name}* المحترم
 
 مرفق لكم التقرير الطبي الفني الصادر من:
-*${center.name}* - صنعاء شارع الزبيري
-هاتف: ${center.phone} | واتساب: 967770375650
+*${center.name}* - ${center.address}
+هاتف: ${center.phone} | واتساب: ${center.whatsapp || center.phone}
 
 ${clinicalBody}
 نسعد دوماً باستقبالكم وتقديم أفضل العناية والحلول البصرية والسمعية.`;
@@ -1458,13 +1461,11 @@ ${clinicalBody}
 
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">سعر الوحدة (ر.ي):</label>
-                <input
-                  type="number"
-                  min="0"
+                <NumericInput
+                  min={0}
                   required
-                  value={invCustomPrice || ''}
-                  onChange={(e) => {
-                    const price = Number(e.target.value);
+                  value={invCustomPrice}
+                  onValueChange={(price) => {
                     setInvCustomPrice(price);
                     setInvPaid(price * invQuantity - invDiscount);
                   }}
@@ -1489,12 +1490,12 @@ ${clinicalBody}
                   >
                     -
                   </button>
-                  <input
-                    type="number"
-                    min="1"
+                  <NumericInput
+                    min={1}
+                    emptyValue={1}
                     value={invQuantity}
-                    onChange={(e) => {
-                      const q = Math.max(1, Number(e.target.value) || 1);
+                    onValueChange={(val) => {
+                      const q = Math.max(1, val || 1);
                       setInvQuantity(q);
                       setInvPaid(Math.max(0, invCustomPrice * q - invDiscount));
                     }}
@@ -1516,12 +1517,10 @@ ${clinicalBody}
 
               <div>
                 <label className="block text-slate-300 font-sans font-semibold mb-1">الخصم (ر.ي):</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={invDiscount || ''}
-                  onChange={(e) => {
-                    const disc = Number(e.target.value);
+                <NumericInput
+                  min={0}
+                  value={invDiscount}
+                  onValueChange={(disc) => {
                     setInvDiscount(disc);
                     setInvPaid(Math.max(0, invCustomPrice * invQuantity - disc));
                   }}
@@ -1572,12 +1571,11 @@ ${clinicalBody}
 
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">المبلغ الواصل مقدماً (ر.ي):</label>
-                  <input
-                    type="number"
-                    min="0"
+                  <NumericInput
+                    min={0}
                     max={Math.max(0, invCustomPrice * invQuantity - invDiscount)}
-                    value={invPaid || ''}
-                    onChange={(e) => setInvPaid(Number(e.target.value))}
+                    value={invPaid}
+                    onValueChange={(val) => setInvPaid(val)}
                     className="w-full min-h-[42px] bg-slate-900 border border-emerald-500/40 rounded-xl px-3 py-2 text-emerald-300 font-mono text-sm font-bold focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -1782,12 +1780,11 @@ ${clinicalBody}
 
               {/* Large Touch Input for Mobile Numpad */}
               <div className="relative mt-2">
-                <input
-                  type="number"
-                  min="1"
+                <NumericInput
+                  min={1}
                   max={selectedInvoiceForInstallment.remainingYER}
-                  value={installmentPayAmount || ''}
-                  onChange={(e) => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, Number(e.target.value)))}
+                  value={installmentPayAmount}
+                  onValueChange={(val) => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, val))}
                   placeholder="0"
                   className="w-full min-h-[50px] bg-slate-900 border-2 border-emerald-500/50 rounded-2xl px-4 py-2.5 text-white font-mono text-lg font-black text-center focus:outline-none focus:ring-4 focus:ring-emerald-500/30"
                 />

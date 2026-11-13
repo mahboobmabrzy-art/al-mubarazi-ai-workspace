@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   DollarSign,
   TrendingUp,
@@ -33,10 +33,12 @@ import {
   CustomerGroupItem,
   AppNavTab,
   UserRole,
-  ExpenseItem
+  ExpenseItem,
+  CenterInfo
 } from '../../types';
 
 interface DashboardViewProps {
+  center?: CenterInfo;
   invoices: InvoiceRecord[];
   expenses?: ExpenseItem[];
   exams: PatientExamRecord[];
@@ -59,6 +61,7 @@ interface DashboardViewProps {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
+  center,
   invoices,
   expenses = [],
   exams,
@@ -80,10 +83,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   currentUserRole
 }) => {
   const [showERPExportModal, setShowERPExportModal] = useState(false);
+  const [expenseAllocationMode, setExpenseAllocationMode] = useState<'proportional' | 'equal'>('proportional');
+
   // Filter data by selected branch if specified
   const filteredInvoices = selectedBranchId === 'all'
     ? invoices
     : invoices.filter((i) => i.branchId === selectedBranchId);
+
+  const filteredExpenses = selectedBranchId === 'all'
+    ? expenses
+    : expenses.filter((e) => e.branchId === selectedBranchId);
 
   const filteredExams = exams; // exams can also be reviewed
   const filteredTickets = tickets;
@@ -92,6 +101,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalSalesYER = filteredInvoices.reduce((acc, inv) => acc + inv.totalYER, 0);
   const totalPaidYER = filteredInvoices.reduce((acc, inv) => acc + inv.paidYER, 0);
   const totalRemainingYER = filteredInvoices.reduce((acc, inv) => acc + inv.remainingYER, 0);
+  const totalExpensesYER = filteredExpenses.reduce((acc, exp) => acc + (exp.amountYER || 0), 0);
 
   // Profit estimation (Revenue minus cost of goods)
   const totalCostYER = filteredInvoices.reduce((acc, inv) => {
@@ -100,6 +110,144 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, 0);
   const estimatedProfitYER = Math.max(0, totalSalesYER - totalCostYER);
   const marginPercentage = totalSalesYER > 0 ? Math.round((estimatedProfitYER / totalSalesYER) * 100) : 0;
+
+  // Net Profit per Invoice Category (Glasses vs. Audiology) = Paid Revenue - Expenses
+  const categoryProfitStats = useMemo(() => {
+    const AUDIOLOGY_REGEX = /سماعة|سماعات|سمع|قالب أذن|قوالب|بطاريات سماعات|أوديو/;
+    const GLASSES_REGEX = /نظار|عدس|إطار|شنبر|شنابر|فحص نظر|بصر|محلول/;
+
+    let glassesPaidYER = 0;
+    let audiologyPaidYER = 0;
+    let glassesTotalBilledYER = 0;
+    let audiologyTotalBilledYER = 0;
+    let glassesInvoiceCount = 0;
+    let audiologyInvoiceCount = 0;
+
+    filteredInvoices.forEach((inv) => {
+      const items = inv.items || [];
+      let glassesItemTotal = 0;
+      let audiologyItemTotal = 0;
+
+      items.forEach((it) => {
+        const lineTotal = it.totalYER > 0 ? it.totalYER : (it.unitPriceYER || 0) * (it.quantity || 1);
+        const isAudItem =
+          it.category === 'audiology' ||
+          (it.category !== 'optics' &&
+            (AUDIOLOGY_REGEX.test(it.productName || '') ||
+              (Boolean(inv.isAudiologyOrder) && !GLASSES_REGEX.test(it.productName || ''))));
+
+        if (isAudItem) {
+          audiologyItemTotal += lineTotal;
+        } else {
+          glassesItemTotal += lineTotal;
+        }
+      });
+
+      const itemsSum = glassesItemTotal + audiologyItemTotal;
+
+      if (itemsSum > 0) {
+        const glassesShare = glassesItemTotal / itemsSum;
+        const invGlassesPaid = Math.round((inv.paidYER || 0) * glassesShare);
+        const invAudiologyPaid = (inv.paidYER || 0) - invGlassesPaid;
+        const invGlassesTotal = Math.round((inv.totalYER || 0) * glassesShare);
+        const invAudiologyTotal = (inv.totalYER || 0) - invGlassesTotal;
+
+        glassesPaidYER += invGlassesPaid;
+        audiologyPaidYER += invAudiologyPaid;
+        glassesTotalBilledYER += invGlassesTotal;
+        audiologyTotalBilledYER += invAudiologyTotal;
+
+        if (glassesItemTotal > 0) glassesInvoiceCount += 1;
+        if (audiologyItemTotal > 0) audiologyInvoiceCount += 1;
+      } else {
+        const isAudInvoice =
+          Boolean(inv.isAudiologyOrder) ||
+          (!inv.isOpticsOrder && AUDIOLOGY_REGEX.test(inv.notes || ''));
+        if (isAudInvoice) {
+          audiologyPaidYER += inv.paidYER || 0;
+          audiologyTotalBilledYER += inv.totalYER || 0;
+          audiologyInvoiceCount += 1;
+        } else {
+          glassesPaidYER += inv.paidYER || 0;
+          glassesTotalBilledYER += inv.totalYER || 0;
+          glassesInvoiceCount += 1;
+        }
+      }
+    });
+
+    let glassesDirectExpenseYER = 0;
+    let audiologyDirectExpenseYER = 0;
+    let sharedExpenseYER = 0;
+
+    filteredExpenses.forEach((exp) => {
+      const text = `${exp.category || ''} ${exp.title || ''} ${exp.notes || ''}`;
+      const matchesAud = AUDIOLOGY_REGEX.test(text);
+      const matchesGlasses = GLASSES_REGEX.test(text);
+
+      if (matchesAud && !matchesGlasses) {
+        audiologyDirectExpenseYER += exp.amountYER || 0;
+      } else if (matchesGlasses && !matchesAud) {
+        glassesDirectExpenseYER += exp.amountYER || 0;
+      } else {
+        sharedExpenseYER += exp.amountYER || 0;
+      }
+    });
+
+    const combinedPaidYER = glassesPaidYER + audiologyPaidYER;
+    const glassesRevenueShare =
+      combinedPaidYER > 0 ? glassesPaidYER / combinedPaidYER : 0.5;
+
+    const glassesSharedExpenseYER =
+      expenseAllocationMode === 'equal'
+        ? Math.round(sharedExpenseYER / 2)
+        : Math.round(sharedExpenseYER * glassesRevenueShare);
+    const audiologySharedExpenseYER = sharedExpenseYER - glassesSharedExpenseYER;
+
+    const glassesExpensesYER = glassesDirectExpenseYER + glassesSharedExpenseYER;
+    const audiologyExpensesYER = audiologyDirectExpenseYER + audiologySharedExpenseYER;
+
+    const glassesNetProfitYER = glassesPaidYER - glassesExpensesYER;
+    const audiologyNetProfitYER = audiologyPaidYER - audiologyExpensesYER;
+    const totalNetProfitYER = combinedPaidYER - totalExpensesYER;
+
+    const glassesMarginPct =
+      glassesPaidYER > 0 ? Math.round((glassesNetProfitYER / glassesPaidYER) * 100) : 0;
+    const audiologyMarginPct =
+      audiologyPaidYER > 0 ? Math.round((audiologyNetProfitYER / audiologyPaidYER) * 100) : 0;
+
+    const glassesRevenueSharePct =
+      combinedPaidYER > 0 ? Math.round((glassesPaidYER / combinedPaidYER) * 100) : 0;
+    const audiologyRevenueSharePct =
+      combinedPaidYER > 0 ? 100 - glassesRevenueSharePct : 0;
+
+    return {
+      combinedPaidYER,
+      totalNetProfitYER,
+      sharedExpenseYER,
+      glasses: {
+        paidYER: glassesPaidYER,
+        totalBilledYER: glassesTotalBilledYER,
+        invoiceCount: glassesInvoiceCount,
+        directExpenseYER: glassesDirectExpenseYER,
+        sharedExpenseYER: glassesSharedExpenseYER,
+        expensesYER: glassesExpensesYER,
+        netProfitYER: glassesNetProfitYER,
+        marginPct: glassesMarginPct,
+        revenueSharePct: glassesRevenueSharePct
+      },
+      audiology: {
+        paidYER: audiologyPaidYER,
+        totalBilledYER: audiologyTotalBilledYER,
+        invoiceCount: audiologyInvoiceCount,
+        directExpenseYER: audiologyDirectExpenseYER,
+        sharedExpenseYER: audiologySharedExpenseYER,
+        expensesYER: audiologyExpensesYER,
+        netProfitYER: audiologyNetProfitYER,
+        marginPct: audiologyMarginPct,
+        revenueSharePct: audiologyRevenueSharePct
+      }
+    };
+  }, [filteredInvoices, filteredExpenses, totalExpensesYER, expenseAllocationMode]);
 
   // Liquid balances
   const totalCashDrawerBalance = cashTills
@@ -134,13 +282,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2 mb-1.5">
               <Badge variant="sky">
                 {selectedBranchId === 'all'
-                  ? 'كافة فروع المبرزي المعتمدة'
+                  ? `كافة فروع ${center?.shortName || center?.name || 'المركز'} المعتمدة`
                   : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المحدد'}
               </Badge>
               <span className="text-xs text-slate-400">· تقرير العمليات المالية التراكمية</span>
             </div>
             <h3 className="text-lg sm:text-2xl font-black text-white">
-              نظام المبرزي للبصريات والسمعيات
+              {center?.name || 'المبرزي للبصريات والسمعيات'}
             </h3>
             <p className="text-xs text-slate-400 mt-1 max-w-xl">
               إدارة احترافية متكاملة للمبيعات وفحوصات النظر الكمبيوتري وتخطيط السمع وتجهيزات الورشة.
@@ -280,6 +428,208 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           color="purple"
           onClick={() => onNavigateTab('sales')}
         />
+      </div>
+
+      {/* Category Net Profit Breakdown: Glasses vs. Audiology (Paid Revenue - Expenses) */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2">
+              <span>📊</span>
+              <span>صافي الربح حسب فئة الفواتير (النظارات مقابل السمعيات)</span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              يُحتسب بطرح المصروفات التشغيلية والمباشرة من إجمالي الإيرادات المحصلة (الواصل) لكل قسم
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start sm:self-center text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setExpenseAllocationMode('proportional')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                expenseAllocationMode === 'proportional'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              توزيع حسب حصة الإيراد
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpenseAllocationMode('equal')}
+              className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                expenseAllocationMode === 'equal'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              مناصفة المشترك 50%
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Reconciliation Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+            <span className="text-slate-400 font-semibold">💰 إجمالي الإيرادات المحصلة</span>
+            <span className="font-mono tabular-nums font-black text-emerald-400">
+              {categoryProfitStats.combinedPaidYER.toLocaleString()} ر.ي
+            </span>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+            <span className="text-slate-400 font-semibold">💸 إجمالي المصروفات المخصومة</span>
+            <span className="font-mono tabular-nums font-black text-rose-400">
+              -{totalExpensesYER.toLocaleString()} ر.ي
+            </span>
+          </div>
+          <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+            <span className="text-slate-300 font-bold">📈 صافي الربح الإجمالي</span>
+            <span
+              className={`font-mono tabular-nums font-black ${
+                categoryProfitStats.totalNetProfitYER >= 0 ? 'text-sky-400' : 'text-rose-400'
+              }`}
+            >
+              {categoryProfitStats.totalNetProfitYER.toLocaleString()} ر.ي
+            </span>
+          </div>
+        </div>
+
+        {/* Glasses vs. Audiology Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Card 1: Glasses / Optics */}
+          <div className="bg-slate-950/90 border border-sky-500/30 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-lg">
+                  👓
+                </span>
+                <div>
+                  <h5 className="font-black text-white text-sm">قسم النظارات والبصريات</h5>
+                  <span className="text-[11px] text-slate-400">
+                    {categoryProfitStats.glasses.invoiceCount} فواتير · حصة الإيراد {categoryProfitStats.glasses.revenueSharePct}%
+                  </span>
+                </div>
+              </div>
+              <Badge variant={categoryProfitStats.glasses.netProfitYER >= 0 ? 'emerald' : 'rose'}>
+                هامش صافي {categoryProfitStats.glasses.marginPct}%
+              </Badge>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-300">صافي ربح النظارات</span>
+              <span
+                className={`text-lg font-black font-mono tabular-nums ${
+                  categoryProfitStats.glasses.netProfitYER >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {categoryProfitStats.glasses.netProfitYER.toLocaleString()} ر.ي
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between text-slate-300">
+                <span>الإيراد المحصل (الواصل)</span>
+                <span className="font-mono tabular-nums font-bold text-sky-400">
+                  +{categoryProfitStats.glasses.paidYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-400 text-[11px]">
+                <span>إجمالي فواتير القسم (مع الآجل)</span>
+                <span className="font-mono tabular-nums">
+                  {categoryProfitStats.glasses.totalBilledYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-300 pt-1 border-t border-slate-800/80">
+                <span>المصروفات المخصومة</span>
+                <span className="font-mono tabular-nums font-bold text-rose-400">
+                  -{categoryProfitStats.glasses.expensesYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                <span>مباشرة للقسم: {categoryProfitStats.glasses.directExpenseYER.toLocaleString()}</span>
+                <span>تشغيلية مشتركة: {categoryProfitStats.glasses.sharedExpenseYER.toLocaleString()}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Audiology */}
+          <div className="bg-slate-950/90 border border-teal-500/30 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-lg">
+                  🦻
+                </span>
+                <div>
+                  <h5 className="font-black text-white text-sm">قسم السمعيات والسماعات</h5>
+                  <span className="text-[11px] text-slate-400">
+                    {categoryProfitStats.audiology.invoiceCount} فواتير · حصة الإيراد {categoryProfitStats.audiology.revenueSharePct}%
+                  </span>
+                </div>
+              </div>
+              <Badge variant={categoryProfitStats.audiology.netProfitYER >= 0 ? 'emerald' : 'rose'}>
+                هامش صافي {categoryProfitStats.audiology.marginPct}%
+              </Badge>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-300">صافي ربح السمعيات</span>
+              <span
+                className={`text-lg font-black font-mono tabular-nums ${
+                  categoryProfitStats.audiology.netProfitYER >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {categoryProfitStats.audiology.netProfitYER.toLocaleString()} ر.ي
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between text-slate-300">
+                <span>الإيراد المحصل (الواصل)</span>
+                <span className="font-mono tabular-nums font-bold text-teal-400">
+                  +{categoryProfitStats.audiology.paidYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-400 text-[11px]">
+                <span>إجمالي فواتير القسم (مع الآجل)</span>
+                <span className="font-mono tabular-nums">
+                  {categoryProfitStats.audiology.totalBilledYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-300 pt-1 border-t border-slate-800/80">
+                <span>المصروفات المخصومة</span>
+                <span className="font-mono tabular-nums font-bold text-rose-400">
+                  -{categoryProfitStats.audiology.expensesYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                <span>مباشرة للقسم: {categoryProfitStats.audiology.directExpenseYER.toLocaleString()}</span>
+                <span>تشغيلية مشتركة: {categoryProfitStats.audiology.sharedExpenseYER.toLocaleString()}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Paid Revenue Share Bar */}
+        {categoryProfitStats.combinedPaidYER > 0 && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
+              <span>👓 النظارات ({categoryProfitStats.glasses.revenueSharePct}%)</span>
+              <span>توزيع الإيراد المحصل بين القسمين</span>
+              <span>🦻 السمعيات ({categoryProfitStats.audiology.revenueSharePct}%)</span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden flex">
+              <div
+                className="h-full bg-gradient-to-l from-sky-500 to-sky-400 transition-all duration-300"
+                style={{ width: `${categoryProfitStats.glasses.revenueSharePct}%` }}
+              />
+              <div
+                className="h-full bg-gradient-to-l from-teal-500 to-emerald-400 transition-all duration-300"
+                style={{ width: `${categoryProfitStats.audiology.revenueSharePct}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Second Row: Balances & Operations Workflow */}

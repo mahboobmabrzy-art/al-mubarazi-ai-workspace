@@ -12,6 +12,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { NumericInput } from '../ui/NumericInput';
 import { CurrencyConfig, CurrencyCode } from '../../types';
 
 interface CurrencyManagerModalProps {
@@ -132,13 +133,11 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
                 سعر صرف 1 ر.س بالريال اليمني:
               </label>
               <div className="relative">
-                <input
-                  type="number"
+                <NumericInput
                   value={rates.SAR}
-                  onChange={(e) => handleRateChange('SAR', parseFloat(e.target.value) || 0)}
+                  onValueChange={(v) => handleRateChange('SAR', v)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-black text-white font-mono focus:outline-none focus:border-sky-500 transition text-right"
-                  step="0.5"
-                  min="1"
+                  min={1}
                 />
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-bold">
                   ر.ي
@@ -172,13 +171,11 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
                 سعر صرف 1 دولار بالريال اليمني:
               </label>
               <div className="relative">
-                <input
-                  type="number"
+                <NumericInput
                   value={rates.USD}
-                  onChange={(e) => handleRateChange('USD', parseFloat(e.target.value) || 0)}
+                  onValueChange={(v) => handleRateChange('USD', v)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-black text-white font-mono focus:outline-none focus:border-amber-500 transition text-right"
-                  step="1"
-                  min="1"
+                  min={1}
                 />
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-bold">
                   ر.ي
@@ -214,10 +211,10 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
             {/* Input Amount */}
             <div className="space-y-1">
               <label className="text-[11px] text-slate-400">المبلغ المدخل:</label>
-              <input
-                type="number"
+              <NumericInput
                 value={calcAmount}
-                onChange={(e) => setCalcAmount(parseFloat(e.target.value) || 0)}
+                onValueChange={setCalcAmount}
+                min={0}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-black text-white font-mono text-right"
               />
             </div>

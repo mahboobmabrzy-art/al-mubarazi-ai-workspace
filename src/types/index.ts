@@ -73,6 +73,10 @@ export interface CashTillItem {
   branchName: string;
   currentBalanceYER: number;
   custodianName: string;
+  currency?: CurrencyCode;
+  openingBalanceInCurrency?: number;
+  currentBalanceInCurrency?: number;
+  currencyBalances?: Partial<Record<CurrencyCode, number>>;
 }
 
 export interface BankAccountItem {
@@ -82,6 +86,10 @@ export interface BankAccountItem {
   accountHolder: string;
   branchName?: string;
   currentBalanceYER: number;
+  currency?: CurrencyCode;
+  openingBalanceInCurrency?: number;
+  currentBalanceInCurrency?: number;
+  currencyBalances?: Partial<Record<CurrencyCode, number>>;
 }
 
 export interface CustomerGroupItem {

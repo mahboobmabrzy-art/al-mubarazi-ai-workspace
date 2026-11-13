@@ -195,13 +195,13 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <div className="flex justify-center mb-2">
                   <img
                     src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
-                    alt="المبرزي للبصريات والسمعيات"
+                    alt={center.name || 'شعار المركز'}
                     className="w-16 h-16 object-contain rounded-full border-2 border-amber-500/40 shadow-md bg-white p-0.5"
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                <h4 className="text-base font-black text-white">المبرزي للبصريات والسمعيات</h4>
-                <p className="text-[11px] text-slate-300">مركز الفحص والتجهيز الدقيق - صنعاء</p>
+                <h4 className="text-base font-black text-white">{center.name || 'المبرزي للبصريات والسمعيات'}</h4>
+                <p className="text-[11px] text-slate-300">{center.address || 'مركز الفحص والتجهيز الدقيق'}</p>
 
                 <div className="mt-3 pt-3 border-t border-slate-700/80 flex items-center justify-between text-xs">
                   <span className="text-slate-400">رقم الفاتورة:</span>
@@ -396,7 +396,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               <div className="flex justify-center mb-2">
                 <img
                   src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
-                  alt="شعار المبرزي للبصريات والسمعيات"
+                  alt={center.name || 'شعار المركز'}
                   className="w-20 h-20 object-contain rounded-full border border-slate-300 shadow-sm"
                   referrerPolicy="no-referrer"
                 />
@@ -409,13 +409,13 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 المركز التخصصي المعتمد للبصريات الطبية والسمعيات الرقمية
               </p>
               <p className="text-[9px] text-slate-600 font-sans">
-                {invoice.branchName || 'الفرع الرئيسي: صنعاء - شارع الزبيري'}
+                {invoice.branchName || center.address}
               </p>
 
               {/* Contact numbers */}
               <div className="text-[10px] text-slate-900 pt-1 font-sans flex justify-center gap-3 font-bold border-t border-dotted border-slate-300 mt-1.5">
-                <span>هاتف: 733367588</span>
-                <span>خدمة العملاء: 770375650</span>
+                <span>هاتف: {center.phone || '733367588'}</span>
+                <span>واتساب: {center.whatsapp || '770375650'}</span>
               </div>
             </div>
 
@@ -679,10 +679,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             {/* Direct WhatsApp Customer Notification & Tracking */}
             <div className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-center space-y-1 mb-2.5 font-sans">
               <span className="text-[10px] text-slate-800 font-bold block">
-                📲 تتبع جاهزية طلبك مباشرة عبر واتساب المبرزي:
+                📲 تتبع جاهزية طلبك مباشرة عبر واتساب {center.shortName || center.name || 'المركز'}:
               </span>
               <span className="text-[11px] font-black text-emerald-800 font-mono block dir-ltr">
-                wa.me/{OFFICIAL_STORE_WHATSAPP}
+                wa.me/{(center.whatsapp || OFFICIAL_STORE_WHATSAPP).replace(/[^0-9]/g, '')}
               </span>
             </div>
 
@@ -730,10 +730,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               </div>
 
               <p className="text-[10px] font-bold text-slate-900 font-sans">
-                شكراً لاختياركم المبرزي للبصريات والسمعيات ✨
+                شكراً لاختياركم {center.name || 'المبرزي للبصريات والسمعيات'} ✨
               </p>
               <p className="text-[8px] text-slate-600 font-sans">
-                صنعاء - شارع الزبيري | هاتف: 733367588 | واتساب: 770375650
+                {center.address} | هاتف: {center.phone} | واتساب: {center.whatsapp}
               </p>
             </div>
           </div>

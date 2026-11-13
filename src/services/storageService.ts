@@ -223,14 +223,16 @@ export const storageService = {
 
   getCenterInfo(): CenterInfo {
     const info = safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
-    if (!info.name || info.name.includes('صدى') || !info.name.includes('المبرزي')) {
+    if (!info.name || info.name.includes('صدى')) {
       const updatedInfo: CenterInfo = {
         ...info,
         name: 'المبرزي للبصريات والسمعيات',
         shortName: 'المبرزي للبصريات',
+        city: info.city || 'صنعاء',
         address: 'صنعاء - المركز الرئيسي الزبيري / فرع شميلة / فرع الذهبي / فرع حدة',
         phone: '733367588',
-        whatsapp: '967770375650'
+        whatsapp: '967770375650',
+        workingHours: info.workingHours || 'السبت - الخميس: 9:00 صباحاً - 9:30 مساءً'
       };
       safeSet(STORAGE_KEYS.CENTER_INFO, updatedInfo);
       return updatedInfo;

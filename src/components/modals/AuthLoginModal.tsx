@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   AuthUserSession,
   BranchItem,
+  CenterInfo,
   UserRole
 } from '../../types';
 
@@ -10,78 +11,18 @@ interface AuthLoginModalProps {
   onClose: () => void;
   currentSession: AuthUserSession;
   branches: BranchItem[];
+  center?: CenterInfo;
   onLoginSuccess: (session: AuthUserSession) => void;
   onLogout: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
-
-export const PRESET_ACCOUNTS: Array<{
-  email: string;
-  name: string;
-  role: UserRole;
-  branchId: string;
-  branchName: string;
-  badge: string;
-  badgeColor: string;
-  description: string;
-}> = [
-  {
-    email: 'mahboobmabrzy@gmail.com',
-    name: 'محبوب المبرزي (المدير العام والمحاسب المالي)',
-    role: 'admin',
-    branchId: 'all',
-    branchName: 'كافة الفروع والإدارات',
-    badge: 'مدير عام ومحاسب',
-    badgeColor: 'emerald',
-    description: 'صلاحيات كاملة وغير مقيدة: الفروع، الصناديق، الموظفون، الترحيل، والتقارير'
-  },
-  {
-    email: 'cashier.shumaila@mabarzi.ye',
-    name: 'كاشير فرع شميلة - الشارع العام',
-    role: 'sales',
-    branchId: 'br-mabarzi-shumaila',
-    branchName: 'فرع شميلة - الشارع العام',
-    badge: 'كاشير فرع',
-    badgeColor: 'amber',
-    description: 'مقيد بفرع شميلة: فواتير المبيعات وسندات القبض الخاصة بالفرع فقط'
-  },
-  {
-    email: 'cashier.zubairi@mabarzi.ye',
-    name: 'كاشير المركز الرئيسي - شارع الزبيري',
-    role: 'sales',
-    branchId: 'br-mabarzi-main',
-    branchName: 'المركز الرئيسي - شارع الزبيري',
-    badge: 'كاشير فرع',
-    badgeColor: 'amber',
-    description: 'مقيد بالمركز الرئيسي: فواتير المبيعات وسندات القبض الخاصة بالفرع فقط'
-  },
-  {
-    email: 'cashier.hadda@mabarzi.ye',
-    name: 'كاشير فرع حدة التجاري',
-    role: 'sales',
-    branchId: 'br-mabarzi-hadda',
-    branchName: 'فرع حدة - تقاطع الحي التجاري',
-    badge: 'كاشير فرع',
-    badgeColor: 'amber',
-    description: 'مقيد بفرع حدة: فواتير المبيعات وسندات القبض الخاصة بالفرع فقط'
-  },
-  {
-    email: 'cashier.thahabi@mabarzi.ye',
-    name: 'كاشير فرع سوق الذهب',
-    role: 'sales',
-    branchId: 'br-mabarzi-thahabi',
-    branchName: 'فرع الذهبي - سوق الذهب',
-    badge: 'كاشير فرع',
-    badgeColor: 'amber',
-    description: 'مقيد بفرع الذهبي: فواتير المبيعات وسندات القبض الخاصة بالفرع فقط'
-  }
-];
 
 export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   isOpen,
   onClose,
   currentSession,
   branches,
+  center,
   onLoginSuccess,
   onLogout,
   onShowToast
@@ -93,9 +34,45 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id || 'all');
   const [selectedRole, setSelectedRole] = useState<UserRole>('sales');
 
+  useEffect(() => {
+    if (branches.length > 0 && !branches.some((b) => b.id === selectedBranchId)) {
+      setSelectedBranchId(branches[0].id);
+    }
+  }, [branches, selectedBranchId]);
+
+  const presetAccounts = useMemo(() => {
+    const centerShort = center?.shortName || center?.name || 'المبرزي للبصريات';
+    const adminPreset = {
+      email: 'mahboobmabrzy@gmail.com',
+      name: `محبوب المبرزي (المدير العام والمحاسب - ${centerShort})`,
+      role: 'admin' as UserRole,
+      branchId: 'all',
+      branchName: 'كافة الفروع والإدارات',
+      badge: 'مدير عام ومحاسب',
+      badgeColor: 'emerald',
+      description: 'صلاحيات كاملة وغير مقيدة: الفروع، الصناديق، الموظفون، الترحيل، والتقارير'
+    };
+
+    const branchCashierPresets = branches.map((b, idx) => {
+      const slug = b.id.replace('br-mabarzi-', '').replace('br-', '') || `branch${idx + 1}`;
+      return {
+        email: `cashier.${slug}@mabarzi.ye`,
+        name: `كاشير ${b.name}`,
+        role: 'sales' as UserRole,
+        branchId: b.id,
+        branchName: b.name,
+        badge: 'كاشير فرع',
+        badgeColor: 'amber',
+        description: `مقيد بـ (${b.name}): فواتير المبيعات وسندات القبض الخاصة بالفرع فقط`
+      };
+    });
+
+    return [adminPreset, ...branchCashierPresets];
+  }, [branches, center]);
+
   if (!isOpen) return null;
 
-  const handleSelectPreset = (acc: typeof PRESET_ACCOUNTS[0]) => {
+  const handleSelectPreset = (acc: typeof presetAccounts[0]) => {
     const session: AuthUserSession = {
       email: acc.email,
       name: acc.name,
@@ -118,13 +95,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       return;
     }
 
-    // Master Admin Auto-Recognition
     const isMasterAdmin = email === 'mahboobmabrzy@gmail.com' || email.includes('admin') || selectedRole === 'admin';
     const role: UserRole = isMasterAdmin ? 'admin' : selectedRole;
     const branchId = isMasterAdmin ? 'all' : selectedBranchId;
     const branchObj = branches.find((b) => b.id === branchId);
     const branchName = isMasterAdmin ? 'كافة الفروع والإدارات' : (branchObj ? branchObj.name : 'فرع محدد');
-    const name = nameInput.trim() || (isMasterAdmin ? 'محبوب المبرزي (المدير العام والمحاسب المالي)' : `كاشير (${email.split('@')[0]})`);
+    const name = nameInput.trim() || (isMasterAdmin ? `المدير العام (${center?.shortName || 'المبرزي'})` : `كاشير (${email.split('@')[0]})`);
 
     const session: AuthUserSession = {
       email,
@@ -240,7 +216,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             <div className="space-y-2.5">
               <label className="text-slate-300 font-bold block">اختر الحساب المصرح به:</label>
               <div className="space-y-2">
-                {PRESET_ACCOUNTS.map((acc) => {
+                {presetAccounts.map((acc) => {
                   const isCurrent = currentSession.email === acc.email;
                   return (
                     <button

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
@@ -171,7 +172,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       id: `maint-${Date.now()}`,
       ticketNumber: `MNT-2026-${Math.floor(100 + Math.random() * 900)}`,
       customerName: custName.trim(),
-      customerPhone: custPhone.trim() || '770375650',
+      customerPhone: custPhone.trim() || center.phone,
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       itemType: finalItemType,
       issueDescription: issueDesc.trim(),
@@ -400,10 +401,10 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                         const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
                         const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
                         const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
-بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} بالمبرزي للبصريات والسمعيات (${ticketBranchName}):
+بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} لدى ${center.name} (${ticketBranchName}):
 الحالة الحالية: *${t.status}*
 التكلفة: ${t.costEstimateYER.toLocaleString()} ر.ي | المتبقي: ${remaining.toLocaleString()} ر.ي
-لأي استفسار: ${center.phone} أو واتساب 967770375650.`;
+لأي استفسار: ${center.phone} أو واتساب ${center.whatsapp || center.phone}.`;
                         const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
                         window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
                       }}
@@ -465,11 +466,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 </div>
 
                 <div className="md:col-span-3">
-                  <input
-                    type="number"
-                    min="1"
-                    value={quickExpAmount}
-                    onChange={(e) => setQuickExpAmount(e.target.value)}
+                  <NumericInput
+                    min={1}
+                    emptyValue={0}
+                    value={Number(quickExpAmount) || 0}
+                    onValueChange={(v) => setQuickExpAmount(v > 0 ? String(v) : '')}
                     placeholder="المبلغ (ر.ي)..."
                     className="w-full min-h-[46px] p-2.5 px-3.5 bg-[#0f172a] border border-[#475569] text-rose-300 font-mono font-bold text-xs sm:text-sm rounded-xl box-border focus:outline-none focus:border-rose-500 placeholder-slate-500 text-center"
                   />
@@ -636,7 +637,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         isOpen={showAddTicketModal}
         onClose={() => setShowAddTicketModal(false)}
         title="فتح أمر صيانة وتجهيز جديد"
-        subtitle="المبرزي للبصريات والسمعيات - الورشة الفنية والتجهيز"
+        subtitle={`${center.name} - الورشة الفنية والتجهيز`}
         icon={<Wrench className="w-4 h-4 text-amber-400" />}
         maxWidth="md"
       >
@@ -717,20 +718,20 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">التكلفة التقديرية (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={costEstimate}
-                onChange={(e) => setCostEstimate(Number(e.target.value) || 0)}
+                onValueChange={setCostEstimate}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">العربون المدفوع (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={advancePaid}
-                onChange={(e) => setAdvancePaid(Number(e.target.value) || 0)}
+                onValueChange={setAdvancePaid}
                 placeholder="0"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
@@ -786,7 +787,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         isOpen={showAddExpenseModal}
         onClose={() => setShowAddExpenseModal(false)}
         title="تسجيل مصروف تشغيلي جديد"
-        subtitle="المبرزي للبصريات والسمعيات - النظام المحاسبي الموحد"
+        subtitle={`${center.name} - النظام المحاسبي الموحد`}
         icon={<DollarSign className="w-4 h-4 text-sky-400" />}
         maxWidth="md"
       >
@@ -862,12 +863,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
             <div>
               <label className="block text-slate-300 font-semibold mb-1">المبلغ المصروف (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min="1"
+                min={1}
                 value={expAmount}
-                onChange={(e) => setExpAmount(Number(e.target.value) || 0)}
+                onValueChange={setExpAmount}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>

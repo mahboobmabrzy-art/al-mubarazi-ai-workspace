@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { NumericInput } from '../ui/NumericInput';
 import {
   InvoiceRecord,
   ReceiptVoucher,
@@ -220,8 +221,11 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
   // WhatsApp Share Handler
   const handleShareWhatsApp = () => {
+    const liveCenter = storageService.getCenterInfo();
+    const waTarget = (liveCenter.whatsapp || liveCenter.phone || '967770375650').replace(/\D/g, '');
+    const fullWaTarget = waTarget.startsWith('967') ? waTarget : `967${waTarget}`;
     const effectiveActualCash = actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER;
-    const msg = `🌙 *تقرير إغلاق وترحيل نهاية الدوام - المبرزي للبصريات والسمعيات*
+    const msg = `🌙 *تقرير إغلاق وترحيل نهاية الدوام - ${liveCenter.name}*
 📅 *التاريخ:* ${reportDate}
 📍 *الفرع:* ${branchNameDisplay}
 👤 *الكاشير/المسؤول:* ${currentSession.name} (${currentSession.email})
@@ -257,7 +261,7 @@ ${cashierNotes ? `\n📝 ملاحظات الكاشير: ${cashierNotes}` : ''}
 _تم الاعتماد والترحيل بنجاح_`;
 
     const encoded = encodeURIComponent(msg);
-    window.open(`https://wa.me/967770375650?text=${encoded}`, '_blank');
+    window.open(`https://wa.me/${fullWaTarget}?text=${encoded}`, '_blank');
   };
 
   // Print Summary Slip
@@ -479,11 +483,10 @@ _تم الاعتماد والترحيل بنجاح_`;
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">الرصيد الافتتاحي (ر.ي):</label>
-                <input
-                  type="number"
-                  min="0"
+                <NumericInput
+                  min={0}
                   value={openingBalanceYER}
-                  onChange={(e) => setOpeningBalanceYER(Number(e.target.value) || 0)}
+                  onValueChange={setOpeningBalanceYER}
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -500,12 +503,11 @@ _تم الاعتماد والترحيل بنجاح_`;
 
               <div>
                 <label className="block text-[11px] text-emerald-400 font-bold mb-1">النقدية الفعلية بعد الجرد *:</label>
-                <input
-                  type="number"
-                  min="0"
+                <NumericInput
+                  min={0}
                   placeholder={expectedDrawerCashYER.toString()}
-                  value={actualCountedCashYER || ''}
-                  onChange={(e) => setActualCountedCashYER(Number(e.target.value) || 0)}
+                  value={actualCountedCashYER}
+                  onValueChange={setActualCountedCashYER}
                   className="w-full bg-slate-900 border border-emerald-500/50 rounded-xl px-2.5 py-1.5 text-emerald-300 font-mono font-bold text-xs focus:outline-none focus:border-emerald-400"
                 />
               </div>

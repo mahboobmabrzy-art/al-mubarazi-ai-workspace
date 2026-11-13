@@ -255,6 +255,24 @@ export default function App() {
     }
   }, []);
 
+  // Dynamic Global Brand & Document Title Sync (ينعكس فوراً في التبويب وعند التعديل من الإعدادات)
+  useEffect(() => {
+    if (typeof document !== 'undefined' && centerInfo?.name) {
+      document.title = `${centerInfo.name} - النظام المؤسسي VIP`;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) {
+        ogTitle.setAttribute('content', `${centerInfo.name} - النظام المؤسسي VIP`);
+      }
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) {
+        metaDesc.setAttribute(
+          'content',
+          `النظام المحاسبي المركزي الموحد - ${centerInfo.name} (${centerInfo.address}). هاتف: ${centerInfo.phone}`
+        );
+      }
+    }
+  }, [centerInfo]);
+
   useEffect(() => {
     const handleOnlineEvent = () => {
       if (hasValidAccessToken()) {
@@ -319,7 +337,7 @@ export default function App() {
     showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
   };
 
-  // Open or switch to a tab while enforcing strict RBAC for 'sales' role
+  // Open or switch to a tab while enforcing clean RBAC isolation without jarring redirect loops
   const openTab = (tabId: TabKey) => {
     if (
       currentUserRole === 'sales' &&
@@ -327,10 +345,9 @@ export default function App() {
       !securityService.canAccessTab(currentUserRole, tabId)
     ) {
       showToast(
-        '🔒 صلاحية الموظف مقتصرة على المبيعات وسندات القبض الخاصة بفرعه فقط — لتبديل الحساب اضغط على الحساب بالأعلى',
+        '🔒 وضع كاشير الفرع مقتصر على المبيعات وسندات القبض — يمكنك تبديل الحساب من أيقونة الحساب بالأعلى',
         'info'
       );
-      setShowAuthModal(true);
       return;
     }
     openTabDirectly(tabId);
@@ -429,7 +446,7 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // User Role Switcher - 100% DIRECT and instant without any PIN or intermediate prompt
+  // User Role Switcher - 100% DIRECT, keeps authSession synchronized cleanly across reloads
   const handleRoleChange = (role: UserRole) => {
     if (role === currentUserRole) return;
     const roleName =
@@ -441,21 +458,68 @@ export default function App() {
         ? 'موظف مبيعات'
         : 'فني ورشة';
 
+    const targetBranch =
+      role === 'sales'
+        ? (branches.find((b) => b.id === selectedBranchId) || branches[0])
+        : undefined;
+
+    const updatedSession: AuthUserSession = {
+      ...authSession,
+      role,
+      branchId: role === 'admin' ? 'all' : (targetBranch?.id || authSession.branchId || branches[0]?.id || 'all'),
+      branchName: role === 'admin' ? 'كافة الفروع والإدارات' : (targetBranch?.name || authSession.branchName || 'الفرع النشط'),
+      token: authSession.token || `session-${Date.now()}`
+    };
+
     setCurrentUserRole(role);
     storageService.saveUserRole(role);
+    setAuthSession(updatedSession);
+    storageService.saveAuthSession(updatedSession);
+
+    if (role === 'sales' && targetBranch) {
+      setSelectedBranchId(targetBranch.id);
+      storageService.saveBranchFilter(targetBranch.id);
+      openTabDirectly('sales');
+    }
     showToast(`تم التبديل المباشر إلى صلاحية: ${roleName} بنجاح 🔑`, 'success');
   };
 
   // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
   const handleQuickLockSession = () => {
+    const firstBranch = branches[0];
+    const lockedSession: AuthUserSession = {
+      ...authSession,
+      role: 'sales',
+      branchId: selectedBranchId !== 'all' ? selectedBranchId : (firstBranch?.id || 'all'),
+      branchName:
+        selectedBranchId !== 'all'
+          ? (branches.find((b) => b.id === selectedBranchId)?.name || firstBranch?.name || 'الفرع النشط')
+          : (firstBranch?.name || 'الفرع النشط'),
+      token: authSession.token || `session-${Date.now()}`
+    };
+    setAuthSession(lockedSession);
+    storageService.saveAuthSession(lockedSession);
     setCurrentUserRole('sales');
     storageService.saveUserRole('sales');
+    if (lockedSession.branchId) {
+      setSelectedBranchId(lockedSession.branchId);
+      storageService.saveBranchFilter(lockedSession.branchId);
+    }
     openTabDirectly('sales');
     showToast('تم قفل الجلسة بنجاح والتحويل إلى وضع المبيعات الآمن 🔒', 'info');
   };
 
   // Direct Switch to Admin / Supervisor Access from Header
   const handleRequestSupervisor = () => {
+    const adminSession: AuthUserSession = {
+      ...authSession,
+      role: 'admin',
+      branchId: 'all',
+      branchName: 'كافة الفروع والإدارات',
+      token: authSession.token || `master-token-${Date.now()}`
+    };
+    setAuthSession(adminSession);
+    storageService.saveAuthSession(adminSession);
     setCurrentUserRole('admin');
     storageService.saveUserRole('admin');
     showToast('تم التحويل المباشر إلى صلاحية المدير العام والمحاسب المالي بنجاح 🔑', 'success');
@@ -471,17 +535,22 @@ export default function App() {
       setSelectedBranchId(session.branchId);
       storageService.saveBranchFilter(session.branchId);
       openTabDirectly('sales');
+    } else if (session.role === 'admin') {
+      setSelectedBranchId('all');
+      storageService.saveBranchFilter('all');
     }
     showToast(`مرحباً بك: ${session.name} [${session.role === 'admin' ? 'صلاحيات كاملة' : 'كاشير فرع'}]`, 'success');
   };
 
   const handleLogout = () => {
+    const primaryBranch = branches[0];
     const defaultSalesSession: AuthUserSession = {
-      email: 'cashier.shumaila@mabarzi.ye',
-      name: 'كاشير فرع شميلة - الشارع العام',
+      email: 'cashier@center.local',
+      name: primaryBranch ? `كاشير ${primaryBranch.name}` : 'كاشير الفرع',
       role: 'sales',
-      branchId: 'br-mabarzi-shumaila',
-      branchName: 'فرع شميلة - الشارع العام',
+      branchId: primaryBranch?.id || 'all',
+      branchName: primaryBranch?.name || 'الفرع الرئيسي',
+      token: `sales-session-${Date.now()}`,
       loginTime: new Date().toISOString()
     };
     setAuthSession(defaultSalesSession);
@@ -498,12 +567,51 @@ export default function App() {
   const handleBranchFilterChange = (branchId: string) => {
     // If cashier is logged in, keep locked to their branch
     if (currentUserRole === 'sales' || authSession.role === 'sales') {
-      setSelectedBranchId(authSession.branchId);
-      storageService.saveBranchFilter(authSession.branchId);
+      const targetId = authSession.branchId || branches[0]?.id || 'all';
+      setSelectedBranchId(targetId);
+      storageService.saveBranchFilter(targetId);
       return;
     }
     setSelectedBranchId(branchId);
     storageService.saveBranchFilter(branchId);
+  };
+
+  // Multi-currency Till & Bank balance adjuster helper
+  const applyAccountDeltaYER = <T extends {
+    currentBalanceYER: number;
+    currency?: 'YER' | 'SAR' | 'USD';
+    currentBalanceInCurrency?: number;
+    currencyBalances?: Partial<Record<'YER' | 'SAR' | 'USD', number>>;
+  }>(
+    account: T,
+    deltaYER: number,
+    clampZero = false
+  ): T => {
+    const nextYER = clampZero
+      ? Math.max(0, account.currentBalanceYER + deltaYER)
+      : account.currentBalanceYER + deltaYER;
+    const cur = account.currency || 'YER';
+    const rate = currencies.find((c) => c.code === cur)?.rateToYER || (cur === 'SAR' ? 140 : cur === 'USD' ? 535 : 1);
+    const deltaInCur = rate > 0 ? Number((deltaYER / rate).toFixed(2)) : deltaYER;
+    const baseInCur = account.currentBalanceInCurrency ?? (rate > 0 ? Number((account.currentBalanceYER / rate).toFixed(2)) : account.currentBalanceYER);
+    const nextInCur = clampZero
+      ? Math.max(0, Number((baseInCur + deltaInCur).toFixed(2)))
+      : Number((baseInCur + deltaInCur).toFixed(2));
+    const nextCurrencyBalances = account.currencyBalances
+      ? {
+          ...account.currencyBalances,
+          [cur]: clampZero
+            ? Math.max(0, Number((((account.currencyBalances[cur] ?? baseInCur) + deltaInCur)).toFixed(2)))
+            : Number((((account.currencyBalances[cur] ?? baseInCur) + deltaInCur)).toFixed(2))
+        }
+      : undefined;
+
+    return {
+      ...account,
+      currentBalanceYER: nextYER,
+      currentBalanceInCurrency: nextInCur,
+      ...(nextCurrencyBalances ? { currencyBalances: nextCurrencyBalances } : {})
+    };
   };
 
   // Invoices Handlers with Automatic Till & Bank Balance Accuracy
@@ -517,17 +625,13 @@ export default function App() {
     if (newInv.paidYER > 0) {
       if (newInv.paymentChannelType === 'صندوق_نقدي' && newInv.cashTillId) {
         const updatedTills = cashTills.map((t) =>
-          t.id === newInv.cashTillId
-            ? { ...t, currentBalanceYER: t.currentBalanceYER + newInv.paidYER }
-            : t
+          t.id === newInv.cashTillId ? applyAccountDeltaYER(t, newInv.paidYER) : t
         );
         setCashTills(updatedTills);
         storageService.saveCashTills(updatedTills);
       } else if (newInv.paymentChannelType === 'حساب_مصرفي' && newInv.bankAccountId) {
         const updatedBanks = bankAccounts.map((b) =>
-          b.id === newInv.bankAccountId
-            ? { ...b, currentBalanceYER: b.currentBalanceYER + newInv.paidYER }
-            : b
+          b.id === newInv.bankAccountId ? applyAccountDeltaYER(b, newInv.paidYER) : b
         );
         setBankAccounts(updatedBanks);
         storageService.saveBankAccounts(updatedBanks);
@@ -561,7 +665,7 @@ export default function App() {
         category: newInv.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات',
         referenceInvoiceId: newInv.invoiceNumber,
         branchName: newInv.branchName,
-        receivedBy: 'أمين الصندوق - المبرزي',
+        receivedBy: authSession.name || centerInfo.shortName || 'أمين الصندوق',
         notes: `دفعة عن فاتورة ${newInv.invoiceNumber}`
       };
       const updatedVouchers = [newVoucher, ...receipts];
@@ -650,7 +754,7 @@ export default function App() {
     if (matchedTill) {
       const updatedTills = cashTills.map((t) =>
         t.id === matchedTill.id
-          ? { ...t, currentBalanceYER: Math.max(0, t.currentBalanceYER + multiplier * newVoucher.amountYER) }
+          ? applyAccountDeltaYER(t, multiplier * newVoucher.amountYER, true)
           : t
       );
       setCashTills(updatedTills);
@@ -663,7 +767,7 @@ export default function App() {
       if (matchedBank) {
         const updatedBanks = bankAccounts.map((b) =>
           b.id === matchedBank.id
-            ? { ...b, currentBalanceYER: Math.max(0, b.currentBalanceYER + multiplier * newVoucher.amountYER) }
+            ? applyAccountDeltaYER(b, multiplier * newVoucher.amountYER, true)
             : b
         );
         setBankAccounts(updatedBanks);
@@ -709,13 +813,13 @@ export default function App() {
     // 2. Update Cash Till or Bank Account balance
     if (channelType === 'صندوق_كاش' && tillId) {
       const updatedTills = cashTills.map((t) =>
-        t.id === tillId ? { ...t, currentBalanceYER: t.currentBalanceYER + payAmt } : t
+        t.id === tillId ? applyAccountDeltaYER(t, payAmt) : t
       );
       setCashTills(updatedTills);
       storageService.saveCashTills(updatedTills);
     } else if (channelType === 'حساب_مصرفي' && bankId) {
       const updatedBanks = bankAccounts.map((b) =>
-        b.id === bankId ? { ...b, currentBalanceYER: b.currentBalanceYER + payAmt } : b
+        b.id === bankId ? applyAccountDeltaYER(b, payAmt) : b
       );
       setBankAccounts(updatedBanks);
       storageService.saveBankAccounts(updatedBanks);
@@ -735,7 +839,7 @@ export default function App() {
       channelDestination: channelType === 'صندوق_كاش'
         ? (cashTills.find((t) => t.id === tillId)?.name || 'صندوق نقدي')
         : (bankAccounts.find((b) => b.id === bankId)?.bankName || 'حساب بنكي'),
-      receivedBy: 'أمين الصندوق - المبرزي',
+      receivedBy: authSession.name || centerInfo.shortName || 'أمين الصندوق',
       notes: notes || `سداد قسط عن الفاتورة الأصلية (${target.invoiceNumber}) - المتبقي بعدها: ${newRemaining.toLocaleString('ar-YE')} ر.ي`
     };
     const updatedVouchers = [newVoucher, ...receipts];
@@ -1113,10 +1217,7 @@ export default function App() {
     // Deduct cash from the chosen branch cash till
     const updatedTills = cashTills.map((till) => {
       if (till.id === newAdv.paidFromCashTillId) {
-        return {
-          ...till,
-          currentBalanceYER: Math.max(0, till.currentBalanceYER - newAdv.amountYER)
-        };
+        return applyAccountDeltaYER(till, -newAdv.amountYER, true);
       }
       return till;
     });
@@ -1225,10 +1326,7 @@ export default function App() {
     // Increase target bank account balance
     const updatedAccounts = bankAccounts.map((acc) => {
       if (acc.id === target.bankAccountId) {
-        return {
-          ...acc,
-          currentBalanceYER: acc.currentBalanceYER + target.amountYER
-        };
+        return applyAccountDeltaYER(acc, target.amountYER);
       }
       return acc;
     });
@@ -1585,6 +1683,7 @@ export default function App() {
 
           {currentTab === 'dashboard' && (
             <DashboardView
+              center={centerInfo}
               invoices={invoices}
               expenses={expenses}
               exams={exams}
@@ -1742,6 +1841,7 @@ export default function App() {
               bankDeposits={bankDeposits}
               customerGroups={customerGroups}
               expenseCategories={expenseCategories}
+              currencies={currencies}
               center={centerInfo}
               currentUserRole={currentUserRole}
               onAddBranch={handleAddBranch}
@@ -1802,6 +1902,7 @@ export default function App() {
                 bankAccounts={bankAccounts}
                 bankDeposits={bankDeposits}
                 expenseCategories={expenseCategories}
+                currencies={currencies}
                 onAddBranch={handleAddBranch}
                 onUpdateBranch={handleUpdateBranch}
                 onDeleteBranch={handleDeleteBranch}
@@ -1940,6 +2041,7 @@ export default function App() {
         onClose={() => setShowAuthModal(false)}
         currentSession={authSession}
         branches={branches}
+        center={centerInfo}
         onLoginSuccess={handleLoginSuccess}
         onLogout={handleLogout}
         onShowToast={showToast}

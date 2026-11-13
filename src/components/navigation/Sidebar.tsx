@@ -141,8 +141,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="p-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-600 via-teal-500 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30">
-                <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-400 font-black text-[10px] tracking-tight">
-                  المبرزي
+                <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-400 font-black text-[10px] tracking-tight truncate px-0.5">
+                  {(center.shortName || center.name || 'المركز').split(' ')[0]}
                 </div>
               </div>
 
@@ -152,7 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {center.name || 'المبرزي للبصريات والسمعيات'}
                   </h1>
                   <p className="text-[10px] text-sky-400/90 truncate font-semibold">
-                    النظام الموحد: 733367588 / 770375650
+                    النظام الموحد: {center.phone}{center.whatsapp ? ` / ${center.whatsapp}` : ''}
                   </p>
                 </div>
               )}
@@ -315,14 +315,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="font-mono text-[10px]">{center.phone}</span>
                 </a>
                 <a
-                  href={`https://wa.me/967${center.whatsapp}`}
+                  href={`https://wa.me/${(center.whatsapp || '967770375650').replace(/[^0-9]/g, '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1 hover:text-emerald-400 transition"
                   title="واتساب المركز"
                 >
                   <MessageCircle className="w-3 h-3 text-emerald-400" />
-                  <span className="font-mono text-[10px]">967770375650</span>
+                  <span className="font-mono text-[10px]">{center.whatsapp || '967770375650'}</span>
                 </a>
               </div>
             </div>

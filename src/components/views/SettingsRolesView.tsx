@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   ShieldCheck,
   Building2,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   CenterInfo,
@@ -31,7 +32,9 @@ import {
   StaffMember,
   StaffShift,
   SupplierItem,
-  CustomerGroupItem
+  CustomerGroupItem,
+  CurrencyCode,
+  CurrencyConfig
 } from '../../types';
 import {
   SalesPermissionsModal,
@@ -54,6 +57,7 @@ interface SettingsRolesViewProps {
   bankAccounts?: BankAccountItem[];
   bankDeposits?: BankDepositConfirmation[];
   expenseCategories?: ExpenseCategoryItem[];
+  currencies?: CurrencyConfig[];
   onAddBranch?: (b: BranchItem) => void;
   onUpdateBranch?: (b: BranchItem) => void;
   onDeleteBranch?: (id: string) => void;
@@ -94,6 +98,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   cashTills = [],
   bankAccounts = [],
   expenseCategories = [],
+  currencies = [
+    { code: 'YER', name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1, isBase: true },
+    { code: 'SAR', name: 'ريال سعودي', symbol: 'ر.س', rateToYER: 140 },
+    { code: 'USD', name: 'دولار أمريكي', symbol: '$', rateToYER: 535 }
+  ],
   onAddBranch,
   onUpdateBranch,
   onDeleteBranch,
@@ -141,10 +150,41 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
   // Center Details Form State
   const [centerName, setCenterName] = useState(center.name);
+  const [centerShortName, setCenterShortName] = useState(center.shortName || center.name);
+  const [centerCity, setCenterCity] = useState(center.city || 'صنعاء');
   const [centerAddress, setCenterAddress] = useState(center.address);
   const [centerPhone, setCenterPhone] = useState(center.phone);
   const [centerWhatsapp, setCenterWhatsapp] = useState(center.whatsapp);
   const [workingHours, setWorkingHours] = useState(center.workingHours);
+
+  useEffect(() => {
+    setCenterName(center.name);
+    setCenterShortName(center.shortName || center.name);
+    setCenterCity(center.city || 'صنعاء');
+    setCenterAddress(center.address);
+    setCenterPhone(center.phone);
+    setCenterWhatsapp(center.whatsapp);
+    setWorkingHours(center.workingHours);
+  }, [center]);
+
+  // Helper to get currency rate & symbol
+  const getCurrencyMeta = (code: CurrencyCode) => {
+    const found = currencies.find((c) => c.code === code);
+    if (found) return found;
+    if (code === 'SAR') return { code: 'SAR' as CurrencyCode, name: 'ريال سعودي', symbol: 'ر.س', rateToYER: 140 };
+    if (code === 'USD') return { code: 'USD' as CurrencyCode, name: 'دولار أمريكي', symbol: '$', rateToYER: 535 };
+    return { code: 'YER' as CurrencyCode, name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1 };
+  };
+
+  // Branch Modal State
+  const [showBranchModal, setShowBranchModal] = useState(false);
+  const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
+  const [branchName, setBranchName] = useState('');
+  const [branchCode, setBranchCode] = useState('');
+  const [branchCity, setBranchCity] = useState(center.city || 'صنعاء');
+  const [branchAddress, setBranchAddress] = useState('');
+  const [branchPhone, setBranchPhone] = useState(center.phone || '');
+  const [branchIsMain, setBranchIsMain] = useState(false);
 
   // Modals state
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
@@ -160,22 +200,32 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     }
   });
 
-  // Till Modal State
+  // Till Modal State (Multi-currency opening balances)
   const [showTillModal, setShowTillModal] = useState(false);
   const [editingTill, setEditingTill] = useState<CashTillItem | null>(null);
   const [tillName, setTillName] = useState('');
   const [tillBranchId, setTillBranchId] = useState(branches[0]?.id || 'br-mabarzi-main');
   const [tillCustodian, setTillCustodian] = useState('');
+  const [tillCurrency, setTillCurrency] = useState<CurrencyCode>('YER');
   const [tillBalance, setTillBalance] = useState<number>(0);
+  const [tillUseMultiSplit, setTillUseMultiSplit] = useState<boolean>(false);
+  const [tillBalYER, setTillBalYER] = useState<number>(0);
+  const [tillBalSAR, setTillBalSAR] = useState<number>(0);
+  const [tillBalUSD, setTillBalUSD] = useState<number>(0);
 
-  // Bank Account Modal State
+  // Bank Account Modal State (Multi-currency opening balances)
   const [showBankModal, setShowBankModal] = useState(false);
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
-  const [bankName, setBankName] = useState('بنك الكريمي للتمويل الأصغر');
+  const [bankName, setBankName] = useState('بنك الكريمي للتمويل الأصغر الإسلامي');
   const [bankAccNumber, setBankAccNumber] = useState('');
-  const [bankHolder, setBankHolder] = useState('المبرزي للبصريات والسمعيات');
-  const [bankBranch, setBankBranch] = useState('صنعاء - الزبيري');
+  const [bankHolder, setBankHolder] = useState(center.name);
+  const [bankBranch, setBankBranch] = useState(`${center.city || 'صنعاء'} - الرئيسي`);
+  const [bankCurrency, setBankCurrency] = useState<CurrencyCode>('YER');
   const [bankBalance, setBankBalance] = useState<number>(0);
+  const [bankUseMultiSplit, setBankUseMultiSplit] = useState<boolean>(false);
+  const [bankBalYER, setBankBalYER] = useState<number>(0);
+  const [bankBalSAR, setBankBalSAR] = useState<number>(0);
+  const [bankBalUSD, setBankBalUSD] = useState<number>(0);
 
   // Staff Modal State
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -286,14 +336,91 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     const updated: CenterInfo = {
       ...center,
-      name: centerName,
-      address: centerAddress,
-      phone: centerPhone,
-      whatsapp: centerWhatsapp,
-      workingHours
+      name: centerName.trim() || center.name,
+      shortName: centerShortName.trim() || centerName.trim() || center.shortName,
+      city: centerCity.trim() || center.city,
+      address: centerAddress.trim(),
+      phone: centerPhone.trim(),
+      whatsapp: centerWhatsapp.trim(),
+      workingHours: workingHours.trim()
     };
     onUpdateCenterInfo(updated);
-    onShowToast('تم تحديث بيانات المركز بنجاح', 'success');
+    onShowToast('تم حفظ وتحديث بيانات المركز في جميع واجهات النظام وفواتيره فوراً', 'success');
+  };
+
+  // Submit Branch
+  const handleSaveBranch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchName.trim()) return;
+    if (editingBranch && onUpdateBranch) {
+      onUpdateBranch({
+        ...editingBranch,
+        name: branchName.trim(),
+        code: branchCode.trim() || editingBranch.code,
+        city: branchCity.trim() || center.city || 'صنعاء',
+        address: branchAddress.trim() || editingBranch.address,
+        phone: branchPhone.trim() || center.phone,
+        isMain: branchIsMain
+      });
+      onShowToast(`تم تحديث الفرع: ${branchName}`, 'success');
+    } else if (onAddBranch) {
+      const newBranch: BranchItem = {
+        id: `br-${Date.now()}`,
+        name: branchName.trim(),
+        code: branchCode.trim() || `BR-${Math.floor(10 + Math.random() * 90)}`,
+        city: branchCity.trim() || center.city || 'صنعاء',
+        address: branchAddress.trim() || center.address,
+        phone: branchPhone.trim() || center.phone,
+        isMain: branchIsMain
+      };
+      onAddBranch(newBranch);
+    }
+    setShowBranchModal(false);
+    setEditingBranch(null);
+  };
+
+  // Compute YER & multi-currency metadata helper
+  const buildCurrencyPayload = (
+    useSplit: boolean,
+    primaryCurrency: CurrencyCode,
+    primaryAmt: number,
+    splitYER: number,
+    splitSAR: number,
+    splitUSD: number
+  ) => {
+    const sarRate = getCurrencyMeta('SAR').rateToYER;
+    const usdRate = getCurrencyMeta('USD').rateToYER;
+
+    if (useSplit) {
+      const totalYER = Math.round(splitYER + splitSAR * sarRate + splitUSD * usdRate);
+      const balances: Partial<Record<CurrencyCode, number>> = {};
+      if (splitYER > 0) balances.YER = splitYER;
+      if (splitSAR > 0) balances.SAR = splitSAR;
+      if (splitUSD > 0) balances.USD = splitUSD;
+      const dominant: CurrencyCode =
+        splitSAR > 0 && splitYER === 0 && splitUSD === 0
+          ? 'SAR'
+          : splitUSD > 0 && splitYER === 0 && splitSAR === 0
+          ? 'USD'
+          : 'YER';
+      return {
+        currency: dominant,
+        currentBalanceYER: totalYER,
+        openingBalanceInCurrency: dominant === 'YER' ? totalYER : (balances[dominant] || 0),
+        currentBalanceInCurrency: dominant === 'YER' ? totalYER : (balances[dominant] || 0),
+        currencyBalances: balances
+      };
+    }
+
+    const meta = getCurrencyMeta(primaryCurrency);
+    const totalYER = Math.round(primaryAmt * meta.rateToYER);
+    return {
+      currency: primaryCurrency,
+      currentBalanceYER: totalYER,
+      openingBalanceInCurrency: primaryAmt,
+      currentBalanceInCurrency: primaryAmt,
+      currencyBalances: { [primaryCurrency]: primaryAmt } as Partial<Record<CurrencyCode, number>>
+    };
   };
 
   // Submit Till
@@ -301,6 +428,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (!tillName.trim()) return;
     const b = branches.find((item) => item.id === tillBranchId) || branches[0];
+    const payload = buildCurrencyPayload(
+      tillUseMultiSplit,
+      tillCurrency,
+      tillBalance,
+      tillBalYER,
+      tillBalSAR,
+      tillBalUSD
+    );
+
     if (editingTill && onUpdateCashTill) {
       onUpdateCashTill({
         ...editingTill,
@@ -308,20 +444,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         branchId: b ? b.id : editingTill.branchId,
         branchName: b ? b.name : editingTill.branchName,
         custodianName: tillCustodian.trim() || 'أمين الصندوق',
-        currentBalanceYER: tillBalance
+        ...payload
       });
-      onShowToast(`تم تحديث الصندوق: ${tillName}`, 'success');
     } else if (onAddCashTill) {
       const newTill: CashTillItem = {
         id: `till-${Date.now()}`,
         name: tillName.trim(),
-        branchId: b ? b.id : 'br-mabarzi-main',
-        branchName: b ? b.name : 'المركز الرئيسي - شارع الزبيري',
+        branchId: b ? b.id : branches[0]?.id || 'br-main',
+        branchName: b ? b.name : branches[0]?.name || center.name,
         custodianName: tillCustodian.trim() || 'أمين الصندوق',
-        currentBalanceYER: tillBalance
+        ...payload
       };
       onAddCashTill(newTill);
-      onShowToast(`تمت إضافة الصندوق الجديد: ${newTill.name}`, 'success');
     }
     setShowTillModal(false);
     setEditingTill(null);
@@ -331,27 +465,34 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bankAccNumber.trim()) return;
+    const payload = buildCurrencyPayload(
+      bankUseMultiSplit,
+      bankCurrency,
+      bankBalance,
+      bankBalYER,
+      bankBalSAR,
+      bankBalUSD
+    );
+
     if (editingBank && onUpdateBankAccount) {
       onUpdateBankAccount({
         ...editingBank,
         bankName,
         accountNumber: bankAccNumber.trim(),
-        accountHolder: bankHolder.trim(),
+        accountHolder: bankHolder.trim() || center.name,
         branchName: bankBranch.trim(),
-        currentBalanceYER: bankBalance
+        ...payload
       });
-      onShowToast(`تم تحديث الحساب البنكي: ${bankName}`, 'success');
     } else if (onAddBankAccount) {
       const newBank: BankAccountItem = {
         id: `bank-${Date.now()}`,
         bankName,
         accountNumber: bankAccNumber.trim(),
-        accountHolder: bankHolder.trim() || 'المبرزي للبصريات والسمعيات',
-        branchName: bankBranch.trim() || 'صنعاء - الزبيري',
-        currentBalanceYER: bankBalance
+        accountHolder: bankHolder.trim() || center.name,
+        branchName: bankBranch.trim() || `${center.city || 'صنعاء'}`,
+        ...payload
       };
       onAddBankAccount(newBank);
-      onShowToast(`تمت إضافة الحساب البنكي: ${newBank.bankName}`, 'success');
     }
     setShowBankModal(false);
     setEditingBank(null);
@@ -521,7 +662,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-sky-300 bg-sky-950/70 border border-sky-600/30 px-3 py-1 rounded-xl">
-              المبرزي للبصريات والسمعيات (صنعاء)
+              {center.name} ({center.city || 'صنعاء'})
             </span>
           </div>
         </div>
@@ -644,12 +785,34 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <form onSubmit={handleSaveCenterInfo} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-semibold mb-1">اسم المركز الرسمي:</label>
+                  <label className="block text-slate-300 font-semibold mb-1">اسم المركز / المنشأة الرسمي:</label>
                   <input
                     type="text"
                     value={centerName}
                     onChange={(e) => setCenterName(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">الاسم المختصر (الشعار العلوي والتبويب):</label>
+                  <input
+                    type="text"
+                    value={centerShortName}
+                    onChange={(e) => setCenterShortName(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-semibold mb-1">المدينة / المنطقة:</label>
+                  <input
+                    type="text"
+                    value={centerCity}
+                    onChange={(e) => setCenterCity(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
                   />
                 </div>
 
@@ -701,10 +864,102 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   type="submit"
                   className="py-2.5 px-6 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
                 >
-                  حفظ التعديلات
+                  حفظ وتعميم التعديلات فوراً
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* Dynamic Branches Management inside Settings */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3 gap-2">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-sky-400" />
+                <div>
+                  <h3 className="font-bold text-white text-base">الفروع المعتمدة ({branches.length})</h3>
+                  <p className="text-xs text-slate-400">تنعكس الإضافات والتعديلات فوراً في قوائم الفواتير والموظفين والصناديق</p>
+                </div>
+              </div>
+
+              {onAddBranch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBranch(null);
+                    setBranchName('');
+                    setBranchCode('');
+                    setBranchCity(center.city || 'صنعاء');
+                    setBranchAddress(center.address || '');
+                    setBranchPhone(center.phone || '');
+                    setBranchIsMain(false);
+                    setShowBranchModal(true);
+                  }}
+                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ إضافة فرع</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {branches.map((b) => (
+                <div
+                  key={b.id}
+                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-bold text-white text-sm">{b.name}</h4>
+                      <span className="text-[10px] font-mono text-slate-400">{b.code} • {b.city}</span>
+                    </div>
+                    {b.isMain && <Badge variant="sky">رئيسي</Badge>}
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate">{b.address}</p>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/70">
+                    <span className="font-mono">{b.phone}</span>
+                    <div className="flex items-center gap-1">
+                      {onUpdateBranch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBranch(b);
+                            setBranchName(b.name);
+                            setBranchCode(b.code);
+                            setBranchCity(b.city);
+                            setBranchAddress(b.address);
+                            setBranchPhone(b.phone);
+                            setBranchIsMain(!!b.isMain);
+                            setShowBranchModal(true);
+                          }}
+                          className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
+                          title="تعديل الفرع"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteBranch && branches.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف الفرع',
+                              itemName: b.name,
+                              warningText: 'سيتم إزالة هذا الفرع من كافة القوائم المنسدلة فوراً.',
+                              onConfirm: () => onDeleteBranch(b.id)
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                          title="حذف الفرع"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* System Defaults & Reset */}
@@ -712,7 +967,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <div>
               <h4 className="font-bold text-white text-sm">استعادة البيانات الافتراضية للنظام</h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                إعادة تهيئة نماذج الفواتير التجريبية والفروع ومجموعات العملاء لنظام المبرزي للبصريات والسمعيات.
+                إعادة تهيئة نماذج الفواتير التجريبية والفروع ومجموعات العملاء لنظام {center.name}.
               </p>
             </div>
 
@@ -745,7 +1000,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <Wallet className="w-5 h-5 text-emerald-400" />
                 <div>
                   <h3 className="font-bold text-white text-base">الصناديق النقدية (الكاشير والورشة)</h3>
-                  <p className="text-xs text-slate-400">إدارة صناديق فروع المبرزي بصنعاء</p>
+                  <p className="text-xs text-slate-400">إدارة صناديق {center.shortName || center.name} ({center.city || 'صنعاء'})</p>
                 </div>
               </div>
 
@@ -762,8 +1017,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   onClick={() => {
                     setEditingTill(null);
                     setTillName('');
+                    setTillBranchId(branches[0]?.id || 'br-mabarzi-main');
                     setTillCustodian('');
+                    setTillCurrency('YER');
                     setTillBalance(0);
+                    setTillUseMultiSplit(false);
+                    setTillBalYER(0);
+                    setTillBalSAR(0);
+                    setTillBalUSD(0);
                     setShowTillModal(true);
                   }}
                   className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
@@ -775,7 +1036,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {cashTills.map((till) => (
+              {cashTills.map((till) => {
+                const curCode = till.currency || 'YER';
+                const curMeta = getCurrencyMeta(curCode);
+                const nativeBal = till.currentBalanceInCurrency ?? till.currentBalanceYER;
+                const splitEntries = till.currencyBalances
+                  ? (Object.entries(till.currencyBalances) as [CurrencyCode, number][]).filter(([, v]) => (v || 0) > 0)
+                  : [];
+                return (
                 <div
                   key={till.id}
                   className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 transition space-y-2.5"
@@ -786,15 +1054,35 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       <p className="text-[11px] text-slate-400">{till.branchName}</p>
                     </div>
                     <span className="text-[10px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full font-mono">
-                      نشط
+                      {curCode}
                     </span>
                   </div>
 
-                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 flex justify-between items-center text-xs">
-                    <span className="text-slate-400">الرصيد الدفتري:</span>
-                    <span className="font-mono font-bold text-emerald-400 text-sm">
-                      {till.currentBalanceYER.toLocaleString()} ر.ي
-                    </span>
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1.5 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">الرصيد الدفتري:</span>
+                      <div className="text-left">
+                        <span className="font-mono font-bold text-emerald-400 text-sm block">
+                          {curCode !== 'YER'
+                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                            : `${till.currentBalanceYER.toLocaleString()} ر.ي`}
+                        </span>
+                        {curCode !== 'YER' && (
+                          <span className="font-mono text-[10px] text-slate-400">
+                            ≈ {till.currentBalanceYER.toLocaleString()} ر.ي
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {splitEntries.length > 1 && (
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/70">
+                        {splitEntries.map(([code, amt]) => (
+                          <span key={code} className="text-[10px] font-mono bg-slate-950 px-1.5 py-0.5 rounded text-sky-300 border border-slate-800">
+                            {(amt || 0).toLocaleString()} {getCurrencyMeta(code).symbol}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
@@ -807,7 +1095,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           setTillName(till.name);
                           setTillBranchId(till.branchId);
                           setTillCustodian(till.custodianName || '');
-                          setTillBalance(till.currentBalanceYER);
+                          const c = till.currency || 'YER';
+                          setTillCurrency(c);
+                          setTillBalance(till.currentBalanceInCurrency ?? (c === 'YER' ? till.currentBalanceYER : Math.round(till.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
+                          const hasSplit = Boolean(till.currencyBalances && Object.keys(till.currencyBalances).length > 1);
+                          setTillUseMultiSplit(hasSplit);
+                          setTillBalYER(till.currencyBalances?.YER ?? (c === 'YER' ? till.currentBalanceYER : 0));
+                          setTillBalSAR(till.currencyBalances?.SAR ?? 0);
+                          setTillBalUSD(till.currencyBalances?.USD ?? 0);
                           setShowTillModal(true);
                         }}
                         className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
@@ -825,7 +1120,6 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                               warningText: 'سيتم إزالة هذا الصندوق من قائمة الصناديق النشطة. هل ترغب بالاستمرار؟',
                               onConfirm: () => {
                                 onDeleteCashTill(till.id);
-                                onShowToast('تم حذف الصندوق بنجاح', 'info');
                               }
                             })
                           }
@@ -838,7 +1132,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -849,7 +1144,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <Landmark className="w-5 h-5 text-sky-400" />
                 <div>
                   <h3 className="font-bold text-white text-base">الحسابات البنكية والمحافظ الرقمية</h3>
-                  <p className="text-xs text-slate-400">بنك الكريمي، التضامن، ون كاش، وجيب</p>
+                  <p className="text-xs text-slate-400">بنك الكريمي، التضامن، ون كاش، وجيب (متعدد العملات)</p>
                 </div>
               </div>
 
@@ -858,7 +1153,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 onClick={() => {
                   setEditingBank(null);
                   setBankAccNumber('');
+                  setBankHolder(center.name);
+                  setBankCurrency('YER');
                   setBankBalance(0);
+                  setBankUseMultiSplit(false);
+                  setBankBalYER(0);
+                  setBankBalSAR(0);
+                  setBankBalUSD(0);
                   setShowBankModal(true);
                 }}
                 className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
@@ -869,7 +1170,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {bankAccounts.map((acc) => (
+              {bankAccounts.map((acc) => {
+                const curCode = acc.currency || 'YER';
+                const curMeta = getCurrencyMeta(curCode);
+                const nativeBal = acc.currentBalanceInCurrency ?? acc.currentBalanceYER;
+                const splitEntries = acc.currencyBalances
+                  ? (Object.entries(acc.currencyBalances) as [CurrencyCode, number][]).filter(([, v]) => (v || 0) > 0)
+                  : [];
+                return (
                 <div
                   key={acc.id}
                   className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2.5"
@@ -879,13 +1187,36 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       <h4 className="font-bold text-white text-xs sm:text-sm">{acc.bankName}</h4>
                       <p className="text-[11px] font-mono text-sky-400 mt-0.5">رقم: {acc.accountNumber}</p>
                     </div>
+                    <span className="text-[10px] bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-full font-mono">
+                      {curCode}
+                    </span>
                   </div>
 
-                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 flex justify-between items-center text-xs">
-                    <span className="text-slate-400">الرصيد:</span>
-                    <span className="font-mono font-bold text-sky-300 text-sm">
-                      {acc.currentBalanceYER.toLocaleString()} ر.ي
-                    </span>
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1.5 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">الرصيد:</span>
+                      <div className="text-left">
+                        <span className="font-mono font-bold text-sky-300 text-sm block">
+                          {curCode !== 'YER'
+                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                            : `${acc.currentBalanceYER.toLocaleString()} ر.ي`}
+                        </span>
+                        {curCode !== 'YER' && (
+                          <span className="font-mono text-[10px] text-slate-400">
+                            ≈ {acc.currentBalanceYER.toLocaleString()} ر.ي
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {splitEntries.length > 1 && (
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/70">
+                        {splitEntries.map(([code, amt]) => (
+                          <span key={code} className="text-[10px] font-mono bg-slate-950 px-1.5 py-0.5 rounded text-emerald-300 border border-slate-800">
+                            {(amt || 0).toLocaleString()} {getCurrencyMeta(code).symbol}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
@@ -899,7 +1230,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           setBankAccNumber(acc.accountNumber);
                           setBankHolder(acc.accountHolder);
                           setBankBranch(acc.branchName || '');
-                          setBankBalance(acc.currentBalanceYER);
+                          const c = acc.currency || 'YER';
+                          setBankCurrency(c);
+                          setBankBalance(acc.currentBalanceInCurrency ?? (c === 'YER' ? acc.currentBalanceYER : Math.round(acc.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
+                          const hasSplit = Boolean(acc.currencyBalances && Object.keys(acc.currencyBalances).length > 1);
+                          setBankUseMultiSplit(hasSplit);
+                          setBankBalYER(acc.currencyBalances?.YER ?? (c === 'YER' ? acc.currentBalanceYER : 0));
+                          setBankBalSAR(acc.currencyBalances?.SAR ?? 0);
+                          setBankBalUSD(acc.currencyBalances?.USD ?? 0);
                           setShowBankModal(true);
                         }}
                         className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
@@ -917,7 +1255,6 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                               warningText: 'سيتم إزالة هذا الحساب المصرفي أو المحفظة من النظام. هل أنت متأكد؟',
                               onConfirm: () => {
                                 onDeleteBankAccount(acc.id);
-                                onShowToast('تم حذف الحساب البنكي', 'info');
                               }
                             })
                           }
@@ -930,7 +1267,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1356,6 +1694,102 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       {/* MODALS                                                    */}
       {/* ========================================================= */}
 
+      {/* Modal: Add/Edit Branch */}
+      {showBranchModal && (
+        <Modal
+          isOpen={showBranchModal}
+          onClose={() => {
+            setShowBranchModal(false);
+            setEditingBranch(null);
+          }}
+          title={editingBranch ? 'تعديل بيانات الفرع' : 'إضافة فرع جديد'}
+          size="md"
+        >
+          <form onSubmit={handleSaveBranch} className="space-y-3 text-xs">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">اسم الفرع:</label>
+              <input
+                type="text"
+                required
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                placeholder="مثال: فرع شارع حدة - الحي التجاري"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">رمز الفرع:</label>
+                <input
+                  type="text"
+                  value={branchCode}
+                  onChange={(e) => setBranchCode(e.target.value)}
+                  placeholder="BR-05"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">المدينة:</label>
+                <input
+                  type="text"
+                  value={branchCity}
+                  onChange={(e) => setBranchCity(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">العنوان:</label>
+                <input
+                  type="text"
+                  value={branchAddress}
+                  onChange={(e) => setBranchAddress(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">هاتف الفرع:</label>
+                <input
+                  type="text"
+                  value={branchPhone}
+                  onChange={(e) => setBranchPhone(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-slate-300 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={branchIsMain}
+                onChange={(e) => setBranchIsMain(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950 text-sky-600"
+              />
+              <span>تعيين كفرع رئيسي للمنشأة</span>
+            </label>
+
+            <div className="flex gap-2 pt-3 border-t border-slate-800">
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                حفظ الفرع
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBranchModal(false)}
+                className="py-2.5 px-4 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {/* Modal: Add/Edit Till */}
       {showTillModal && (
         <Modal
@@ -1372,7 +1806,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 required
                 value={tillName}
                 onChange={(e) => setTillName(e.target.value)}
-                placeholder="مثال: صندوق كاشير فرع شميلة"
+                placeholder="مثال: صندوق كاشير الفرع الرئيسي"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
               />
             </div>
@@ -1403,14 +1837,96 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">الرصيد الافتتاحي (ر.ي):</label>
-              <input
-                type="number"
-                value={tillBalance}
-                onChange={(e) => setTillBalance(Number(e.target.value) || 0)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
+            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200 font-bold flex items-center gap-1.5">
+                  <Coins className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>الرصيد الافتتاحي وعملة الصندوق</span>
+                </span>
+                <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={tillUseMultiSplit}
+                    onChange={(e) => setTillUseMultiSplit(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span>تقسيم متعدد العملات</span>
+                </label>
+              </div>
+
+              {!tillUseMultiSplit ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-400 mb-1">العملة المعتمدة:</label>
+                    <select
+                      value={tillCurrency}
+                      onChange={(e) => setTillCurrency(e.target.value as CurrencyCode)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold"
+                    >
+                      <option value="YER">ريال يمني (ر.ي - YER)</option>
+                      <option value="SAR">ريال سعودي (ر.س - SAR)</option>
+                      <option value="USD">دولار أمريكي ($ - USD)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1">
+                      الرصيد الافتتاحي ({getCurrencyMeta(tillCurrency).symbol}):
+                    </label>
+                    <NumericInput
+                      value={tillBalance}
+                      onValueChange={setTillBalance}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">ريال يمني (ر.ي):</label>
+                    <NumericInput
+                      value={tillBalYER}
+                      onValueChange={setTillBalYER}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">ريال سعودي (ر.س):</label>
+                    <NumericInput
+                      value={tillBalSAR}
+                      onValueChange={setTillBalSAR}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">دولار (USD $):</label>
+                    <NumericInput
+                      value={tillBalUSD}
+                      onValueChange={setTillBalUSD}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11px] bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                <span className="text-slate-400">المعادل بالريال اليمني (حسب سعر الصرف):</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {buildCurrencyPayload(
+                    tillUseMultiSplit,
+                    tillCurrency,
+                    tillBalance,
+                    tillBalYER,
+                    tillBalSAR,
+                    tillBalUSD
+                  ).currentBalanceYER.toLocaleString()}{' '}
+                  ر.ي
+                </span>
+              </div>
             </div>
 
             <div className="flex gap-2 pt-3 border-t border-slate-800">
@@ -1464,7 +1980,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 required
                 value={bankAccNumber}
                 onChange={(e) => setBankAccNumber(e.target.value)}
-                placeholder="مثال: 300123456 أو 770375650"
+                placeholder={`مثال: 300123456 أو ${center.phone}`}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
@@ -1475,19 +1991,101 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 type="text"
                 value={bankHolder}
                 onChange={(e) => setBankHolder(e.target.value)}
-                placeholder="المبرزي للبصريات والسمعيات"
+                placeholder={center.name}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
               />
             </div>
 
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">الرصيد الدفتري (ر.ي):</label>
-              <input
-                type="number"
-                value={bankBalance}
-                onChange={(e) => setBankBalance(Number(e.target.value) || 0)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
+            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200 font-bold flex items-center gap-1.5">
+                  <Coins className="w-3.5 h-3.5 text-sky-400" />
+                  <span>الرصيد الافتتاحي وعملة الحساب</span>
+                </span>
+                <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={bankUseMultiSplit}
+                    onChange={(e) => setBankUseMultiSplit(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span>تقسيم متعدد العملات</span>
+                </label>
+              </div>
+
+              {!bankUseMultiSplit ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-400 mb-1">عملة الحساب:</label>
+                    <select
+                      value={bankCurrency}
+                      onChange={(e) => setBankCurrency(e.target.value as CurrencyCode)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold"
+                    >
+                      <option value="YER">ريال يمني (ر.ي - YER)</option>
+                      <option value="SAR">ريال سعودي (ر.س - SAR)</option>
+                      <option value="USD">دولار أمريكي ($ - USD)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1">
+                      الرصيد الدفتري ({getCurrencyMeta(bankCurrency).symbol}):
+                    </label>
+                    <NumericInput
+                      value={bankBalance}
+                      onValueChange={setBankBalance}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">ريال يمني (ر.ي):</label>
+                    <NumericInput
+                      value={bankBalYER}
+                      onValueChange={setBankBalYER}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">ريال سعودي (ر.س):</label>
+                    <NumericInput
+                      value={bankBalSAR}
+                      onValueChange={setBankBalSAR}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">دولار (USD $):</label>
+                    <NumericInput
+                      value={bankBalUSD}
+                      onValueChange={setBankBalUSD}
+                      min={0}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-[11px] bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                <span className="text-slate-400">المعادل بالريال اليمني:</span>
+                <span className="font-mono font-bold text-sky-300">
+                  {buildCurrencyPayload(
+                    bankUseMultiSplit,
+                    bankCurrency,
+                    bankBalance,
+                    bankBalYER,
+                    bankBalSAR,
+                    bankBalUSD
+                  ).currentBalanceYER.toLocaleString()}{' '}
+                  ر.ي
+                </span>
+              </div>
             </div>
 
             <div className="flex gap-2 pt-3 border-t border-slate-800">
@@ -1619,23 +2217,21 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">الراتب الأساسي (ر.ي):</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={staffSalary}
-                  onChange={(e) => setStaffSalary(Number(e.target.value) || 0)}
+                  onValueChange={setStaffSalary}
+                  min={0}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
                 />
               </div>
 
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">عمولة مبيعات الفرع (%):</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.5"
+                <NumericInput
                   value={staffCommissionPercentage}
-                  onChange={(e) => setStaffCommissionPercentage(Math.max(0, Number(e.target.value)))}
+                  onValueChange={(v) => setStaffCommissionPercentage(Math.max(0, Math.min(100, v)))}
+                  min={0}
+                  max={100}
                   className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-amber-300 font-mono font-bold"
                 />
               </div>
@@ -1853,20 +2449,20 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">الرصيد الدفتري المتوقع (ر.ي):</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={expectedBalance}
-                  onChange={(e) => setExpectedBalance(Number(e.target.value) || 0)}
+                  onValueChange={setExpectedBalance}
+                  min={0}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
 
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">الرصيد الفعلي بعد الجرد (ر.ي):</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={actualBalance}
-                  onChange={(e) => setActualBalance(Number(e.target.value) || 0)}
+                  onValueChange={setActualBalance}
+                  min={0}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
@@ -1945,12 +2541,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">نسبة الخصم المعتمدة (%):</label>
-                <input
-                  type="number"
+                <NumericInput
+                  value={groupDiscount}
+                  onValueChange={(v) => setGroupDiscount(Math.max(0, Math.min(100, v)))}
                   min={0}
                   max={100}
-                  value={groupDiscount}
-                  onChange={(e) => setGroupDiscount(Number(e.target.value) || 0)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-amber-400 font-mono font-bold focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -1999,7 +2594,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         >
           <div className="space-y-4 text-xs text-right">
             <p className="text-slate-300">
-              سيتم إعادة تعيين قاعدة البيانات المحلية لـ (المبرزي للبصريات والسمعيات) إلى حالتها الأولية المعتمدة. هل ترغب بالاستمرار؟
+              سيتم إعادة تعيين قاعدة البيانات المحلية لـ ({center.name}) إلى حالتها الأولية المعتمدة. هل ترغب بالاستمرار؟
             </p>
 
             <div className="flex gap-2 pt-2 border-t border-slate-800">
@@ -2036,7 +2631,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           localStorage.setItem('sada_sales_permissions', JSON.stringify(updated));
           onShowToast('تم تحديث وحفظ صلاحيات موظف المبيعات فورياً بنجاح!', 'success');
         }}
-        staffName="موظف المبيعات (المبرزي للبصريات والسمعيات)"
+        staffName={`موظف المبيعات (${center.name})`}
         isManager={currentUserRole === 'admin' || currentUserRole === 'branch_manager'}
       />
 

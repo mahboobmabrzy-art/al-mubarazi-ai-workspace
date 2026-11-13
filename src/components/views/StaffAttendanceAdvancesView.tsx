@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { SalesPermissionsModal, DEFAULT_SALES_PERMISSIONS, SalesStaffPermissions } from '../modals/SalesPermissionsModal';
 import {
   StaffMember,
@@ -1093,13 +1094,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
             <div>
               <label className="block text-slate-300 font-bold mb-1">الراتب الأساسي (ر.ي) *:</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min="0"
+                min={0}
                 value={sBaseSalary}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
+                onValueChange={(val) => {
                   setSBaseSalary(val);
                   setSSalary((val || 0) + (sAllowances || 0) - (sDeductions || 0));
                 }}
@@ -1188,16 +1187,15 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               <div>
                 <label className="block text-slate-300 text-[11px] mb-1">نسبة العمولة المئوية (%):</label>
                 <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
+                  <NumericInput
+                    min={0}
+                    max={100}
+                    allowDecimal
                     value={sCommissionPercentage}
-                    onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value));
-                      setSCommissionPercentage(val);
-                      setSCommissionValue(val);
+                    onValueChange={(val) => {
+                      const v = Math.max(0, val);
+                      setSCommissionPercentage(v);
+                      setSCommissionValue(v);
                     }}
                     placeholder="مثال: 5"
                     className="w-full bg-slate-950 border border-amber-500/40 rounded-xl p-2.5 text-amber-300 font-mono font-bold text-sm text-left pl-8"
@@ -1257,10 +1255,10 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
             <div>
               <label className="block text-slate-300 mb-1">سقف السلف المسموح (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={sMaxLimit}
-                onChange={(e) => setSMaxLimit(Number(e.target.value))}
+                onValueChange={setSMaxLimit}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
@@ -1345,12 +1343,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 mb-1 font-semibold">المبلغ المنصرف (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
                 required
                 min={1}
-                value={advAmount || ''}
-                onChange={(e) => setAdvAmount(Number(e.target.value))}
+                value={advAmount}
+                onValueChange={setAdvAmount}
                 placeholder="مثال: 25000"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono font-bold"
               />
@@ -1358,11 +1355,10 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
             <div>
               <label className="block text-slate-300 mb-1">قيمة القسط الشهري المستقطع (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
-                value={advMonthlyDeduction || ''}
-                onChange={(e) => setAdvMonthlyDeduction(Number(e.target.value))}
+                value={advMonthlyDeduction}
+                onValueChange={setAdvMonthlyDeduction}
                 placeholder="مثال: 12500"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />

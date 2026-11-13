@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { InvoiceOCRModal, ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
 import { WhatsAppShareModal, WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
@@ -190,7 +191,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // New product form fields
   const [newProdName, setNewProdName] = useState('');
   const [newProdCategory, setNewProdCategory] = useState<ProductCategory>('optics');
-  const [newProdBrand, setNewProdBrand] = useState('المبرزي');
+  const [newProdBrand, setNewProdBrand] = useState(center.shortName || 'المبرزي');
   const [newProdSellingPrice, setNewProdSellingPrice] = useState<number>(0);
   const [newProdCostPrice, setNewProdCostPrice] = useState<number>(0);
 
@@ -412,7 +413,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   const [newBankName, setNewBankName] = useState('');
   const [newBankAccountNum, setNewBankAccountNum] = useState('');
-  const [newBankAccountHolder, setNewBankAccountHolder] = useState('المبرزي للبصريات والسمعيات');
+  const [newBankAccountHolder, setNewBankAccountHolder] = useState(center.name);
   const [newBankBalance, setNewBankBalance] = useState<number>(0);
 
   // Handle branch change with automatic linkage to cash till & customer group
@@ -655,7 +656,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       invoiceNumber: invoiceNum,
       createdAt: createdDateStr,
       customerName: customerName.trim(),
-      customerPhone: customerPhone.trim() || '770375650',
+      customerPhone: customerPhone.trim() || center.phone,
       customerGroupId: finalGroupId,
       customerGroupName: finalGroupName,
       branchId: finalBranchId,
@@ -702,8 +703,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       notes: isSelectedGroupInsurance
         ? `فاتورة تأمين صحي (${finalGroupName}) - موافقة: ${approvalNumber} - كود: ${insuranceCode}${notes ? ' - ' + notes : ''}`
         : bankReferenceNumber ? `مرجع الإشعار البنكي: ${bankReferenceNumber}. ${notes}` : notes,
-      isOpticsOrder: true,
-      isAudiologyOrder: false,
+      isOpticsOrder: isSelectedGroupInsurance || finalProdCategory !== 'audiology',
+      isAudiologyOrder: !isSelectedGroupInsurance && finalProdCategory === 'audiology',
 
       // Flexible Staff Commission Tracking
       salesStaffId: selectedStaffMember?.id,
@@ -788,9 +789,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   // WhatsApp formatted notification generator
   const handleSendWhatsAppNotification = (inv: InvoiceRecord) => {
-    // Standard phone number specified by user instruction: fallback to 967770375650
     const rawPhone = inv.customerPhone?.replace(/\D/g, '') || '';
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : '967770375650';
+    const fallbackWa = (center.whatsapp || center.phone).replace(/\D/g, '') || '967770375650';
+    const fullFallbackWa = fallbackWa.startsWith('967') ? fallbackWa : `967${fallbackWa}`;
+    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : fullFallbackWa;
 
     const itemsText = inv.items.map((it) => `• ${it.productName} (الكمية: ${it.quantity})`).join('\n');
     const paymentStatusText =
@@ -800,7 +802,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
     const message = `مرحباً أستاذ/ة: ${inv.customerName} الكريم 🌸
 
-نود إعلامكم من *${center.name}* (صنعاء - شارع الزبيري) بخصوص طلبكم رقم: *${inv.invoiceNumber}*:
+نود إعلامكم من *${center.name}* (${center.address}) بخصوص طلبكم رقم: *${inv.invoiceNumber}*:
 
 📌 حالة الطلب: *${inv.status}*
 الفرع: ${inv.branchName}
@@ -813,7 +815,7 @@ ${itemsText}
 • ${paymentStatusText}
 
 يسعدنا دوماً خدمتكم وتقديم أعلى درجات الدقة والعناية لبصركم وسمعكم.
-لأي استفسار يرجى التواصل على: ${center.phone} أو واتساب 967770375650.`;
+لأي استفسار يرجى التواصل على: ${center.phone} أو واتساب ${center.whatsapp || center.phone}.`;
 
     const encoded = encodeURIComponent(message);
     window.open(`https://wa.me/${targetPhone}?text=${encoded}`, '_blank');
@@ -1347,7 +1349,7 @@ ${itemsText}
         isOpen={showNewInvoiceModal}
         onClose={() => setShowNewInvoiceModal(false)}
         title="إصدار فاتورة بيع جديدة"
-        subtitle="المبرزي للبصريات والسمعيات - النظام المؤسسي VIP"
+        subtitle={`${center.name} - النظام المؤسسي VIP`}
         icon={<FileText className="w-4 h-4 text-sky-400" />}
         maxWidth="lg"
       >
@@ -1360,7 +1362,7 @@ ${itemsText}
                 <span>بيانات الفاتورة والكاشير الأساسية</span>
               </span>
               <span className="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-bold">
-                المبرزي VIP
+                {center.shortName || center.name} VIP
               </span>
             </div>
 
@@ -1626,13 +1628,11 @@ ${itemsText}
                   <label className="block text-slate-300 font-bold mb-1">
                     6. المبلغ الكلي (ر.ي): <span className="text-rose-400">*</span>
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     required
                     value={insuranceTotalAmount}
-                    onChange={(e) => {
-                      const val = Number(e.target.value) || 0;
+                    onValueChange={(val) => {
                       setInsuranceTotalAmount(val);
                       const netB = Math.max(0, val - insuranceDiscountAmount);
                       setInsuranceCopayAmount(Math.round((netB * insuranceCopayPercentage) / 100));
@@ -1646,12 +1646,10 @@ ${itemsText}
                   <label className="block text-slate-300 font-bold mb-1">
                     7. الخصم (ر.ي):
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={insuranceDiscountAmount}
-                    onChange={(e) => {
-                      const disc = Number(e.target.value) || 0;
+                    onValueChange={(disc) => {
                       setInsuranceDiscountAmount(disc);
                       const netB = Math.max(0, insuranceTotalAmount - disc);
                       setInsuranceCopayAmount(Math.round((netB * insuranceCopayPercentage) / 100));
@@ -1667,13 +1665,13 @@ ${itemsText}
                     <span className="text-[10px] text-amber-400 font-mono">({insuranceCopayPercentage}%)</span>
                   </div>
                   <div className="flex gap-1.5">
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
+                      allowDecimal
                       value={insuranceCopayPercentage}
-                      onChange={(e) => {
-                        const pct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                      onValueChange={(val) => {
+                        const pct = Math.min(100, Math.max(0, val));
                         setInsuranceCopayPercentage(pct);
                         const netB = Math.max(0, insuranceTotalAmount - insuranceDiscountAmount);
                         setInsuranceCopayAmount(Math.round((netB * pct) / 100));
@@ -1682,12 +1680,10 @@ ${itemsText}
                       placeholder="%"
                       className="w-16 bg-slate-900 border border-amber-500/40 rounded-xl px-1.5 py-2 text-amber-300 font-mono font-bold text-center text-xs"
                     />
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       value={insuranceCopayAmount}
-                      onChange={(e) => {
-                        const copay = Number(e.target.value) || 0;
+                      onValueChange={(copay) => {
                         setInsuranceCopayAmount(copay);
                         const netB = Math.max(0, insuranceTotalAmount - insuranceDiscountAmount);
                         if (netB > 0) {
@@ -1871,12 +1867,11 @@ ${itemsText}
                       onChange={(e) => setCustomProductName(e.target.value)}
                       className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-400 font-semibold"
                     />
-                    <input
-                      type="number"
-                      min="0"
-                      value={customProductPrice || ''}
-                      onChange={(e) => {
-                        const p = Math.max(0, Number(e.target.value) || 0);
+                    <NumericInput
+                      min={0}
+                      value={customProductPrice}
+                      onValueChange={(val) => {
+                        const p = Math.max(0, val);
                         setCustomProductPrice(p);
                         const tot = p * quantity;
                         setManualTotalAmount(tot);
@@ -1944,13 +1939,13 @@ ${itemsText}
                   <label className="block text-slate-300 font-bold mb-1 text-[11px]">
                     2. الكمية:
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
+                    emptyValue={1}
                     required
                     value={quantity}
-                    onChange={(e) => {
-                      const q = Math.max(1, Number(e.target.value) || 1);
+                    onValueChange={(val) => {
+                      const q = Math.max(1, val || 1);
                       setQuantity(q);
                       if (!isTotalManuallyEdited) {
                         const newTot = unitPrice * q;
@@ -1969,17 +1964,16 @@ ${itemsText}
                   <label className="block text-slate-300 font-bold mb-1 text-[11px]">
                     3. المبلغ الكلي (ر.ي):
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     required
-                    value={effectiveTotalAmount || ''}
-                    onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value) || 0);
-                      setManualTotalAmount(val);
+                    value={effectiveTotalAmount}
+                    onValueChange={(val) => {
+                      const v = Math.max(0, val);
+                      setManualTotalAmount(v);
                       setIsTotalManuallyEdited(true);
                       if (paymentTerm === 'نقداً') {
-                        setPaidAmount(val);
+                        setPaidAmount(v);
                       }
                     }}
                     placeholder="0"
@@ -1992,11 +1986,10 @@ ${itemsText}
                   <label className="block text-emerald-400 font-bold mb-1 text-[11px]">
                     4. المبلغ الواصل (ر.ي):
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={paidAmount}
-                    onChange={(e) => setPaidAmount(Math.max(0, Number(e.target.value) || 0))}
+                    onValueChange={(val) => setPaidAmount(Math.max(0, val))}
                     placeholder="0"
                     className="w-full bg-slate-900 border border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-xs focus:outline-none focus:border-emerald-400"
                   />
@@ -2247,7 +2240,7 @@ ${itemsText}
       <Modal
         isOpen={showAddBranchModal}
         onClose={() => setShowAddBranchModal(false)}
-        title="إضافة فرع جديد - المبرزي للبصريات والسمعيات"
+        title={`إضافة فرع جديد - ${center.name}`}
         maxWidth="sm"
       >
         <form
@@ -2360,10 +2353,10 @@ ${itemsText}
           </div>
           <div>
             <label className="block text-slate-300 mb-1">الرصيد الافتتاحي (ر.ي):</label>
-            <input
-              type="number"
-              value={newTillBalance || ''}
-              onChange={(e) => setNewTillBalance(Number(e.target.value) || 0)}
+            <NumericInput
+              min={0}
+              value={newTillBalance}
+              onValueChange={setNewTillBalance}
               placeholder="0"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
             />
@@ -2585,10 +2578,10 @@ ${itemsText}
             </div>
             <div>
               <label className="block text-slate-300 mb-1">الرصيد النقدي الحالي (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={editingTill.currentBalanceYER}
-                onChange={(e) => setEditingTill({ ...editingTill, currentBalanceYER: Number(e.target.value) || 0 })}
+                onValueChange={(val) => setEditingTill({ ...editingTill, currentBalanceYER: val })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
@@ -2645,12 +2638,12 @@ ${itemsText}
               id: `prod-${Date.now()}`,
               name: newProdName,
               category: newProdCategory,
-              brand: newProdBrand || 'المبرزي',
+              brand: newProdBrand || center.shortName || center.name,
               costPriceYER: newProdCostPrice || Math.round(newProdSellingPrice * 0.6),
               sellingPriceYER: newProdSellingPrice,
               stockQty: 50,
               description: newProdName,
-              features: ['ضمان المبرزي', 'فحص وتجهيز دقيق'],
+              features: [`ضمان ${center.shortName || center.name}`, 'فحص وتجهيز دقيق'],
               isHighMargin: true
             };
             if (onAddProduct) {
@@ -2691,12 +2684,11 @@ ${itemsText}
             </div>
             <div>
               <label className="block text-slate-300 mb-1">سعر البيع (ر.ي):</label>
-              <input
-                type="number"
-                min="0"
+              <NumericInput
+                min={0}
                 required
-                value={newProdSellingPrice || ''}
-                onChange={(e) => setNewProdSellingPrice(Number(e.target.value) || 0)}
+                value={newProdSellingPrice}
+                onValueChange={setNewProdSellingPrice}
                 placeholder="0"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
@@ -2708,7 +2700,7 @@ ${itemsText}
               type="text"
               value={newProdBrand}
               onChange={(e) => setNewProdBrand(e.target.value)}
-              placeholder="المبرزي"
+              placeholder={center.shortName || center.name}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
             />
           </div>
@@ -2775,12 +2767,11 @@ ${itemsText}
               </div>
               <div>
                 <label className="block text-slate-300 mb-1">سعر البيع (ر.ي):</label>
-                <input
-                  type="number"
-                  min="0"
+                <NumericInput
+                  min={0}
                   required
                   value={editingProduct.sellingPriceYER}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, sellingPriceYER: Number(e.target.value) || 0 })}
+                  onValueChange={(val) => setEditingProduct({ ...editingProduct, sellingPriceYER: val })}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
@@ -2881,10 +2872,10 @@ ${itemsText}
             </div>
             <div>
               <label className="block text-slate-300 mb-1">الرصيد الدفتري (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
+                min={0}
                 value={editingBank.currentBalanceYER}
-                onChange={(e) => setEditingBank({ ...editingBank, currentBalanceYER: Number(e.target.value) || 0 })}
+                onValueChange={(val) => setEditingBank({ ...editingBank, currentBalanceYER: val })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
@@ -3066,12 +3057,11 @@ ${itemsText}
 
               {/* Large Touch Input for Mobile Numpad */}
               <div className="relative mt-2">
-                <input
-                  type="number"
-                  min="1"
+                <NumericInput
+                  min={1}
                   max={selectedInvoiceForInstallment.remainingYER}
-                  value={installmentPayAmount || ''}
-                  onChange={(e) => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, Number(e.target.value)))}
+                  value={installmentPayAmount}
+                  onValueChange={(val) => setInstallmentPayAmount(Math.min(selectedInvoiceForInstallment.remainingYER, val))}
                   placeholder="0"
                   className="w-full min-h-[50px] bg-slate-900 border-2 border-emerald-500/50 rounded-2xl px-4 py-2.5 text-white font-mono text-lg font-black text-center focus:outline-none focus:ring-4 focus:ring-emerald-500/30"
                 />

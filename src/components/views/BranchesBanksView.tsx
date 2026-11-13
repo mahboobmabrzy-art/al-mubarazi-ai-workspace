@@ -18,10 +18,12 @@ import {
   X,
   Users,
   Tag,
-  RotateCcw
+  RotateCcw,
+  Coins
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   BranchItem,
@@ -31,7 +33,9 @@ import {
   CustomerGroupItem,
   ExpenseCategoryItem,
   UserRole,
-  CenterInfo
+  CenterInfo,
+  CurrencyCode,
+  CurrencyConfig
 } from '../../types';
 
 interface BranchesBanksViewProps {
@@ -41,6 +45,7 @@ interface BranchesBanksViewProps {
   bankDeposits: BankDepositConfirmation[];
   customerGroups?: CustomerGroupItem[];
   expenseCategories?: ExpenseCategoryItem[];
+  currencies?: CurrencyConfig[];
   center: CenterInfo;
   currentUserRole: UserRole;
   onAddBranch: (b: BranchItem) => void;
@@ -72,6 +77,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   bankDeposits,
   customerGroups = [],
   expenseCategories = [],
+  currencies = [
+    { code: 'YER', name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1, isBase: true },
+    { code: 'SAR', name: 'ريال سعودي', symbol: 'ر.س', rateToYER: 140 },
+    { code: 'USD', name: 'دولار أمريكي', symbol: '$', rateToYER: 535 }
+  ],
   center,
   currentUserRole,
   onAddBranch,
@@ -96,6 +106,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onShowToast
 }) => {
   const [activeTab, setActiveTab] = useState<'branches' | 'tills' | 'banks' | 'deposits' | 'groups' | 'expense_cats'>('branches');
+
+  const getCurrencyMeta = (code: CurrencyCode) => {
+    const found = currencies.find((c) => c.code === code);
+    if (found) return found;
+    if (code === 'SAR') return { code: 'SAR' as CurrencyCode, name: 'ريال سعودي', symbol: 'ر.س', rateToYER: 140 };
+    if (code === 'USD') return { code: 'USD' as CurrencyCode, name: 'دولار أمريكي', symbol: '$', rateToYER: 535 };
+    return { code: 'YER' as CurrencyCode, name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1 };
+  };
 
   // Expense Categories State
   const [showAddExpenseCatModal, setShowAddExpenseCatModal] = useState(false);
@@ -137,22 +155,32 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Branch Form Fields
   const [bName, setBName] = useState('');
   const [bCode, setBCode] = useState('');
-  const [bCity, setBCity] = useState('صنعاء');
+  const [bCity, setBCity] = useState(center.city || 'صنعاء');
   const [bAddress, setBAddress] = useState('');
   const [bPhone, setBPhone] = useState('');
   const [bIsMain, setBIsMain] = useState(false);
 
-  // Till Form Fields
+  // Till Form Fields (Multi-currency)
   const [tName, setTName] = useState('');
   const [tBranchId, setTBranchId] = useState(branches[0]?.id || '');
   const [tCustodian, setTCustodian] = useState('');
+  const [tCurrency, setTCurrency] = useState<CurrencyCode>('YER');
   const [tBalance, setTBalance] = useState<number>(0);
+  const [tUseSplit, setTUseSplit] = useState<boolean>(false);
+  const [tBalYER, setTBalYER] = useState<number>(0);
+  const [tBalSAR, setTBalSAR] = useState<number>(0);
+  const [tBalUSD, setTBalUSD] = useState<number>(0);
 
-  // Bank Form Fields
+  // Bank Form Fields (Multi-currency)
   const [bankName, setBankName] = useState('');
   const [bankAccNum, setBankAccNum] = useState('');
-  const [bankHolder, setBankHolder] = useState('المبرزي للبصريات والسمعيات');
+  const [bankHolder, setBankHolder] = useState(center.name);
+  const [bankCurrency, setBankCurrency] = useState<CurrencyCode>('YER');
   const [bankBalance, setBankBalance] = useState<number>(0);
+  const [bankUseSplit, setBankUseSplit] = useState<boolean>(false);
+  const [bankBalYER, setBankBalYER] = useState<number>(0);
+  const [bankBalSAR, setBankBalSAR] = useState<number>(0);
+  const [bankBalUSD, setBankBalUSD] = useState<number>(0);
 
   // Filter for deposits screen
   const [depositFilterStatus, setDepositFilterStatus] = useState<'all' | 'مؤكد ومطابق' | 'بانتظار التأكيد' | 'مرفوض/غير مطابق'>('all');
@@ -293,42 +321,87 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     setBIsMain(false);
   };
 
+  const buildCurrencyPayload = (
+    useSplit: boolean,
+    primaryCurrency: CurrencyCode,
+    primaryAmt: number,
+    splitYER: number,
+    splitSAR: number,
+    splitUSD: number
+  ) => {
+    const sarRate = getCurrencyMeta('SAR').rateToYER;
+    const usdRate = getCurrencyMeta('USD').rateToYER;
+    if (useSplit) {
+      const totalYER = Math.round(splitYER + splitSAR * sarRate + splitUSD * usdRate);
+      const balances: Partial<Record<CurrencyCode, number>> = {};
+      if (splitYER > 0) balances.YER = splitYER;
+      if (splitSAR > 0) balances.SAR = splitSAR;
+      if (splitUSD > 0) balances.USD = splitUSD;
+      const dominant: CurrencyCode =
+        splitSAR > 0 && splitYER === 0 && splitUSD === 0
+          ? 'SAR'
+          : splitUSD > 0 && splitYER === 0 && splitSAR === 0
+          ? 'USD'
+          : 'YER';
+      return {
+        currency: dominant,
+        currentBalanceYER: totalYER,
+        openingBalanceInCurrency: dominant === 'YER' ? totalYER : (balances[dominant] || 0),
+        currentBalanceInCurrency: dominant === 'YER' ? totalYER : (balances[dominant] || 0),
+        currencyBalances: balances
+      };
+    }
+    const meta = getCurrencyMeta(primaryCurrency);
+    const totalYER = Math.round(primaryAmt * meta.rateToYER);
+    return {
+      currency: primaryCurrency,
+      currentBalanceYER: totalYER,
+      openingBalanceInCurrency: primaryAmt,
+      currentBalanceInCurrency: primaryAmt,
+      currencyBalances: { [primaryCurrency]: primaryAmt } as Partial<Record<CurrencyCode, number>>
+    };
+  };
+
   // Save Cash Till
   const handleSaveTill = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tName.trim()) return;
 
     const b = branches.find((item) => item.id === tBranchId) || branches[0];
+    const payload = buildCurrencyPayload(tUseSplit, tCurrency, tBalance, tBalYER, tBalSAR, tBalUSD);
 
     if (editingTill) {
       const updated: CashTillItem = {
         ...editingTill,
         name: tName.trim(),
-        branchId: b.id,
-        branchName: b.name,
-        currentBalanceYER: tBalance,
-        custodianName: tCustodian.trim() || editingTill.custodianName
+        branchId: b ? b.id : editingTill.branchId,
+        branchName: b ? b.name : editingTill.branchName,
+        custodianName: tCustodian.trim() || editingTill.custodianName,
+        ...payload
       };
       onUpdateCashTill(updated);
-      onShowToast(`تم تحديث بيانات الصندوق: ${updated.name}`, 'success');
       setEditingTill(null);
     } else {
       const t: CashTillItem = {
         id: `till-${Date.now()}`,
         name: tName.trim(),
-        branchId: b.id,
-        branchName: b.name,
-        currentBalanceYER: tBalance,
-        custodianName: tCustodian.trim() || 'أمين الصندوق'
+        branchId: b ? b.id : 'br-main',
+        branchName: b ? b.name : center.name,
+        custodianName: tCustodian.trim() || 'أمين الصندوق',
+        ...payload
       };
       onAddCashTill(t);
-      onShowToast(`تم ربط الصندوق النقدي: ${t.name}`, 'success');
       setShowAddTillModal(false);
     }
 
     setTName('');
     setTCustodian('');
+    setTCurrency('YER');
     setTBalance(0);
+    setTUseSplit(false);
+    setTBalYER(0);
+    setTBalSAR(0);
+    setTBalUSD(0);
   };
 
   // Perform Till Audit & Check Variance
@@ -363,34 +436,38 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bankName.trim()) return;
+    const payload = buildCurrencyPayload(bankUseSplit, bankCurrency, bankBalance, bankBalYER, bankBalSAR, bankBalUSD);
 
     if (editingBank) {
       const updated: BankAccountItem = {
         ...editingBank,
         bankName: bankName.trim(),
         accountNumber: bankAccNum.trim() || editingBank.accountNumber,
-        accountHolder: bankHolder.trim(),
-        currentBalanceYER: bankBalance
+        accountHolder: bankHolder.trim() || center.name,
+        ...payload
       };
       onUpdateBankAccount(updated);
-      onShowToast(`تم تحديث الحساب المصرفي: ${updated.bankName}`, 'success');
       setEditingBank(null);
     } else {
       const a: BankAccountItem = {
         id: `bank-${Date.now()}`,
         bankName: bankName.trim(),
-        accountNumber: bankAccNum.trim() || '770000000',
-        accountHolder: bankHolder.trim(),
-        currentBalanceYER: bankBalance
+        accountNumber: bankAccNum.trim() || center.phone,
+        accountHolder: bankHolder.trim() || center.name,
+        ...payload
       };
       onAddBankAccount(a);
-      onShowToast(`تمت إضافة الحساب المصرفي: ${a.bankName}`, 'success');
       setShowAddBankModal(false);
     }
 
     setBankName('');
     setBankAccNum('');
+    setBankCurrency('YER');
     setBankBalance(0);
+    setBankUseSplit(false);
+    setBankBalYER(0);
+    setBankBalSAR(0);
+    setBankBalUSD(0);
   };
 
   // Add Manual Bank Deposit
@@ -511,10 +588,10 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             <button
               onClick={() => setShowResetDropdownsConfirmModal(true)}
               className="py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 transition cursor-pointer text-xs flex items-center gap-1.5 font-bold shadow-sm"
-              title="تطهير القوائم القديمة وتهيئتها وفق هوية المبرزي للبصريات والسمعيات"
+              title={`تطهير القوائم القديمة وتهيئتها وفق هوية ${center.name}`}
             >
               <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
-              <span className="hidden sm:inline">تطهير وتهيئة القوائم (المبرزي)</span>
+              <span className="hidden sm:inline">تهيئة القوائم ({center.shortName || center.name})</span>
               <span className="sm:hidden">تهيئة القوائم</span>
             </button>
           )}
@@ -558,8 +635,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               onClick={() => {
                 setEditingTill(null);
                 setTName('');
+                setTBranchId(branches[0]?.id || '');
                 setTCustodian('');
+                setTCurrency('YER');
                 setTBalance(0);
+                setTUseSplit(false);
+                setTBalYER(0);
+                setTBalSAR(0);
+                setTBalUSD(0);
                 setShowAddTillModal(true);
               }}
               className="py-2 px-4 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
@@ -575,7 +658,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 setEditingBank(null);
                 setBankName('');
                 setBankAccNum('');
+                setBankHolder(center.name);
+                setBankCurrency('YER');
                 setBankBalance(0);
+                setBankUseSplit(false);
+                setBankBalYER(0);
+                setBankBalSAR(0);
+                setBankBalUSD(0);
                 setShowAddBankModal(true);
               }}
               className="py-2 px-4 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
@@ -682,7 +771,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       {/* 2. Cash Tills Section */}
       {activeTab === 'tills' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
-          {cashTills.map((t) => (
+          {cashTills.map((t) => {
+            const curCode = t.currency || 'YER';
+            const curMeta = getCurrencyMeta(curCode);
+            const nativeBal = t.currentBalanceInCurrency ?? t.currentBalanceYER;
+            return (
             <div
               key={t.id}
               className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between"
@@ -698,6 +791,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       <span className="text-[10px] text-slate-400">{t.branchName?.split('-')[0]}</span>
                     </div>
                   </div>
+                  <Badge variant="emerald">{curCode}</Badge>
                 </div>
 
                 <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between font-mono tabular-nums">
@@ -707,9 +801,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                   </div>
                   <div className="text-left">
                     <span className="text-[10px] text-slate-400 block font-sans">الرصيد الدفتري:</span>
-                    <span className="text-base font-black text-emerald-400">
-                      {t.currentBalanceYER.toLocaleString()} ر.ي
+                    <span className="text-base font-black text-emerald-400 block">
+                      {curCode !== 'YER'
+                        ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                        : `${t.currentBalanceYER.toLocaleString()} ر.ي`}
                     </span>
+                    {curCode !== 'YER' && (
+                      <span className="text-[10px] text-slate-400">
+                        ≈ {t.currentBalanceYER.toLocaleString()} ر.ي
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -735,7 +836,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                         setTName(t.name);
                         setTBranchId(t.branchId);
                         setTCustodian(t.custodianName);
-                        setTBalance(t.currentBalanceYER);
+                        const c = t.currency || 'YER';
+                        setTCurrency(c);
+                        setTBalance(t.currentBalanceInCurrency ?? (c === 'YER' ? t.currentBalanceYER : Math.round(t.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
+                        const hasSplit = Boolean(t.currencyBalances && Object.keys(t.currencyBalances).length > 1);
+                        setTUseSplit(hasSplit);
+                        setTBalYER(t.currencyBalances?.YER ?? (c === 'YER' ? t.currentBalanceYER : 0));
+                        setTBalSAR(t.currencyBalances?.SAR ?? 0);
+                        setTBalUSD(t.currencyBalances?.USD ?? 0);
                       }}
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
                       title="تعديل بيانات الصندوق"
@@ -753,14 +861,19 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {/* 3. Banks & Wallets Section */}
       {activeTab === 'banks' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-          {bankAccounts.map((b) => (
+          {bankAccounts.map((b) => {
+            const curCode = b.currency || 'YER';
+            const curMeta = getCurrencyMeta(curCode);
+            const nativeBal = b.currentBalanceInCurrency ?? b.currentBalanceYER;
+            return (
             <div
               key={b.id}
               className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between"
@@ -776,6 +889,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       <span className="text-[11px] text-slate-400 font-mono">رقم الحساب: {b.accountNumber}</span>
                     </div>
                   </div>
+                  <Badge variant="sky">{curCode}</Badge>
                 </div>
 
                 <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between font-mono tabular-nums">
@@ -785,9 +899,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                   </div>
                   <div className="text-left">
                     <span className="text-[10px] text-slate-400 block font-sans">الرصيد المتوفر:</span>
-                    <span className="text-base font-black text-sky-400">
-                      {b.currentBalanceYER.toLocaleString()} ر.ي
+                    <span className="text-base font-black text-sky-400 block">
+                      {curCode !== 'YER'
+                        ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                        : `${b.currentBalanceYER.toLocaleString()} ر.ي`}
                     </span>
+                    {curCode !== 'YER' && (
+                      <span className="text-[10px] text-slate-400">
+                        ≈ {b.currentBalanceYER.toLocaleString()} ر.ي
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -800,7 +921,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       setBankName(b.bankName);
                       setBankAccNum(b.accountNumber);
                       setBankHolder(b.accountHolder);
-                      setBankBalance(b.currentBalanceYER);
+                      const c = b.currency || 'YER';
+                      setBankCurrency(c);
+                      setBankBalance(b.currentBalanceInCurrency ?? (c === 'YER' ? b.currentBalanceYER : Math.round(b.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
+                      const hasSplit = Boolean(b.currencyBalances && Object.keys(b.currencyBalances).length > 1);
+                      setBankUseSplit(hasSplit);
+                      setBankBalYER(b.currencyBalances?.YER ?? (c === 'YER' ? b.currentBalanceYER : 0));
+                      setBankBalSAR(b.currencyBalances?.SAR ?? 0);
+                      setBankBalUSD(b.currencyBalances?.USD ?? 0);
                     }}
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
                     title="تعديل بيانات الحساب المصرفي"
@@ -817,7 +945,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -1247,14 +1376,85 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             />
           </div>
 
-          <div>
-            <label className="block text-slate-300 mb-1">الرصيد النقدي الافتتاحي (ر.ي):</label>
-            <input
-              type="number"
-              value={tBalance}
-              onChange={(e) => setTBalance(Number(e.target.value))}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
-            />
+          <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-200 font-bold flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-emerald-400" />
+                <span>الرصيد الافتتاحي وعملة الصندوق</span>
+              </span>
+              <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tUseSplit}
+                  onChange={(e) => setTUseSplit(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                />
+                <span>تقسيم متعدد العملات</span>
+              </label>
+            </div>
+
+            {!tUseSplit ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-400 mb-1">العملة:</label>
+                  <select
+                    value={tCurrency}
+                    onChange={(e) => setTCurrency(e.target.value as CurrencyCode)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-white font-bold"
+                  >
+                    <option value="YER">ريال يمني (ر.ي - YER)</option>
+                    <option value="SAR">ريال سعودي (ر.س - SAR)</option>
+                    <option value="USD">دولار أمريكي ($ - USD)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">الرصيد ({getCurrencyMeta(tCurrency).symbol}):</label>
+                  <NumericInput
+                    value={tBalance}
+                    onValueChange={setTBalance}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-emerald-300 font-mono font-bold"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">ر.ي (YER):</label>
+                  <NumericInput
+                    value={tBalYER}
+                    onValueChange={setTBalYER}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-emerald-300 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">ر.س (SAR):</label>
+                  <NumericInput
+                    value={tBalSAR}
+                    onValueChange={setTBalSAR}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-sky-300 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">دولار (USD):</label>
+                  <NumericInput
+                    value={tBalUSD}
+                    onValueChange={setTBalUSD}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-amber-300 font-mono font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-800">
+              <span className="text-slate-400">المعادل بالريال اليمني:</span>
+              <span className="font-mono font-bold text-emerald-400">
+                {buildCurrencyPayload(tUseSplit, tCurrency, tBalance, tBalYER, tBalSAR, tBalUSD).currentBalanceYER.toLocaleString()} ر.ي
+              </span>
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
@@ -1296,11 +1496,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <div>
             <label className="block text-slate-300 mb-1 font-semibold">المبلغ الفعلي الموجود بالصندوق (عد يدوي):</label>
-            <input
-              type="number"
+            <NumericInput
               required
               value={actualTillCash}
-              onChange={(e) => setActualTillCash(Number(e.target.value))}
+              onValueChange={setActualTillCash}
+              min={0}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono text-sm font-bold"
             />
           </div>
@@ -1389,19 +1589,90 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="text"
               value={bankHolder}
               onChange={(e) => setBankHolder(e.target.value)}
-              placeholder="المبرزي للبصريات والسمعيات"
+              placeholder={center.name}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             />
           </div>
 
-          <div>
-            <label className="block text-slate-300 mb-1">الرصيد المتاح (ر.ي):</label>
-            <input
-              type="number"
-              value={bankBalance}
-              onChange={(e) => setBankBalance(Number(e.target.value))}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
-            />
+          <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-200 font-bold flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-sky-400" />
+                <span>الرصيد المتاح وعملة الحساب</span>
+              </span>
+              <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={bankUseSplit}
+                  onChange={(e) => setBankUseSplit(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                />
+                <span>تقسيم متعدد العملات</span>
+              </label>
+            </div>
+
+            {!bankUseSplit ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-400 mb-1">العملة:</label>
+                  <select
+                    value={bankCurrency}
+                    onChange={(e) => setBankCurrency(e.target.value as CurrencyCode)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-white font-bold"
+                  >
+                    <option value="YER">ريال يمني (ر.ي - YER)</option>
+                    <option value="SAR">ريال سعودي (ر.س - SAR)</option>
+                    <option value="USD">دولار أمريكي ($ - USD)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-400 mb-1">الرصيد ({getCurrencyMeta(bankCurrency).symbol}):</label>
+                  <NumericInput
+                    value={bankBalance}
+                    onValueChange={setBankBalance}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-sky-300 font-mono font-bold"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">ر.ي (YER):</label>
+                  <NumericInput
+                    value={bankBalYER}
+                    onValueChange={setBankBalYER}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-emerald-300 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">ر.س (SAR):</label>
+                  <NumericInput
+                    value={bankBalSAR}
+                    onValueChange={setBankBalSAR}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-sky-300 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">دولار (USD):</label>
+                  <NumericInput
+                    value={bankBalUSD}
+                    onValueChange={setBankBalUSD}
+                    min={0}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-amber-300 font-mono font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-800">
+              <span className="text-slate-400">المعادل بالريال اليمني:</span>
+              <span className="font-mono font-bold text-sky-400">
+                {buildCurrencyPayload(bankUseSplit, bankCurrency, bankBalance, bankBalYER, bankBalSAR, bankBalUSD).currentBalanceYER.toLocaleString()} ر.ي
+              </span>
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
@@ -1464,12 +1735,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 mb-1">المبلغ المودع (ر.ي):</label>
-              <input
-                type="number"
+              <NumericInput
                 required
                 min={1}
-                value={depositAmount || ''}
-                onChange={(e) => setDepositAmount(Number(e.target.value))}
+                value={depositAmount}
+                onValueChange={setDepositAmount}
                 placeholder="50000"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
@@ -1569,12 +1839,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 mb-1">نسبة الخصم التلقائي (%):</label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={100}
                 value={gDiscount}
-                onChange={(e) => setGDiscount(Number(e.target.value))}
+                onValueChange={(v) => setGDiscount(Math.max(0, Math.min(100, v)))}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
@@ -1766,9 +2035,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             }
             setShowResetDropdownsConfirmModal(false);
           }}
-          title="تطهير وتهيئة القوائم المنسدلة (المبرزي للبصريات والسمعيات)"
+          title={`تطهير وتهيئة القوائم المنسدلة (${center.name})`}
           itemName="جميع القوائم المنسدلة"
-          warningText="سيتم مسح أي بقايا للقوائم القديمة المقيدة وإعادة ضبط خيارات الفروع والمجموعات والصناديق والمصارف وتصنيفات المصروفات بهوية نقية ومرنة تابعة لـ (المبرزي للبصريات والسمعيات). لن يتم حذف أي فواتير أو سندات مسجلة."
+          warningText={`سيتم مسح أي بقايا للقوائم القديمة المقيدة وإعادة ضبط خيارات الفروع والمجموعات والصناديق والمصارف وتصنيفات المصروفات بهوية نقية ومرنة تابعة لـ (${center.name}). لن يتم حذف أي فواتير أو سندات مسجلة.`}
         />
       )}
     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { NumericInput } from '../ui/NumericInput';
 import {
   ExternalLabOrder,
   LabOrderStatus,
@@ -555,28 +556,28 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">تكلفة المعمل (ر.ي)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={costYER}
-                      onChange={(e) => setCostYER(Number(e.target.value))}
+                      onValueChange={setCostYER}
+                      min={0}
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">سعر البيع للعميل (ر.ي)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={priceYER}
-                      onChange={(e) => setPriceYER(Number(e.target.value))}
+                      onValueChange={setPriceYER}
+                      min={0}
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-emerald-700"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">المدفوع مقدماً (ر.ي)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={paidYER}
-                      onChange={(e) => setPaidYER(Number(e.target.value))}
+                      onValueChange={setPaidYER}
+                      min={0}
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-blue-700"
                     />
                   </div>

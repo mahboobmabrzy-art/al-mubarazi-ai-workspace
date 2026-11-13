@@ -28,6 +28,7 @@ import {
   Phone
 } from 'lucide-react';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import { NumericInput } from '../ui/NumericInput';
 import {
   InsuranceClaimRecord,
   InsuranceCompanyItem,
@@ -377,7 +378,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       : `967${cleanPhone}`;
 
     const text = `مرحباً بك عزيزنا: *${claim.patientName}* 🌹
-من مركز *المبرزي للبصريات والسمعيات* 👓
+من مركز *${center.name}* 👓
 
 تم اعتماد موافقة التأمين الطبي لطلبكم بنجاح:
 🛡️ *شركة التأمين:* ${claim.insuranceCompanyName}
@@ -452,7 +453,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `كشف_مطالبات_التأمين_المبرزي_${new Date().toISOString().split('T')[0]}.csv`);
+    const brandSlug = (center.shortName || center.name || 'المبرزي').replace(/\s+/g, '_');
+    link.setAttribute('download', `كشف_مطالبات_التأمين_${brandSlug}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1162,12 +1164,10 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       المبلغ الكلي (Total)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       value={formData.totalAmountYER}
-                      onChange={(e) => {
-                        const total = Number(e.target.value) || 0;
+                      onValueChange={(total) => {
                         const calc = recalculateAmounts(
                           total,
                           formData.discountPercentage,
@@ -1188,13 +1188,12 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       نسبة الخصم المتفق عليها %
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
+                      allowDecimal
                       value={formData.discountPercentage}
-                      onChange={(e) => {
-                        const disc = Number(e.target.value) || 0;
+                      onValueChange={(disc) => {
                         const calc = recalculateAmounts(
                           formData.totalAmountYER,
                           disc,
@@ -1218,13 +1217,12 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       نسبة تحمّل المريض %
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
+                      allowDecimal
                       value={formData.patientCopayPercentage}
-                      onChange={(e) => {
-                        const copay = Number(e.target.value) || 0;
+                      onValueChange={(copay) => {
                         const calc = recalculateAmounts(
                           formData.totalAmountYER,
                           formData.discountPercentage,
@@ -1463,12 +1461,12 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       الخصم الافتراضي %
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
+                      allowDecimal
                       value={newCompanyData.defaultDiscountPercentage}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, defaultDiscountPercentage: Number(e.target.value) || 0 })}
+                      onValueChange={(val) => setNewCompanyData({ ...newCompanyData, defaultDiscountPercentage: val })}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
                     />
                   </div>
@@ -1476,12 +1474,12 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     <label className="block text-[11px] font-bold text-slate-300 mb-1">
                       تحمّل المريض الافتراضي %
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
+                      allowDecimal
                       value={newCompanyData.defaultCopayPercentage}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, defaultCopayPercentage: Number(e.target.value) || 0 })}
+                      onValueChange={(val) => setNewCompanyData({ ...newCompanyData, defaultCopayPercentage: val })}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
                     />
                   </div>
@@ -1785,14 +1783,14 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                 <div>
                   <p className="font-bold text-slate-800 mb-10">ختم المركز والمدير المالي:</p>
                   <p className="border-t border-dashed border-slate-400 pt-1 text-slate-500 text-[10px]">
-                    المبرزي للبصريات والسمعيات
+                    {center.name}
                   </p>
                 </div>
               </div>
 
               {/* Footer Note */}
               <div className="mt-6 pt-2 border-t border-slate-200 text-center text-[10px] text-slate-500">
-                طبع هذا الكشف آلياً بواسطة نظام المبرزي للبصريات والسمعيات الموحد • صنعاء - اليمن
+                طبع هذا الكشف آلياً بواسطة نظام {center.name} الموحد • {center.city}
               </div>
             </div>
             </div>

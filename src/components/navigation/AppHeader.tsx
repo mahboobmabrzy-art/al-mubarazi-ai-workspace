@@ -136,14 +136,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[10px] font-bold">
-                المبرزي للبصريات VIP
+                {center.shortName || center.name || 'النظام المؤسسي'} VIP
               </span>
               <h2 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
                 <span>{currentMeta.title}</span>
               </h2>
             </div>
             <p className="text-[11px] text-slate-400 truncate hidden sm:block">
-              {currentMeta.subtitle} • النظام المركزي الموحد: 733367588 / 770375650
+              {currentMeta.subtitle} • {center.phone}{center.whatsapp ? ` / ${center.whatsapp}` : ''}
             </p>
           </div>
         </div>
