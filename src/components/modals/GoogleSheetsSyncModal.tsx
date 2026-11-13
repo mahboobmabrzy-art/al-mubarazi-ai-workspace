@@ -492,7 +492,7 @@ export const GoogleSheetsSyncModal: React.FC<GoogleSheetsSyncModalProps> = ({
               <span>كافة العمليات محدثة ومطابقة محلياً وفي السحابة، لا توجد مهام معلقة.</span>
             </div>
           ) : (
-            <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+            <div className="space-y-1.5">
               {queue.map((item) => (
                 <div
                   key={item.id}

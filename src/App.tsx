@@ -1372,7 +1372,7 @@ export default function App() {
   const closedTabs = ALL_SYSTEM_TABS.filter((t) => !openTabs.some((ot) => ot.id === t.id));
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right" dir="rtl">
+    <div className="min-h-full bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right touch-pan-y" dir="rtl">
       {/* 1. Collapsible Responsive Sidebar */}
       <Sidebar
         currentTab={currentTab}
@@ -1391,7 +1391,7 @@ export default function App() {
       />
 
       {/* 2. Main Viewport Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip min-h-screen">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-clip h-auto">
         {/* Top Header Bar */}
         <AppHeader
           currentTab={currentTab}
@@ -1424,8 +1424,11 @@ export default function App() {
           onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
         />
 
-        {/* View Content Viewport with Extra Bottom Touch Padding for Mobile FAB and Navigation */}
-        <main className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-28 sm:pb-12 touch-pan-y">
+        {/* View Content Viewport with 140px Bottom Touch Padding for Mobile FAB and Navigation */}
+        <main
+          className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-[140px] touch-pan-y"
+          style={{ paddingBottom: '140px', touchAction: 'pan-y pinch-zoom' }}
+        >
           {/* Strict 5-Icon Core Navigation Bar (الهيكل الخماسي الدقيق للواجهة الرئيسية) */}
           <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-1.5 shadow-xl select-none space-y-1.5">
             <div className="grid grid-cols-5 gap-1 sm:gap-2">

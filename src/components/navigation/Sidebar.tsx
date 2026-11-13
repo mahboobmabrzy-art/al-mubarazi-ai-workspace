@@ -125,11 +125,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Element */}
       <aside
-        className={`fixed lg:sticky top-0 right-0 z-40 h-screen bg-slate-900 border-l border-slate-800 transition-all duration-300 ease-in-out flex flex-col justify-between select-none ${
-          /* Mobile Drawer */
+        aria-hidden={!isMobileOpen ? true : undefined}
+        className={`fixed lg:sticky top-0 right-0 z-40 h-dvh lg:h-screen bg-slate-900 border-l border-slate-800 transition-all duration-300 ease-in-out flex flex-col justify-between select-none ${
+          /* Mobile Drawer - force pointer-events-none & invisible when closed */
           isMobileOpen
-            ? 'translate-x-0 w-72 shadow-2xl'
-            : 'translate-x-full lg:translate-x-0'
+            ? 'translate-x-0 w-72 shadow-2xl pointer-events-auto visible opacity-100'
+            : 'translate-x-full pointer-events-none invisible opacity-0 lg:translate-x-0 lg:pointer-events-auto lg:visible lg:opacity-100'
         } ${
           /* Desktop Collapsed vs Expanded */
           isCollapsed ? 'lg:w-20' : 'lg:w-64'
@@ -216,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           {/* Nav Items List */}
-          <nav className="p-2 sm:p-3 space-y-1 overflow-y-auto max-h-[calc(100vh-280px)] mt-2">
+          <nav className="p-2 sm:p-3 space-y-1 flex-1 overflow-y-auto touch-pan-y mt-2">
             {filteredNavItems.map((item) => {
               const isActive = currentTab === item.id;
               return (

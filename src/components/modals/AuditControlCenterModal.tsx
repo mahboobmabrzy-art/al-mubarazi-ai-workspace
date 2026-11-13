@@ -345,7 +345,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               </div>
             </div>
 
-            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+            <div className="space-y-2.5">
               {[...liveOverdueLabOrders, ...liveDueTodayLabOrders].map((order) => {
                 const isOverdue = order.expectedDeliveryDate < todayStr;
                 return (
@@ -429,7 +429,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               </span>
             </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-2">
               {liveOverdueInvoices.map((inv) => (
                 <div
                   key={inv.id}
@@ -475,7 +475,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               </span>
             </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-2">
               {liveUnconfirmedDeposits.map((dep) => (
                 <div
                   key={dep.id}
@@ -521,7 +521,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               </span>
             </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-2">
               {livePendingInsuranceClaims.map((claim) => (
                 <div
                   key={claim.id}

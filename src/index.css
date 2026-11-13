@@ -2,59 +2,66 @@
 
 @layer base {
   html, body {
-    touch-action: pan-y pinch-zoom;
-    -webkit-overflow-scrolling: touch;
+    height: auto !important;
+    min-height: 100%;
+    overflow-x: clip;
+    overflow-y: auto !important;
+    touch-action: pan-y pinch-zoom !important;
+    -webkit-overflow-scrolling: touch !important;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: contain;
     font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
     background-color: #020617;
     color: #f8fafc;
-    overflow-x: clip;
-    overflow-y: auto;
     max-width: 100%;
     margin: 0;
     padding: 0;
   }
 
-  /* Stabilized root container with fluid touch scrolling & sticky support */
+  /* Unlocked root container with fluid native document vertical scroll */
   #root {
-    min-height: 100vh;
-    min-height: 100dvh;
+    height: auto !important;
+    min-height: 100%;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
     justify-content: flex-start;
     width: 100%;
     overflow-x: clip;
-    touch-action: pan-y pinch-zoom;
+    overflow-y: visible !important;
+    touch-action: pan-y pinch-zoom !important;
+    -webkit-overflow-scrolling: touch !important;
   }
 
-  /* Prevent 300ms mobile tap delay while keeping vertical pan-y scrolling unrestricted */
+  /* Preserve vertical pan & pinch zoom across buttons, sections, and viewports */
   button,
   [role="button"],
   select,
-  a {
-    touch-action: manipulation;
-  }
-
-  /* Ensure all scrollable containers have smooth touch scrolling and pinch zoom */
-  [role="dialog"],
-  .overflow-y-auto,
-  .overflow-x-auto,
+  a,
   main,
   section,
   .tab-content {
     touch-action: pan-y pinch-zoom;
+  }
+
+  /* Horizontal scroll strips/tables permit both horizontal & vertical panning */
+  .overflow-x-auto {
+    touch-action: pan-x pan-y pinch-zoom;
     -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent any hidden or inactive overlay/drawer from intercepting touch events */
+  .invisible,
+  [aria-hidden="true"] {
+    pointer-events: none !important;
   }
 }
 
-/* Strict Centered Mobile Container */
+/* Strict Centered Mobile Container (when used) */
 .mobile-app-wrapper {
   width: 100%;
   max-width: 480px;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: auto;
+  min-height: 100%;
   margin-left: auto;
   margin-right: auto;
   display: flex;
@@ -63,7 +70,9 @@
   background-color: #0b1120;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
   overflow-x: clip;
-  padding-bottom: env(safe-area-inset-bottom, 16px);
+  overflow-y: visible;
+  touch-action: pan-y pinch-zoom;
+  padding-bottom: 140px;
 }
 
 @media (min-width: 640px) {
@@ -71,14 +80,6 @@
     border-left: 1px solid rgba(56, 189, 248, 0.15);
     border-right: 1px solid rgba(56, 189, 248, 0.15);
   }
-}
-
-/* Modal Open Prevention of Layout Shift */
-body.modal-open {
-  overflow: hidden !important;
-  position: fixed !important;
-  width: 100% !important;
-  height: 100% !important;
 }
 
 /* Universal Prominent Close Button */

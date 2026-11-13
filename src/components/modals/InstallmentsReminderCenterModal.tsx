@@ -238,7 +238,7 @@ export const InstallmentsReminderCenterModal: React.FC<InstallmentsReminderCente
         </div>
 
         {/* Invoices List Table */}
-        <div className="space-y-2 max-h-[400px] overflow-y-auto scrollbar-thin">
+        <div className="space-y-2">
           {filteredInvoices.length === 0 ? (
             <div className="py-12 text-center text-slate-500 space-y-2">
               <CheckCircle2 className="w-10 h-10 text-emerald-500/50 mx-auto" />
