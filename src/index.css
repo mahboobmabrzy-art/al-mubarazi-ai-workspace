@@ -111,17 +111,13 @@
   transform: scale(0.95);
 }
 
-/* Thermal Receipt 80mm Print CSS */
+/* Thermal Receipt 80mm / 58mm Print CSS */
 @media print {
   @page {
-    size: 80mm auto;
     margin: 0;
   }
 
   html, body {
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -156,6 +152,18 @@
     font-size: 11px !important;
     line-height: 1.35 !important;
     page-break-inside: avoid !important;
+  }
+
+  #thermal-receipt-printable.paper-58mm {
+    width: 56mm !important;
+    max-width: 58mm !important;
+    padding: 1.5mm 1.5mm !important;
+    font-size: 9.5px !important;
+  }
+
+  #thermal-receipt-printable.font-compact {
+    font-size: 9.5px !important;
+    line-height: 1.25 !important;
   }
 
   /* Thermal printer high-contrast graphics */

@@ -34,19 +34,28 @@ import {
   AppNavTab,
   UserRole,
   ExpenseItem,
-  CenterInfo
+  CenterInfo,
+  ReceiptVoucher,
+  StaffMember,
+  ExternalLabOrder,
+  InsuranceClaimRecord
 } from '../../types';
+import { generateCombinedFinancialCSV, downloadCSV } from '../../services/csvExportService';
 
 interface DashboardViewProps {
   center?: CenterInfo;
   invoices: InvoiceRecord[];
   expenses?: ExpenseItem[];
+  receipts?: ReceiptVoucher[];
   exams: PatientExamRecord[];
   tickets: MaintenanceTicket[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   branches: BranchItem[];
   customerGroups?: CustomerGroupItem[];
+  staff?: StaffMember[];
+  labOrders?: ExternalLabOrder[];
+  insuranceClaims?: InsuranceClaimRecord[];
   auditAlerts?: AuditAlert[];
   bankDeposits?: BankDepositConfirmation[];
   advances?: StaffAdvanceRecord[];
@@ -56,6 +65,10 @@ interface DashboardViewProps {
   onOpenNewCustomer: () => void;
   onOpenAuditModal?: () => void;
   onOpenEndOfDayModal?: () => void;
+  onOpenStaffChat?: () => void;
+  onOpenLabOrdersModal?: () => void;
+  onResolveAlert?: (id: string) => void;
+  onConfirmDeposit?: (id: string) => void;
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
   currentUserRole: UserRole;
 }
@@ -64,12 +77,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   center,
   invoices,
   expenses = [],
+  receipts = [],
   exams,
   tickets,
   cashTills,
   bankAccounts,
   branches,
   customerGroups = [],
+  staff = [],
+  labOrders = [],
+  insuranceClaims = [],
   auditAlerts = [],
   bankDeposits = [],
   advances = [],
@@ -79,11 +96,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenNewCustomer,
   onOpenAuditModal,
   onOpenEndOfDayModal,
+  onOpenStaffChat,
+  onOpenLabOrdersModal,
+  onResolveAlert,
+  onConfirmDeposit,
   onShowToast,
   currentUserRole
 }) => {
   const [showERPExportModal, setShowERPExportModal] = useState(false);
   const [expenseAllocationMode, setExpenseAllocationMode] = useState<'proportional' | 'equal'>('proportional');
+  const [branchOpsPeriod, setBranchOpsPeriod] = useState<'today' | 'month' | 'all'>('today');
+  const [notifFilter, setNotifFilter] = useState<'all' | 'financial' | 'workshop' | 'insurance'>('all');
+  const [reportBranchScope, setReportBranchScope] = useState<string>('selected');
 
   // Filter data by selected branch if specified
   const filteredInvoices = selectedBranchId === 'all'
@@ -265,37 +289,237 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     (i) => i.status === 'قيد التجهيز في الورشة'
   ).length;
 
-  // Audit computations
+  // Audit & Centralized Notifications computations (Branch-aware)
   const todayStr = new Date().toISOString().slice(0, 10);
-  const overdueInvoicesCount = filteredInvoices.filter(
+  const currentMonthPrefix = todayStr.slice(0, 7);
+
+  const selectedBranchObj = branches.find((b) => b.id === selectedBranchId);
+  const activeBranchName = selectedBranchObj ? selectedBranchObj.name : 'كافة فروع صنعاء';
+
+  const branchReceipts = useMemo(() => {
+    if (selectedBranchId === 'all' || !selectedBranchObj) return receipts;
+    return receipts.filter(
+      (r) =>
+        !r.branchName ||
+        r.branchName === selectedBranchObj.name ||
+        r.branchName.includes(selectedBranchObj.name.split(' - ')[0])
+    );
+  }, [receipts, selectedBranchId, selectedBranchObj]);
+
+  const branchBankDeposits = useMemo(() => {
+    if (selectedBranchId === 'all' || !selectedBranchObj) return bankDeposits;
+    const branchInvNums = new Set(filteredInvoices.map((i) => i.invoiceNumber));
+    return bankDeposits.filter(
+      (d) =>
+        d.branchId === selectedBranchId ||
+        (d.invoiceNumber && branchInvNums.has(d.invoiceNumber))
+    );
+  }, [bankDeposits, filteredInvoices, selectedBranchId, selectedBranchObj]);
+
+  // Period-filtered Branch Financial & Daily Operations Summary
+  const branchPeriodSummary = useMemo(() => {
+    const matchDate = (d?: string) => {
+      if (!d) return branchOpsPeriod === 'all';
+      if (branchOpsPeriod === 'today') return d.startsWith(todayStr);
+      if (branchOpsPeriod === 'month') return d.startsWith(currentMonthPrefix);
+      return true;
+    };
+
+    const pInvoices = filteredInvoices.filter((i) => matchDate(i.createdAt));
+    const pExpenses = filteredExpenses.filter((e) => matchDate(e.date));
+    const pReceipts = branchReceipts.filter((r) => r.type === 'قبض' && matchDate(r.date));
+    const pDeposits = branchBankDeposits.filter((d) => matchDate(d.date));
+    const pExams = filteredExams.filter((ex) => matchDate(ex.date));
+    const pTickets = filteredTickets.filter((t) => matchDate(t.createdAt));
+
+    const billedTotalYER = pInvoices.reduce((s, i) => s + (i.totalYER || 0), 0);
+    // Received amounts = invoice payments + non-duplicate standalone receipts
+    const invoicePaidYER = pInvoices.reduce((s, i) => s + (i.paidYER || 0), 0);
+    const invoiceNumbersSet = new Set(pInvoices.map((i) => i.invoiceNumber));
+    const standaloneReceiptsYER = pReceipts
+      .filter((r) => !r.referenceInvoiceId || !invoiceNumbersSet.has(r.referenceInvoiceId))
+      .reduce((s, r) => s + (r.amountYER || 0), 0);
+    const totalReceivedYER = invoicePaidYER + standaloneReceiptsYER;
+
+    const totalPeriodExpensesYER = pExpenses.reduce((s, e) => s + (e.amountYER || 0), 0);
+
+    // Transferred / Deposited into Bank Accounts
+    const bankInvoicesYER = pInvoices
+      .filter((i) => i.paymentChannelType === 'حساب_مصرفي')
+      .reduce((s, i) => s + (i.paidYER || 0), 0);
+    const bankReceiptsYER = pReceipts
+      .filter(
+        (r) =>
+          (!r.referenceInvoiceId || !invoiceNumbersSet.has(r.referenceInvoiceId)) &&
+          bankAccounts.some((b) => r.channelDestination?.includes(b.bankName) || r.channelDestination === b.id)
+      )
+      .reduce((s, r) => s + (r.amountYER || 0), 0);
+    const recordedDepositsYER = pDeposits.reduce((s, d) => s + (d.amountYER || 0), 0);
+    const totalTransferredToBankYER = Math.max(bankInvoicesYER + bankReceiptsYER, recordedDepositsYER) +
+      (bankInvoicesYER > 0 && recordedDepositsYER > 0 ? Math.min(bankInvoicesYER, recordedDepositsYER) * 0 : 0);
+
+    return {
+      invoicesCount: pInvoices.length,
+      examsCount: pExams.length,
+      ticketsCount: pTickets.length,
+      totalWorkCount: pInvoices.length + pExams.length + pTickets.length,
+      billedTotalYER,
+      totalReceivedYER,
+      totalPeriodExpensesYER,
+      totalTransferredToBankYER,
+      bankInvoicesYER,
+      recordedDepositsYER
+    };
+  }, [
+    filteredInvoices,
+    filteredExpenses,
+    branchReceipts,
+    branchBankDeposits,
+    filteredExams,
+    filteredTickets,
+    bankAccounts,
+    branchOpsPeriod,
+    todayStr,
+    currentMonthPrefix
+  ]);
+
+  // Per-Branch Detailed Financial & Administrative Reports
+  const perBranchReports = useMemo(() => {
+    const targetBranches =
+      reportBranchScope === 'all'
+        ? branches
+        : selectedBranchId === 'all'
+        ? branches
+        : branches.filter((b) => b.id === selectedBranchId);
+
+    return targetBranches.map((branch) => {
+      const bInvoices = invoices.filter((i) => i.branchId === branch.id);
+      const bTodayInvoices = bInvoices.filter((i) => i.createdAt?.startsWith(todayStr));
+      const bExpenses = expenses.filter((e) => e.branchId === branch.id);
+      const bTills = cashTills.filter((t) => t.branchId === branch.id);
+      const bStaff = staff.filter((s) => s.branchId === branch.id);
+      const bStaffIds = new Set(bStaff.map((s) => s.id));
+      const bAdvances = advances.filter((a) => bStaffIds.has(a.staffId) && a.repaymentStatus === 'قيد الخصم');
+      const bGroups = customerGroups.filter((g) => g.branchId === branch.id || g.branchId === 'all');
+      const bInsuranceGroups = bGroups.filter((g) => g.isInsuranceGroup || g.name.includes('تأمين'));
+      const bManager =
+        staff.find((s) => s.id === branch.managerStaffId) ||
+        staff.find((s) => s.branchId === branch.id && s.role === 'branch_manager');
+
+      const totalBilledYER = bInvoices.reduce((s, i) => s + (i.totalYER || 0), 0);
+      const totalReceivedYER = bInvoices.reduce((s, i) => s + (i.paidYER || 0), 0);
+      const totalRemainingYER = bInvoices.reduce((s, i) => s + (i.remainingYER || 0), 0);
+      const totalExpensesBranchYER = bExpenses.reduce((s, e) => s + (e.amountYER || 0), 0);
+      const cashTillBalanceYER = bTills.reduce((s, t) => s + (t.currentBalanceYER || 0), 0);
+
+      const branchInvNums = new Set(bInvoices.map((i) => i.invoiceNumber));
+      const bBankPaidYER = bInvoices
+        .filter((i) => i.paymentChannelType === 'حساب_مصرفي')
+        .reduce((s, i) => s + (i.paidYER || 0), 0);
+      const bDepositsYER = bankDeposits
+        .filter((d) => d.branchId === branch.id || (d.invoiceNumber && branchInvNums.has(d.invoiceNumber)))
+        .reduce((s, d) => s + (d.amountYER || 0), 0);
+      const transferredToBankYER = Math.max(bBankPaidYER, bDepositsYER);
+
+      const activeAdvancesYER = bAdvances.reduce(
+        (s, a) => s + Math.max(0, (a.amountYER || 0) - (a.totalDeductedYER || 0)),
+        0
+      );
+
+      return {
+        branch,
+        managerName: branch.managerName || bManager?.name || 'غير معين',
+        staffCount: bStaff.length,
+        todayCount: bTodayInvoices.length,
+        todayTotalYER: bTodayInvoices.reduce((s, i) => s + (i.totalYER || 0), 0),
+        totalInvoicesCount: bInvoices.length,
+        totalBilledYER,
+        totalReceivedYER,
+        totalRemainingYER,
+        totalExpensesBranchYER,
+        transferredToBankYER,
+        cashTillBalanceYER,
+        netCashFlowYER: totalReceivedYER - totalExpensesBranchYER,
+        activeAdvancesYER,
+        insuranceGroupsCount: bInsuranceGroups.length,
+        workshopCount: bInvoices.filter((i) => i.status === 'قيد التجهيز في الورشة').length,
+        bInvoices,
+        bExpenses
+      };
+    });
+  }, [branches, invoices, expenses, cashTills, staff, advances, customerGroups, bankDeposits, reportBranchScope, selectedBranchId, todayStr]);
+
+  // Centralized Notifications List
+  const overdueInvoicesList = filteredInvoices.filter(
     (i) => i.remainingYER > 0 && i.paymentTerm !== 'نقداً' && i.dueDate && i.dueDate <= todayStr
-  ).length;
-  const unconfirmedDepositsCount = bankDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
+  );
+  const overdueInvoicesCount = overdueInvoicesList.length;
+  const unconfirmedDepositsList = branchBankDeposits.filter((d) => d.status === 'بانتظار التأكيد');
+  const unconfirmedDepositsCount = unconfirmedDepositsList.length;
+  const unresolvedAuditList = auditAlerts.filter((a) => !a.isResolved);
+  const overdueLabsList = labOrders.filter(
+    (o) =>
+      (selectedBranchId === 'all' || !selectedBranchObj || o.branchName === selectedBranchObj.name) &&
+      o.status !== 'تم التسليم للعميل' &&
+      o.expectedDeliveryDate <= todayStr
+  );
+  const pendingClaimsList = insuranceClaims.filter(
+    (c) =>
+      (selectedBranchId === 'all' || c.branchId === selectedBranchId) &&
+      c.claimStatus === 'جديدة - بانتظار الرفع'
+  );
+  const totalCentralNotifsCount =
+    overdueInvoicesCount +
+    unconfirmedDepositsCount +
+    unresolvedAuditList.length +
+    overdueLabsList.length +
+    pendingClaimsList.length;
 
   return (
     <div className="space-y-6">
-      {/* Top Welcome / Branch Headline */}
+      {/* Top Welcome / Branch Headline with Official Logo Box */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 left-0 w-96 h-96 bg-sky-600/5 rounded-full blur-3xl -translate-y-1/2 -translate-x-1/2 pointer-events-none" />
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <Badge variant="sky">
-                {selectedBranchId === 'all'
-                  ? `كافة فروع ${center?.shortName || center?.name || 'المركز'} المعتمدة`
-                  : branches.find((b) => b.id === selectedBranchId)?.name || 'الفرع المحدد'}
-              </Badge>
-              <span className="text-xs text-slate-400">· تقرير العمليات المالية التراكمية</span>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30 overflow-hidden">
+              <img
+                src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                alt={center?.name || 'صدى للبصريات والسمعيات'}
+                className="w-full h-full object-cover rounded-[14px] bg-slate-950"
+                referrerPolicy="no-referrer"
+              />
             </div>
-            <h3 className="text-lg sm:text-2xl font-black text-white">
-              {center?.name || 'المبرزي للبصريات والسمعيات'}
-            </h3>
-            <p className="text-xs text-slate-400 mt-1 max-w-xl">
-              إدارة احترافية متكاملة للمبيعات وفحوصات النظر الكمبيوتري وتخطيط السمع وتجهيزات الورشة.
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <Badge variant="sky">
+                  {selectedBranchId === 'all'
+                    ? `كافة فروع ${center?.shortName || 'صدى للبصريات'} المعتمدة`
+                    : activeBranchName}
+                </Badge>
+                <span className="text-xs text-slate-400">· لوحة الإدارة والرقابة المالية للفرع</span>
+              </div>
+              <h3 className="text-lg sm:text-2xl font-black text-white truncate">
+                {center?.name || 'صدى للبصريات والسمعيات'}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5 max-w-xl">
+                متابعة عمل اليوم، التحصيلات، المصروفات، التوريد البنكي، والتقارير الإدارية والمالية لكل فرع.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            {onOpenStaffChat && (
+              <button
+                type="button"
+                onClick={onOpenStaffChat}
+                className="py-2.5 px-3 rounded-2xl bg-sky-950/80 hover:bg-sky-900 text-sky-200 border border-sky-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                title="فتح دردشة الفريق واستفسار الإطارات بالصور وبوت صدى"
+              >
+                <span>💬</span>
+                <span>الدردشة والـ Bot</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigateTab('staff')}
@@ -327,12 +551,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
             <button
               type="button"
-              onClick={() => onNavigateTab('branches')}
+              onClick={() => onNavigateTab('settings')}
               className="py-2.5 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-              title="إدارة وتعديل الفروع ومجموعات العملاء والقوائم المنسدلة"
+              title="إدارة الفروع والقوائم المنسدلة حصرياً من الإعدادات"
             >
               <Building2 className="w-4 h-4 text-sky-400" />
-              <span>الفروع ({branches.length})</span>
+              <span>الإعدادات والفروع ({branches.length})</span>
             </button>
             <button
               type="button"
@@ -354,38 +578,279 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Smart Control & Audit Alert Banner */}
-      {(overdueInvoicesCount > 0 || unconfirmedDepositsCount > 0 || auditAlerts.filter((a) => !a.isResolved).length > 0) && (
-        <div className="bg-gradient-to-r from-amber-950/40 via-slate-900 to-rose-950/40 border border-amber-600/30 rounded-3xl p-3.5 sm:p-4 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/25 shrink-0">
-              <ShieldAlert className="w-5 h-5 animate-pulse" />
+      {/* Selected Branch Today & Period Operations Card (عمل اليوم / المستلم / المصروفات / المورد للحسابات) */}
+      <div className="bg-slate-900/95 border border-sky-500/30 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2">
+              <span>🏢</span>
+              <span>ملخص النشاط المالي لـ: {activeBranchName}</span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              يتحدث تلقائياً حسب الفرع المختار من الشريط العلوي (عمل اليوم، المستلمات، المصروفات، والمورّد للبنوك)
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start sm:self-center text-[11px] font-bold">
+            {[
+              { id: 'today', label: '📅 عمل اليوم' },
+              { id: 'month', label: '🗓️ هذا الشهر' },
+              { id: 'all', label: '📊 الكل' }
+            ].map((period) => (
+              <button
+                key={period.id}
+                type="button"
+                onClick={() => setBranchOpsPeriod(period.id as 'today' | 'month' | 'all')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  branchOpsPeriod === period.id
+                    ? 'bg-sky-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {period.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-1">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="font-bold">⚡ عمل اليوم / النشاط</span>
+              <span className="font-mono text-[10px] text-sky-400">{branchPeriodSummary.totalWorkCount} عمليات</span>
+            </div>
+            <div className="text-lg font-black text-white font-mono tabular-nums">
+              {branchPeriodSummary.billedTotalYER.toLocaleString()} <span className="text-xs text-sky-400">ر.ي</span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              {branchPeriodSummary.invoicesCount} فواتير · {branchPeriodSummary.examsCount} فحوصات · {branchPeriodSummary.ticketsCount} ورشة
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-emerald-500/30 space-y-1">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="font-bold">💵 إجمالي المبالغ المستلمة</span>
+              <span className="text-[10px] text-emerald-400 font-bold">نقداً + بنكي</span>
+            </div>
+            <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">
+              {branchPeriodSummary.totalReceivedYER.toLocaleString()} <span className="text-xs">ر.ي</span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              التحصيلات المؤكدة للفترة المحددة
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-rose-500/30 space-y-1">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="font-bold">💸 إجمالي المصروفات</span>
+              <span className="text-[10px] text-rose-400 font-bold">تشغيلية</span>
+            </div>
+            <div className="text-lg font-black text-rose-400 font-mono tabular-nums">
+              {branchPeriodSummary.totalPeriodExpensesYER.toLocaleString()} <span className="text-xs">ر.ي</span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              مصروفات ونثريات ورواتب الفرع
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-500/30 space-y-1">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="font-bold">🏦 المورّد للحسابات المصرفية</span>
+              <span className="text-[10px] text-purple-300 font-bold">بنوك ومحافظ</span>
+            </div>
+            <div className="text-lg font-black text-purple-300 font-mono tabular-nums">
+              {branchPeriodSummary.totalTransferredToBankYER.toLocaleString()} <span className="text-xs">ر.ي</span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              مبيعات بنكية ({branchPeriodSummary.bankInvoicesYER.toLocaleString()}) · إيداعات ({branchPeriodSummary.recordedDepositsYER.toLocaleString()})
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Centralized Notifications Organizer inside Dashboard */}
+      <div className="bg-slate-900/95 border border-amber-500/30 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-2xl bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+              <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                <span>تنبيهات الرقابة المالية الفورية</span>
+              <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2">
+                <span>🔔 مركز تنظيم وإدارة الإشعارات المركزية</span>
                 <span className="bg-rose-500 text-white font-mono text-[10px] px-2 py-0.5 rounded-full font-bold">
-                  {overdueInvoicesCount + unconfirmedDepositsCount + auditAlerts.filter((a) => !a.isResolved).length} إشعارات
+                  {totalCentralNotifsCount} نشط
                 </span>
               </h4>
-              <p className="text-slate-300 text-[11px] mt-0.5">
-                {overdueInvoicesCount > 0 && `• ${overdueInvoicesCount} فواتير آجلة متأخرة عن موعد السداد `}
-                {unconfirmedDepositsCount > 0 && `• ${unconfirmedDepositsCount} تحويلات بنكية بانتظار المطابقة `}
+              <p className="text-[11px] text-slate-400">
+                متابعة مركزية منظمة للتنبيهات المالية، التحويلات البنكية، مواعيد المعامل، ومطالبات التأمين لـ ({activeBranchName})
               </p>
             </div>
           </div>
 
-          {onOpenAuditModal && (
-            <button
-              onClick={onOpenAuditModal}
-              className="py-1.5 px-3.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 shrink-0 self-stretch sm:self-auto justify-center"
-            >
-              <span>فتح مركز الرقابة الذكي</span>
-              <ArrowRight className="w-3.5 h-3.5 rotate-180" />
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            {[
+              { id: 'all', label: `الكل (${totalCentralNotifsCount})` },
+              { id: 'financial', label: `مالية وذمم (${unresolvedAuditList.length + overdueInvoicesCount})` },
+              { id: 'workshop', label: `المعامل (${overdueLabsList.length})` },
+              { id: 'insurance', label: `بنوك وتأمين (${unconfirmedDepositsCount + pendingClaimsList.length})` }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setNotifFilter(tab.id as 'all' | 'financial' | 'workshop' | 'insurance')}
+                className={`px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                  notifFilter === tab.id
+                    ? 'bg-amber-600 text-white border-amber-500'
+                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+            {onOpenAuditModal && (
+              <button
+                type="button"
+                onClick={onOpenAuditModal}
+                className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white rounded-xl cursor-pointer active:scale-95"
+              >
+                فتح مركز الرقابة الكامل ←
+              </button>
+            )}
+          </div>
         </div>
-      )}
+
+        {totalCentralNotifsCount === 0 ? (
+          <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/25 text-xs text-emerald-300 font-bold flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>ممتاز! لا توجد أي إشعارات متأخرة أو تحويلات معلقة في ({activeBranchName}).</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            {(notifFilter === 'all' || notifFilter === 'financial') &&
+              unresolvedAuditList.slice(0, 4).map((alert) => (
+                <div
+                  key={alert.id}
+                  className="p-3 rounded-2xl bg-slate-950/90 border border-rose-500/30 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-rose-300 block truncate">🚨 {alert.title}</span>
+                    <span className="text-[11px] text-slate-400 line-clamp-1">{alert.description}</span>
+                  </div>
+                  {onResolveAlert && (
+                    <button
+                      type="button"
+                      onClick={() => onResolveAlert(alert.id)}
+                      className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      ✓ تسوية
+                    </button>
+                  )}
+                </div>
+              ))}
+
+            {(notifFilter === 'all' || notifFilter === 'financial') &&
+              overdueInvoicesList.slice(0, 4).map((inv) => (
+                <div
+                  key={inv.id}
+                  className="p-3 rounded-2xl bg-slate-950/90 border border-amber-500/30 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-amber-300 block truncate">
+                      ⏳ فاتورة آجلة مستحقة: {inv.invoiceNumber} ({inv.customerName})
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      المتبقي: {inv.remainingYER.toLocaleString()} ر.ي · الاستحقاق: {inv.dueDate}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('sales')}
+                    className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                  >
+                    تحصيل
+                  </button>
+                </div>
+              ))}
+
+            {(notifFilter === 'all' || notifFilter === 'insurance') &&
+              unconfirmedDepositsList.slice(0, 4).map((dep) => (
+                <div
+                  key={dep.id}
+                  className="p-3 rounded-2xl bg-slate-950/90 border border-purple-500/30 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-purple-300 block truncate">
+                      🏦 إيداع بنكي بانتظار المطابقة: {dep.depositorName}
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      {dep.amountYER.toLocaleString()} ر.ي · {dep.bankName} ({dep.referenceNumber})
+                    </span>
+                  </div>
+                  {onConfirmDeposit && (
+                    <button
+                      type="button"
+                      onClick={() => onConfirmDeposit(dep.id)}
+                      className="px-2.5 py-1 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      ✓ تأكيد
+                    </button>
+                  )}
+                </div>
+              ))}
+
+            {(notifFilter === 'all' || notifFilter === 'workshop') &&
+              overdueLabsList.slice(0, 4).map((lab) => (
+                <div
+                  key={lab.id}
+                  className="p-3 rounded-2xl bg-slate-950/90 border border-sky-500/30 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-sky-300 block truncate">
+                      🔬 طلب معمل ({lab.orderNumber}): {lab.patientName}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      المعمل: {lab.labName} · التسليم المتوقع: {lab.expectedDeliveryDate}
+                    </span>
+                  </div>
+                  {onOpenLabOrdersModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenLabOrdersModal}
+                      className="px-2.5 py-1 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      متابعة
+                    </button>
+                  )}
+                </div>
+              ))}
+
+            {(notifFilter === 'all' || notifFilter === 'insurance') &&
+              pendingClaimsList.slice(0, 4).map((clm) => (
+                <div
+                  key={clm.id}
+                  className="p-3 rounded-2xl bg-slate-950/90 border border-teal-500/30 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-teal-300 block truncate">
+                      🛡️ مطالبة تأمين جديدة: {clm.patientName} ({clm.insuranceCompanyName})
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      صافي المطالبة: {clm.insuranceNetClaimYER.toLocaleString()} ر.ي
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('sales')}
+                    className="px-2.5 py-1 rounded-xl bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/40 font-bold text-[11px] shrink-0 cursor-pointer"
+                  >
+                    عرض
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
+      </div>
 
       {/* KPI Stat Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -776,7 +1241,132 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Master Data & Dropdowns Manager Hub */}
+      {/* Detailed Financial & Administrative Report per Branch */}
+      <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-3">
+          <div>
+            <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2">
+              <span>📑</span>
+              <span>التقرير المالي والإداري المفصل لكل فرع على حدة</span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              بيان متكامل بالأداء المالي، التوريدات البنكية، رصيد الصندوق، الطاقم الإداري، وحجم الورشة لكل فرع
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setReportBranchScope('selected')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                  reportBranchScope === 'selected' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                الفرع المختار
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportBranchScope('all')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                  reportBranchScope === 'all' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                مقارنة جميع الفروع ({branches.length})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            >
+              🖨️ طباعة
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {perBranchReports.map((rep) => (
+            <div
+              key={rep.branch.id}
+              className="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 hover:border-sky-500/40 transition space-y-3"
+            >
+              {/* Administrative Header */}
+              <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                <div>
+                  <h5 className="font-black text-white text-sm flex items-center gap-1.5">
+                    <span>🏢</span>
+                    <span>{rep.branch.name}</span>
+                    {rep.branch.isMain && <Badge variant="sky">رئيسي</Badge>}
+                  </h5>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    👔 المدير: <span className="text-amber-300 font-bold">{rep.managerName}</span> · الكادر: <span className="font-mono text-white">{rep.staffCount} موظفين</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const csv = generateCombinedFinancialCSV(
+                      rep.bInvoices,
+                      rep.bExpenses,
+                      rep.branch.name,
+                      'كافة الفترات',
+                      center?.name || 'صدى للبصريات والسمعيات'
+                    );
+                    downloadCSV(`تقرير_فرع_${rep.branch.code}_${todayStr}.csv`, csv);
+                    onShowToast?.(`تم تصدير التقرير المالي لفرع (${rep.branch.name}) بنجاح`, 'success');
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold cursor-pointer shrink-0"
+                >
+                  📥 تصدير CSV
+                </button>
+              </div>
+
+              {/* Financial KPIs Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">عمل اليوم</span>
+                  <span className="font-mono font-black text-sky-400">{rep.todayTotalYER.toLocaleString()} ر.ي</span>
+                  <span className="text-[10px] text-slate-500 block font-mono">{rep.todayCount} فواتير</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">المبالغ المستلمة</span>
+                  <span className="font-mono font-black text-emerald-400">{rep.totalReceivedYER.toLocaleString()} ر.ي</span>
+                  <span className="text-[10px] text-slate-500 block font-mono">من {rep.totalInvoicesCount} فواتير</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">إجمالي المصروفات</span>
+                  <span className="font-mono font-black text-rose-400">{rep.totalExpensesBranchYER.toLocaleString()} ر.ي</span>
+                  <span className="text-[10px] text-slate-500 block font-mono">صافي: {rep.netCashFlowYER.toLocaleString()}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">المورّد للحسابات البنكية</span>
+                  <span className="font-mono font-black text-purple-300">{rep.transferredToBankYER.toLocaleString()} ر.ي</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">رصيد الصندوق النقدي</span>
+                  <span className="font-mono font-black text-teal-300">{rep.cashTillBalanceYER.toLocaleString()} ر.ي</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 block">ذمم آجلة وسلف نشطة</span>
+                  <span className="font-mono font-black text-amber-300">{rep.totalRemainingYER.toLocaleString()} ر.ي</span>
+                  <span className="text-[10px] text-slate-500 block font-mono">سلف: {rep.activeAdvancesYER.toLocaleString()}</span>
+                </div>
+              </div>
+
+              {/* Administrative Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1 border-t border-slate-800/70">
+                <span>🔧 ورشة قيد التجهيز: <strong className="text-white font-mono">{rep.workshopCount}</strong></span>
+                <span>🛡️ فئات التأمين بالفرع: <strong className="text-teal-300 font-mono">{rep.insuranceGroupsCount}</strong></span>
+                <span className="font-mono text-slate-500">{rep.branch.phone}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Master Data & Dropdowns Manager Hub (Strictly Routed to Centralized Settings) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-3">
           <div className="flex items-center gap-2.5">
@@ -786,15 +1376,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div>
               <h4 className="font-bold text-white text-sm">إدارة القوائم المنسدلة والعناصر الأساسية للنظام</h4>
               <p className="text-[11px] text-slate-400">
-                التحكم المرن في الفروع، الصناديق النقدية، وتصنيفات ومجموعات العملاء مع التحديث الفوري للتخزين المحلي
+                تدار كافة الفروع والصناديق ومجموعات العملاء والتأمين حصرياً من لوحة (الإعدادات) لضمان وحدة البيانات
               </p>
             </div>
           </div>
           <button
-            onClick={() => onNavigateTab('branches')}
+            onClick={() => onNavigateTab('settings')}
             className="py-1.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto shadow-md active:scale-95"
           >
-            <span>فتح لوحة إدارة القوائم المنسدلة</span>
+            <span>⚙️ فتح الإعدادات المركزية للقوائم</span>
             <ArrowRight className="w-3.5 h-3.5 rotate-180" />
           </button>
         </div>
@@ -808,10 +1398,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>الفروع المعتمدة والنشطة حالياً ({branches.length})</span>
               </span>
               <button
-                onClick={() => onNavigateTab('branches')}
+                onClick={() => onNavigateTab('settings')}
                 className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
               >
-                + إضافة / تعديل / حذف
+                ⚙️ إدارة من الإعدادات
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -833,13 +1423,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center justify-between">
               <span className="font-bold text-white flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-indigo-400" />
-                <span>مجموعات وتصنيفات العملاء وسياسات الخصم ({customerGroups.length})</span>
+                <span>مجموعات العملاء والتأمين حسب الفرع ({customerGroups.length})</span>
               </span>
               <button
-                onClick={() => onNavigateTab('branches')}
+                onClick={() => onNavigateTab('settings')}
                 className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer"
               >
-                + إضافة / تعديل / حذف
+                ⚙️ إدارة من الإعدادات
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -848,6 +1438,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   key={g.id}
                   className="px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 text-[11px] font-medium flex items-center gap-1.5"
                 >
+                  {g.isInsuranceGroup && <span>🛡️</span>}
                   <span>{g.name}</span>
                   <span className="text-[10px] text-emerald-400 font-mono font-bold">({g.discountPercentage || 0}%)</span>
                 </span>

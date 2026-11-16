@@ -41,10 +41,10 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   }, [branches, selectedBranchId]);
 
   const presetAccounts = useMemo(() => {
-    const centerShort = center?.shortName || center?.name || 'المبرزي للبصريات';
+    const centerShort = center?.shortName || center?.name || 'صدى للبصريات';
     const adminPreset = {
-      email: 'mahboobmabrzy@gmail.com',
-      name: `محبوب المبرزي (المدير العام والمحاسب - ${centerShort})`,
+      email: 'admin@sada-optics.ye',
+      name: `المدير العام والمحاسب (${centerShort})`,
       role: 'admin' as UserRole,
       branchId: 'all',
       branchName: 'كافة الفروع والإدارات',
@@ -56,7 +56,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     const branchCashierPresets = branches.map((b, idx) => {
       const slug = b.id.replace('br-mabarzi-', '').replace('br-', '') || `branch${idx + 1}`;
       return {
-        email: `cashier.${slug}@mabarzi.ye`,
+        email: `cashier.${slug}@sada-optics.ye`,
         name: `كاشير ${b.name}`,
         role: 'sales' as UserRole,
         branchId: b.id,
@@ -100,7 +100,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     const branchId = isMasterAdmin ? 'all' : selectedBranchId;
     const branchObj = branches.find((b) => b.id === branchId);
     const branchName = isMasterAdmin ? 'كافة الفروع والإدارات' : (branchObj ? branchObj.name : 'فرع محدد');
-    const name = nameInput.trim() || (isMasterAdmin ? `المدير العام (${center?.shortName || 'المبرزي'})` : `كاشير (${email.split('@')[0]})`);
+    const name = nameInput.trim() || (isMasterAdmin ? `المدير العام (${center?.shortName || center?.name || 'المركز'})` : `كاشير (${email.split('@')[0]})`);
 
     const session: AuthUserSession = {
       email,
@@ -270,7 +270,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   required
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="mahboobmabrzy@gmail.com أو cashier@mabarzi.ye"
+                  placeholder="admin@sada-optics.ye أو cashier@sada-optics.ye"
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -281,7 +281,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   type="text"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="مثال: أحمد المبرزي"
+                  placeholder="مثال: أحمد علي (مدير الفرع)"
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-sky-500"
                 />
               </div>

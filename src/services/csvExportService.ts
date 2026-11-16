@@ -221,7 +221,8 @@ export function generateCombinedFinancialCSV(
   invoices: InvoiceRecord[],
   expenses: ExpenseItem[],
   branchName: string = 'كافة الفروع',
-  dateRangeStr: string = 'كافة الفترات'
+  dateRangeStr: string = 'كافة الفترات',
+  centerName: string = 'صدى للبصريات والسمعيات'
 ): string {
   const totalSalesYER = invoices.reduce((sum, inv) => sum + inv.totalYER, 0);
   const totalPaidSalesYER = invoices.reduce((sum, inv) => sum + inv.paidYER, 0);
@@ -318,7 +319,7 @@ export function generateCombinedFinancialCSV(
   const txCSV = buildCSV(txHeaders, txRows);
 
   return [
-    '=================== التقرير المالي المحاسبي الشامل - المبرزي للبصريات والسمعيات ===================',
+    `=================== التقرير المالي المحاسبي الشامل - ${centerName} ===================`,
     summaryCSV,
     '\r\n=================== كشف العمليات والقيود التفصيلية المجمعة ===================',
     txCSV

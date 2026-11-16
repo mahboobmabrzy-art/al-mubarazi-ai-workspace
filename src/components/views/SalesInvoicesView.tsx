@@ -55,8 +55,10 @@ import {
   ProductCategory,
   InsuranceCompanyItem,
   InsuranceClaimRecord,
-  ExpenseItem
+  ExpenseItem,
+  OpticalCatalogSettings
 } from '../../types';
+import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
 
 interface SalesInvoicesViewProps {
   invoices: InvoiceRecord[];
@@ -105,6 +107,8 @@ interface SalesInvoicesViewProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onOpenEndOfDayModal?: () => void;
   onOpenReceiptModal?: () => void;
+  opticalCatalog?: OpticalCatalogSettings;
+  onNavigateToSettings?: () => void;
 }
 
 // Fast Touch Quick-Tap Presets for Fast Mobile POS Sales
@@ -158,7 +162,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onPayInstallment,
   onShowToast,
   onOpenEndOfDayModal,
-  onOpenReceiptModal
+  onOpenReceiptModal,
+  opticalCatalog = DEFAULT_OPTICAL_CATALOG,
+  onNavigateToSettings
 }) => {
   // Filters (نقداً / أجل / دفعات مجدولة / تأمين)
   const [searchTerm, setSearchTerm] = useState('');
@@ -181,19 +187,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [editingTill, setEditingTill] = useState<CashTillItem | null>(null);
   const [tillToDelete, setTillToDelete] = useState<CashTillItem | null>(null);
 
-  const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
   const [productToDelete, setProductToDelete] = useState<ProductItem | null>(null);
 
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
   const [bankToDelete, setBankToDelete] = useState<BankAccountItem | null>(null);
-
-  // New product form fields
-  const [newProdName, setNewProdName] = useState('');
-  const [newProdCategory, setNewProdCategory] = useState<ProductCategory>('optics');
-  const [newProdBrand, setNewProdBrand] = useState(center.shortName || 'المبرزي');
-  const [newProdSellingPrice, setNewProdSellingPrice] = useState<number>(0);
-  const [newProdCostPrice, setNewProdCostPrice] = useState<number>(0);
 
   // OCR & Image Capture States
   const [showOCRModal, setShowOCRModal] = useState(false);
@@ -215,17 +213,26 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [installmentBankId, setInstallmentBankId] = useState(bankAccounts[0]?.id || '');
   const [installmentNotes, setInstallmentNotes] = useState('');
 
-  // Multi-Currency State for Invoices
+  // Multi-Currency State for Standard Optical Invoices
   const [invoiceCurrency, setInvoiceCurrency] = useState<CurrencyCode>(activeCurrency || 'YER');
   const currentCurrencyConfig = currencyConfigs.find((c) => c.code === invoiceCurrency);
   const currentExchangeRate = currentCurrencyConfig?.rateToYER || (invoiceCurrency === 'SAR' ? 140 : invoiceCurrency === 'USD' ? 535 : 1);
   const sarRate = currencyConfigs.find((c) => c.code === 'SAR')?.rateToYER || 140;
   const usdRate = currencyConfigs.find((c) => c.code === 'USD')?.rateToYER || 535;
 
-  // Sub-modals for quick addition
-  const [showAddBranchModal, setShowAddBranchModal] = useState(false);
-  const [showAddCashTillModal, setShowAddCashTillModal] = useState(false);
-  const [showAddBankAccountModal, setShowAddBankAccountModal] = useState(false);
+  // Optical Order Specification & Rx Measurements (for non-insurance standard orders)
+  const [optItemCategory, setOptItemCategory] = useState<string>(() => opticalCatalog.items[0] || 'نظارة طبية');
+  const [optItemType, setOptItemType] = useState<string>(() => opticalCatalog.types[0] || 'بلو كات (Blue-Cut)');
+  const [optColor, setOptColor] = useState<string>(() => opticalCatalog.colors[0] || 'أسود مطفي');
+  const [odSph, setOdSph] = useState('');
+  const [odCyl, setOdCyl] = useState('');
+  const [odAxis, setOdAxis] = useState('');
+  const [odAdd, setOdAdd] = useState('');
+  const [osSph, setOsSph] = useState('');
+  const [osCyl, setOsCyl] = useState('');
+  const [osAxis, setOsAxis] = useState('');
+  const [osAdd, setOsAdd] = useState('');
+  const [optIpd, setOptIpd] = useState('');
 
   // Form state for New Invoice
   const [customerName, setCustomerName] = useState('');
@@ -245,12 +252,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const allowedBranches = isBranchRestricted
     ? branches.filter((b) => b.id === effectiveBranchId)
     : branches;
-
-  // Custom text typing states for open, dynamic dropdowns (Admin only)
-  const [isCustomBranch, setIsCustomBranch] = useState(false);
-  const [customBranchName, setCustomBranchName] = useState('');
-  const [isCustomGroup, setIsCustomGroup] = useState(false);
-  const [customGroupName, setCustomGroupName] = useState('');
 
   // Available cash tills and customer groups strictly isolated to the active branch
   const activeBranchId = isBranchRestricted ? effectiveBranchId : branchId;
@@ -379,6 +380,19 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setIsInsuranceOrder(false);
     setInsuranceCode('');
     setApprovalNumber('');
+    setInvoiceCurrency(activeCurrency || 'YER');
+    setOptItemCategory(opticalCatalog.items[0] || 'نظارة طبية');
+    setOptItemType(opticalCatalog.types[0] || 'بلو كات (Blue-Cut)');
+    setOptColor(opticalCatalog.colors[0] || 'أسود مطفي');
+    setOdSph('');
+    setOdCyl('');
+    setOdAxis('');
+    setOdAdd('');
+    setOsSph('');
+    setOsCyl('');
+    setOsAxis('');
+    setOsAdd('');
+    setOptIpd('');
     setPreviewInvoiceNumber(`INV-2026-${Math.floor(100 + Math.random() * 900)}`);
   };
 
@@ -399,22 +413,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [insuranceTotalAmount, setInsuranceTotalAmount] = useState<number>(35000);
   const [insuranceDiscountAmount, setInsuranceDiscountAmount] = useState<number>(0);
   const [insuranceCopayAmount, setInsuranceCopayAmount] = useState<number>(7000);
-
-  // Sub-modal creation inputs
-  const [newBranchName, setNewBranchName] = useState('');
-  const [newBranchCode, setNewBranchCode] = useState('');
-  const [newBranchCity, setNewBranchCity] = useState('صنعاء');
-  const [newBranchAddress, setNewBranchAddress] = useState('');
-  const [newBranchPhone, setNewBranchPhone] = useState('');
-
-  const [newTillName, setNewTillName] = useState('');
-  const [newTillCustodian, setNewTillCustodian] = useState('');
-  const [newTillBalance, setNewTillBalance] = useState<number>(0);
-
-  const [newBankName, setNewBankName] = useState('');
-  const [newBankAccountNum, setNewBankAccountNum] = useState('');
-  const [newBankAccountHolder, setNewBankAccountHolder] = useState(center.name);
-  const [newBankBalance, setNewBankBalance] = useState<number>(0);
 
   // Handle branch change with automatic linkage to cash till & customer group
   const handleBranchChange = (newBranchId: string) => {
@@ -449,10 +447,22 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const unitPrice = isCustomProduct ? customProductPrice : (selectedProduct?.sellingPriceYER || 0);
   const rawTotal = unitPrice * quantity;
 
-  // Effective Total Amount: user direct manual input or auto-calculated (unitPrice * quantity)
+  // Effective Total Amount in selected currency (for standard orders) or YER (for YER/insurance)
+  const activeCurrencySymbol =
+    invoiceCurrency === 'SAR' ? 'ر.س' : invoiceCurrency === 'USD' ? '$' : 'ر.ي';
+  const defaultRawInSelectedCurrency =
+    invoiceCurrency === 'YER'
+      ? rawTotal
+      : Number((rawTotal / currentExchangeRate).toFixed(2));
+
   const effectiveTotalAmount = isTotalManuallyEdited && manualTotalAmount !== null
     ? manualTotalAmount
-    : (manualTotalAmount !== null ? manualTotalAmount : rawTotal);
+    : (manualTotalAmount !== null ? manualTotalAmount : defaultRawInSelectedCurrency);
+
+  const effectiveTotalYER =
+    invoiceCurrency === 'YER'
+      ? Math.round(effectiveTotalAmount)
+      : Math.round(effectiveTotalAmount * currentExchangeRate);
 
   const currentTotal = effectiveTotalAmount;
   const totalDiscount = 0;
@@ -468,6 +478,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const isSelectedGroupInsurance = Boolean(
     isInsuranceOrder ||
     (selectedCustomerGroup && (
+      selectedCustomerGroup.isInsuranceGroup ||
       selectedCustomerGroup.name.includes('تأمين') ||
       selectedCustomerGroup.name.includes('المتخصصه') ||
       selectedCustomerGroup.name.includes('متخصصه') ||
@@ -476,19 +487,21 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     ))
   );
 
-  // Compute live staff commission
+  // Compute live staff commission (in YER)
   const selectedStaffMember = staff.find((s) => s.id === salesStaffId);
   const calculatedCommission =
     commissionType === 'percentage'
-      ? Math.round((currentTotal * Math.min(100, Math.max(0, commissionRate))) / 100)
+      ? Math.round((effectiveTotalYER * Math.min(100, Math.max(0, commissionRate))) / 100)
       : commissionType === 'fixed'
       ? Math.max(0, commissionRate)
       : 0;
 
-  // Compute live current paid and remaining (المعادلة: المبلغ المتبقي = المبلغ الكلي - المبلغ الواصل)
+  // Compute live current paid and remaining in selected currency + YER equivalent
   const currentPaid = paymentTerm === 'نقداً' ? (paidAmount > 0 ? paidAmount : effectiveTotalAmount) : paidAmount;
-  const currentRemaining = Math.max(0, effectiveTotalAmount - currentPaid);
-  const currentInstallmentAmount = currentRemaining;
+  const currentRemaining = Math.max(0, Number((effectiveTotalAmount - currentPaid).toFixed(invoiceCurrency === 'YER' ? 0 : 2)));
+  const currentPaidYER = invoiceCurrency === 'YER' ? Math.round(currentPaid) : Math.round(currentPaid * currentExchangeRate);
+  const currentRemainingYER = Math.max(0, effectiveTotalYER - currentPaidYER);
+  const currentInstallmentAmount = currentRemainingYER;
 
   // Sync paid amount when switching payment term
   const handlePaymentTermChange = (term: 'نقداً' | 'أقساط / دفعات' | 'أجل') => {
@@ -611,12 +624,12 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     }
 
     const branch = branches.find((b) => b.id === (isBranchRestricted ? effectiveBranchId : branchId)) || branches[0];
-    const finalBranchName = isCustomBranch && customBranchName.trim() ? customBranchName.trim() : (branch?.name || 'الفرع الرئيسي');
-    const finalBranchId = isCustomBranch ? `custom-br-${Date.now()}` : (branch?.id || 'br-main');
+    const finalBranchName = branch?.name || center.shortName || 'الفرع الرئيسي';
+    const finalBranchId = branch?.id || 'br-main';
 
     const group = customerGroups.find((g) => g.id === selectedGroupId) || availableBranchGroups[0];
-    const finalGroupName = isCustomGroup && customGroupName.trim() ? customGroupName.trim() : (group?.name || 'كافة العملاء');
-    const finalGroupId = isCustomGroup ? `custom-grp-${Date.now()}` : group?.id;
+    const finalGroupName = group?.name || 'كافة العملاء';
+    const finalGroupId = group?.id;
 
     const till = cashTills.find((t) => t.id === selectedCashTillId) || availableBranchTills[0];
     const bank = bankAccounts.find((b) => b.id === selectedBankAccountId);
@@ -633,23 +646,35 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
     const invTotal = isSelectedGroupInsurance
       ? Math.max(0, insuranceTotalAmount - insuranceDiscountAmount)
-      : effectiveTotalAmount;
+      : effectiveTotalYER;
     const invPaid = isSelectedGroupInsurance
       ? insuranceCopayAmount
-      : currentPaid;
+      : currentPaidYER;
     const invRemaining = isSelectedGroupInsurance
       ? calculatedNetClaim
-      : currentRemaining;
+      : currentRemainingYER;
     const invSubtotal = isSelectedGroupInsurance
       ? insuranceTotalAmount
-      : effectiveTotalAmount;
+      : effectiveTotalYER;
     const invDiscount = isSelectedGroupInsurance
       ? insuranceDiscountAmount
       : 0;
 
-    const totalInCurr = invoiceCurrency === 'YER' ? invTotal : Number((invTotal / currentExchangeRate).toFixed(2));
-    const paidInCurr = invoiceCurrency === 'YER' ? invPaid : Number((invPaid / currentExchangeRate).toFixed(2));
-    const remainingInCurr = invoiceCurrency === 'YER' ? invRemaining : Math.max(0, Number((totalInCurr - paidInCurr).toFixed(2)));
+    const totalInCurr = isSelectedGroupInsurance
+      ? invTotal
+      : (invoiceCurrency === 'YER' ? invTotal : Number(effectiveTotalAmount.toFixed(2)));
+    const paidInCurr = isSelectedGroupInsurance
+      ? invPaid
+      : (invoiceCurrency === 'YER' ? invPaid : Number(currentPaid.toFixed(2)));
+    const remainingInCurr = isSelectedGroupInsurance
+      ? invRemaining
+      : (invoiceCurrency === 'YER' ? invRemaining : Math.max(0, Number((totalInCurr - paidInCurr).toFixed(2))));
+
+    const hasRxValues = Boolean(
+      odSph.trim() || odCyl.trim() || odAxis.trim() || odAdd.trim() ||
+      osSph.trim() || osCyl.trim() || osAxis.trim() || osAdd.trim() ||
+      optIpd.trim()
+    );
 
     const newInvoice: InvoiceRecord = {
       id: `inv-${Date.now()}`,
@@ -678,10 +703,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
               productId: finalProdId,
               productName: finalProdName,
               category: finalProdCategory,
-              unitPriceYER: Math.round(effectiveTotalAmount / quantity),
+              unitPriceYER: Math.round(effectiveTotalYER / Math.max(1, quantity)),
               costPriceYER: finalCostPrice,
               quantity,
-              totalYER: effectiveTotalAmount
+              totalYER: effectiveTotalYER
             }
           ],
       subtotalYER: invSubtotal,
@@ -714,13 +739,33 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       commissionAmountYER: calculatedCommission,
 
       // Currency & OCR extensions
-      currency: invoiceCurrency,
-      exchangeRate: currentExchangeRate,
+      currency: isSelectedGroupInsurance ? 'YER' : invoiceCurrency,
+      exchangeRate: isSelectedGroupInsurance ? 1 : currentExchangeRate,
       totalInCurrency: totalInCurr,
       paidInCurrency: paidInCurr,
       remainingInCurrency: remainingInCurr,
       invoiceImageUrl: attachedInvoiceImage || undefined,
       ocrExtractedData: ocrDataInfo || undefined,
+
+      // Standard Optical Order Spec & Rx (strictly for non-insurance orders)
+      opticalOrderDetails: !isSelectedGroupInsurance
+        ? {
+            itemCategory: optItemCategory,
+            itemType: optItemType,
+            color: optColor,
+            rx: {
+              odSph: hasRxValues ? odSph.trim() : '',
+              odCyl: hasRxValues ? odCyl.trim() : '',
+              odAxis: hasRxValues ? odAxis.trim() : '',
+              odAdd: hasRxValues ? odAdd.trim() : '',
+              osSph: hasRxValues ? osSph.trim() : '',
+              osCyl: hasRxValues ? osCyl.trim() : '',
+              osAxis: hasRxValues ? osAxis.trim() : '',
+              osAdd: hasRxValues ? osAdd.trim() : '',
+              ipd: hasRxValues ? optIpd.trim() : ''
+            }
+          }
+        : undefined,
 
       // Medical Insurance Claim Details
       isInsuranceOrder: isInsuranceOrder || isSelectedGroupInsurance,
@@ -749,14 +794,14 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     onAddInvoice(newInvoice);
 
     // If paid via bank, automatically register a bank deposit for audit and reconciliation
-    if (paymentChannelType === 'حساب_مصرفي' && (isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaid > 0) && onAddBankDeposit && bank) {
+    if (paymentChannelType === 'حساب_مصرفي' && (isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaidYER > 0) && onAddBankDeposit && bank) {
       const depositConfirmation: BankDepositConfirmation = {
         id: `dep-${Date.now()}`,
         date: now.toISOString().slice(0, 16).replace('T', ' '),
         bankAccountId: bank.id,
         bankName: bank.bankName,
         referenceNumber: bankReferenceNumber || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-        amountYER: isSelectedGroupInsurance ? insuranceCopayAmount : currentPaid,
+        amountYER: isSelectedGroupInsurance ? insuranceCopayAmount : currentPaidYER,
         depositorName: customerName.trim(),
         invoiceId: newInvoice.id,
         invoiceNumber: invoiceNum,
@@ -1180,6 +1225,47 @@ ${itemsText}
                     </span>
                   </div>
                 ))}
+                {!inv.isInsuranceOrder && inv.opticalOrderDetails && (
+                  <div className="pt-1.5 mt-1 border-t border-slate-800/70 space-y-1 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-sky-300 font-bold">
+                      <span>👓 {inv.opticalOrderDetails.itemCategory}</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-teal-300">{inv.opticalOrderDetails.itemType}</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-amber-300">اللون: {inv.opticalOrderDetails.color}</span>
+                      {inv.currency && inv.currency !== 'YER' && inv.totalInCurrency !== undefined && (
+                        <span className="mr-auto bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-1.5 py-0.5 rounded font-mono">
+                          💱 {inv.totalInCurrency} {inv.currency === 'SAR' ? 'ر.س' : '$'}
+                        </span>
+                      )}
+                    </div>
+                    {(inv.opticalOrderDetails.rx.odSph ||
+                      inv.opticalOrderDetails.rx.odCyl ||
+                      inv.opticalOrderDetails.rx.osSph ||
+                      inv.opticalOrderDetails.rx.osCyl ||
+                      inv.opticalOrderDetails.rx.ipd) && (
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-slate-300 bg-slate-900/90 px-2 py-1 rounded-lg border border-slate-800/80" dir="ltr">
+                        <span className="text-sky-400 font-bold">OD:</span>
+                        <span>SPH {inv.opticalOrderDetails.rx.odSph || '-'}</span>
+                        <span>CYL {inv.opticalOrderDetails.rx.odCyl || '-'}</span>
+                        <span>AX {inv.opticalOrderDetails.rx.odAxis || '-'}</span>
+                        {inv.opticalOrderDetails.rx.odAdd && <span>ADD {inv.opticalOrderDetails.rx.odAdd}</span>}
+                        <span className="text-slate-600">|</span>
+                        <span className="text-teal-400 font-bold">OS:</span>
+                        <span>SPH {inv.opticalOrderDetails.rx.osSph || '-'}</span>
+                        <span>CYL {inv.opticalOrderDetails.rx.osCyl || '-'}</span>
+                        <span>AX {inv.opticalOrderDetails.rx.osAxis || '-'}</span>
+                        {inv.opticalOrderDetails.rx.osAdd && <span>ADD {inv.opticalOrderDetails.rx.osAdd}</span>}
+                        {inv.opticalOrderDetails.rx.ipd && (
+                          <>
+                            <span className="text-slate-600">|</span>
+                            <span className="text-amber-300 font-bold">IPD {inv.opticalOrderDetails.rx.ipd}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {(inv.discountYER > 0 || inv.salesStaffName) && (
                   <div className="flex items-center justify-between border-t border-slate-800/70 pt-1.5 mt-1 text-[11px] flex-wrap gap-1">
                     {inv.discountYER > 0 && (
@@ -1499,6 +1585,7 @@ ${itemsText}
                     const grp = customerGroups.find((g) => g.id === newId);
                     const isIns = Boolean(
                       grp && (
+                        grp.isInsuranceGroup ||
                         grp.name.includes('تأمين') ||
                         grp.name.includes('المتخصصه') ||
                         grp.name.includes('متخصصه') ||
@@ -1507,6 +1594,9 @@ ${itemsText}
                       )
                     );
                     setIsInsuranceOrder(isIns);
+                    if (isIns && grp?.insuranceCompanyId) {
+                      setInsuranceCompanyId(grp.insuranceCompanyId);
+                    }
                   }}
                   className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer focus:border-sky-500 font-bold"
                 >
@@ -1815,23 +1905,134 @@ ${itemsText}
             </div>
           )}
 
-          {/* Simplified Financial & Retail Inputs (نقداً / أقساط / أجل) - Non-Insurance */}
+          {/* Simplified Financial & Retail Inputs + Optical Rx Specs (نقداً / أقساط / أجل) - Non-Insurance */}
           {!isSelectedGroupInsurance && (
             <div className="p-3.5 bg-slate-950/80 border border-sky-500/40 rounded-2xl space-y-3.5 text-xs shadow-lg">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2 flex-wrap gap-1.5">
                 <span className="font-bold text-sky-400 flex items-center gap-1.5 text-xs">
                   <Calculator className="w-4 h-4 text-sky-400" />
-                  <span>مدخلات الفاتورة المالية (نقداً / أقساط / أجل)</span>
+                  <span>طلبية البصريات والبيانات المالية (نقداً / أقساط / أجل)</span>
                 </span>
-                <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                  إدخال مباشر وسريع
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {isAdmin && onNavigateToSettings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewInvoiceModal(false);
+                        onNavigateToSettings();
+                      }}
+                      className="text-[10px] text-amber-300 hover:text-amber-200 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full font-bold cursor-pointer"
+                    >
+                      ⚙️ تعديل القوائم من الإعدادات
+                    </button>
+                  )}
+                  <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                    إدخال مباشر وسريع
+                  </span>
+                </div>
+              </div>
+
+              {/* Optical Catalog Classification: الصنف / النوع / اللون (linked strictly to centralized Settings) */}
+              <div className="p-3 bg-slate-900/75 border border-slate-800 rounded-2xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-teal-300">👓 تصنيف الطلبية البصرية والمواصفات:</span>
+                  <span className="text-[10px] text-slate-400">مربوط مركزياً بالإعدادات</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">الصنف:</label>
+                    <select
+                      value={optItemCategory}
+                      onChange={(e) => setOptItemCategory(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                    >
+                      {(opticalCatalog?.items?.length ? opticalCatalog.items : DEFAULT_OPTICAL_CATALOG.items).map((it) => (
+                        <option key={it} value={it}>{it}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">النوع:</label>
+                    <select
+                      value={optItemType}
+                      onChange={(e) => setOptItemType(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                    >
+                      {(opticalCatalog?.types?.length ? opticalCatalog.types : DEFAULT_OPTICAL_CATALOG.types).map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">اللون:</label>
+                    <select
+                      value={optColor}
+                      onChange={(e) => setOptColor(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                    >
+                      {(opticalCatalog?.colors?.length ? opticalCatalog.colors : DEFAULT_OPTICAL_CATALOG.colors).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Optical Rx Measurements Table: SPH, CYL, AXIS, ADD, IPD */}
+                <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-sky-300">🔬 قياسات الفحص الطبي للعدسات (Optical Rx):</span>
+                    <span className="text-[10px] text-slate-400 font-mono">OD / OS + IPD</span>
+                  </div>
+                  <div className="overflow-x-auto" dir="ltr">
+                    <table className="w-full text-center text-[11px] border-collapse">
+                      <thead>
+                        <tr className="text-slate-400 font-mono border-b border-slate-800">
+                          <th className="py-1 px-1 text-left">Eye</th>
+                          <th className="py-1 px-1">SPH</th>
+                          <th className="py-1 px-1">CYL</th>
+                          <th className="py-1 px-1">AXIS</th>
+                          <th className="py-1 px-1">ADD</th>
+                        </tr>
+                      </thead>
+                      <tbody className="font-mono">
+                        <tr>
+                          <td className="py-1 px-1 text-left font-bold text-sky-400 whitespace-nowrap">OD (R)</td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odSph} onChange={(e) => setOdSph(e.target.value)} placeholder="-1.25" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odCyl} onChange={(e) => setOdCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="numeric" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} placeholder="90" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odAdd} onChange={(e) => setOdAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                        </tr>
+                        <tr>
+                          <td className="py-1 px-1 text-left font-bold text-teal-400 whitespace-nowrap">OS (L)</td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osSph} onChange={(e) => setOsSph(e.target.value)} placeholder="-1.00" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osCyl} onChange={(e) => setOsCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="numeric" value={osAxis} onChange={(e) => setOsAxis(e.target.value)} placeholder="85" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osAdd} onChange={(e) => setOsAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <label className="text-[11px] text-amber-300 font-bold whitespace-nowrap">
+                      المسافة البؤرية بين الحدقتين (IPD mm):
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={optIpd}
+                      onChange={(e) => setOptIpd(e.target.value)}
+                      placeholder="63 mm"
+                      className="w-32 bg-slate-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-amber-200 font-mono font-bold text-center text-xs focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Product selection (Clean dropdown or custom typing) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300 font-bold text-xs">المنتج / الصنف المطلوب:</label>
+                  <label className="text-slate-300 font-bold text-xs">المنتج / الباقة التسعيرية:</label>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -1873,9 +2074,9 @@ ${itemsText}
                       onValueChange={(val) => {
                         const p = Math.max(0, val);
                         setCustomProductPrice(p);
-                        const tot = p * quantity;
-                        setManualTotalAmount(tot);
-                        if (paymentTerm === 'نقداً') setPaidAmount(tot);
+                        const totInCurr = invoiceCurrency === 'YER' ? p * quantity : Number(((p * quantity) / currentExchangeRate).toFixed(2));
+                        setManualTotalAmount(totInCurr);
+                        if (paymentTerm === 'نقداً') setPaidAmount(totInCurr);
                       }}
                       placeholder="السعر الفردي (ر.ي)"
                       className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-400 font-bold"
@@ -1889,7 +2090,7 @@ ${itemsText}
                       setSelectedProdId(id);
                       const pr = products.find((p) => p.id === id);
                       const price = pr?.sellingPriceYER || 0;
-                      const newTot = price * quantity;
+                      const newTot = invoiceCurrency === 'YER' ? price * quantity : Number(((price * quantity) / currentExchangeRate).toFixed(2));
                       setManualTotalAmount(newTot);
                       setIsTotalManuallyEdited(false);
                       if (paymentTerm === 'نقداً') setPaidAmount(newTot);
@@ -1906,30 +2107,58 @@ ${itemsText}
                 )}
               </div>
 
-              {/* 1. نوع الفاتورة: قائمة منسدلة تحتوي على الخيارات: [نقداً، أقساط / دفعات، أجل] */}
-              <div>
-                <label className="block text-slate-300 font-bold mb-1 text-xs">
-                  1. نوع الفاتورة:
-                </label>
-                <select
-                  value={paymentTerm}
-                  onChange={(e) => {
-                    const term = e.target.value as 'نقداً' | 'أقساط / دفعات' | 'أجل';
-                    setPaymentTerm(term);
-                    if (term === 'نقداً') {
-                      setPaidAmount(effectiveTotalAmount);
-                    } else if (term === 'أقساط / دفعات') {
-                      setPaidAmount(Math.round(effectiveTotalAmount * 0.5));
-                    } else {
-                      setPaidAmount(0);
-                    }
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
-                >
-                  <option value="نقداً">نقداً (سداد كامل فوري)</option>
-                  <option value="أقساط / دفعات">أقساط / دفعات (دفعة مقدمة + متبقي)</option>
-                  <option value="أجل">أجل (ذمم آجلة)</option>
-                </select>
+              {/* 1. نوع الفاتورة + العملة (ري / رس / دولار) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1 text-xs">
+                    1. نوع الفاتورة:
+                  </label>
+                  <select
+                    value={paymentTerm}
+                    onChange={(e) => {
+                      const term = e.target.value as 'نقداً' | 'أقساط / دفعات' | 'أجل';
+                      setPaymentTerm(term);
+                      if (term === 'نقداً') {
+                        setPaidAmount(effectiveTotalAmount);
+                      } else if (term === 'أقساط / دفعات') {
+                        setPaidAmount(Number((effectiveTotalAmount * 0.5).toFixed(invoiceCurrency === 'YER' ? 0 : 2)));
+                      } else {
+                        setPaidAmount(0);
+                      }
+                    }}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="نقداً">نقداً (سداد كامل فوري)</option>
+                    <option value="أقساط / دفعات">أقساط / دفعات (دفعة مقدمة + متبقي)</option>
+                    <option value="أجل">أجل (ذمم آجلة)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-amber-300 font-bold mb-1 text-xs">
+                    💱 عملة الفاتورة:
+                  </label>
+                  <select
+                    value={invoiceCurrency}
+                    onChange={(e) => {
+                      const nextCode = e.target.value as CurrencyCode;
+                      const oldRate = currentExchangeRate;
+                      const nextRate = currencyConfigs.find((c) => c.code === nextCode)?.rateToYER || (nextCode === 'SAR' ? sarRate : nextCode === 'USD' ? usdRate : 1);
+                      const convertedTotal = Number(((effectiveTotalAmount * oldRate) / nextRate).toFixed(nextCode === 'YER' ? 0 : 2));
+                      const convertedPaid = paymentTerm === 'نقداً'
+                        ? convertedTotal
+                        : Number(((paidAmount * oldRate) / nextRate).toFixed(nextCode === 'YER' ? 0 : 2));
+                      setInvoiceCurrency(nextCode);
+                      setManualTotalAmount(convertedTotal);
+                      setPaidAmount(convertedPaid);
+                    }}
+                    className="w-full bg-slate-900 border border-amber-500/40 rounded-xl px-3 py-2 text-amber-200 text-xs font-bold cursor-pointer focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="YER">ري - ريال يمني (الأساس)</option>
+                    <option value="SAR">رس - ريال سعودي (1 ر.س = {sarRate} ر.ي)</option>
+                    <option value="USD">$ - دولار أمريكي (1$ = {usdRate} ر.ي)</option>
+                  </select>
+                </div>
               </div>
 
               {/* 2. حقول الإدخال اليدوي المباشرة: [الكمية، المبلغ الكلي، المبلغ الواصل] + [المبلغ المتبقي] للعرض فقط */}
@@ -1948,7 +2177,7 @@ ${itemsText}
                       const q = Math.max(1, val || 1);
                       setQuantity(q);
                       if (!isTotalManuallyEdited) {
-                        const newTot = unitPrice * q;
+                        const newTot = invoiceCurrency === 'YER' ? unitPrice * q : Number(((unitPrice * q) / currentExchangeRate).toFixed(2));
                         setManualTotalAmount(newTot);
                         if (paymentTerm === 'نقداً') {
                           setPaidAmount(newTot);
@@ -1962,10 +2191,11 @@ ${itemsText}
                 {/* حقل المبلغ الكلي */}
                 <div>
                   <label className="block text-slate-300 font-bold mb-1 text-[11px]">
-                    3. المبلغ الكلي (ر.ي):
+                    3. المبلغ الكلي ({activeCurrencySymbol}):
                   </label>
                   <NumericInput
                     min={0}
+                    allowDecimal={invoiceCurrency !== 'YER'}
                     required
                     value={effectiveTotalAmount}
                     onValueChange={(val) => {
@@ -1984,10 +2214,11 @@ ${itemsText}
                 {/* حقل المبلغ الواصل */}
                 <div>
                   <label className="block text-emerald-400 font-bold mb-1 text-[11px]">
-                    4. المبلغ الواصل (ر.ي):
+                    4. المبلغ الواصل ({activeCurrencySymbol}):
                   </label>
                   <NumericInput
                     min={0}
+                    allowDecimal={invoiceCurrency !== 'YER'}
                     value={paidAmount}
                     onValueChange={(val) => setPaidAmount(Math.max(0, val))}
                     placeholder="0"
@@ -1995,7 +2226,7 @@ ${itemsText}
                   />
                 </div>
 
-                {/* حقل المبلغ المتبقي (للعرض فقط - غير قابل للإدخال اليدوي، المعادلة: المبلغ الكلي - المبلغ الواصل) */}
+                {/* حقل المبلغ المتبقي (للعرض فقط) */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-amber-400 font-bold text-[11px]">
@@ -2007,7 +2238,7 @@ ${itemsText}
                     type="text"
                     readOnly
                     disabled
-                    value={`${currentRemaining.toLocaleString()} ر.ي`}
+                    value={`${currentRemaining.toLocaleString()} ${activeCurrencySymbol}`}
                     className={`w-full border rounded-xl px-3 py-2 font-mono font-black text-xs text-center cursor-not-allowed select-none ${
                       currentRemaining > 0
                         ? 'bg-amber-950/40 border-amber-500/50 text-amber-300'
@@ -2018,11 +2249,22 @@ ${itemsText}
                 </div>
               </div>
 
+              {invoiceCurrency !== 'YER' && (
+                <div className="p-2 bg-amber-950/30 border border-amber-500/30 rounded-xl flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-amber-300 font-sans font-bold">
+                    المعادل بالريال اليمني (للقيد والصندوق):
+                  </span>
+                  <span className="text-white font-black">
+                    الإجمالي: {effectiveTotalYER.toLocaleString()} ر.ي | الواصل: {currentPaidYER.toLocaleString()} ر.ي
+                  </span>
+                </div>
+              )}
+
               {/* تاريخ استحقاق المتبقي في حالة الآجل أو الأقساط */}
-              {currentRemaining > 0 && paymentTerm !== 'نقداً' && (
+              {currentRemainingYER > 0 && paymentTerm !== 'نقداً' && (
                 <div className="p-2.5 bg-slate-900/60 rounded-xl border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label className="text-slate-300 text-xs font-semibold">
-                    تاريخ استحقاق تصفية المتبقي ({currentRemaining.toLocaleString()} ر.ي):
+                    تاريخ استحقاق تصفية المتبقي ({currentRemaining.toLocaleString()} {activeCurrencySymbol}):
                   </label>
                   <input
                     type="date"
@@ -2036,14 +2278,14 @@ ${itemsText}
           )}
 
       {/* Payment Destination (المورد المالي: صندوق الفرع أو حساب مصرفي) */}
-      {(isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaid > 0) && (
+      {(isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaidYER > 0) && (
         <div className="p-3 bg-slate-950/70 border border-teal-500/30 rounded-2xl space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
             <label className="text-teal-300 font-bold flex items-center gap-1.5">
               <Wallet className="w-3.5 h-3.5 text-teal-400" />
               {isSelectedGroupInsurance
                 ? `المورد المالي لإيداع مبلغ التحمل الواصل (${insuranceCopayAmount.toLocaleString()} ر.ي):`
-                : `المورد المالي لإيداع المبلغ الواصل (${currentPaid.toLocaleString()} ر.ي):`}
+                : `المورد المالي لإيداع المبلغ الواصل (${currentPaid.toLocaleString()} ${activeCurrencySymbol}):`}
             </label>
           </div>
 
@@ -2104,13 +2346,18 @@ ${itemsText}
                       <label className="text-[11px] text-slate-400">المصرف / الحساب البنكي المودع به:</label>
                       {isAdmin && (
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setShowAddBankAccountModal(true)}
-                            className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
-                          >
-                            + مصرف
-                          </button>
+                          {onNavigateToSettings && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowNewInvoiceModal(false);
+                                onNavigateToSettings();
+                              }}
+                              className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                            >
+                              ⚙️ إدارة المصارف من الإعدادات
+                            </button>
+                          )}
                           {bankAccounts.length > 0 && (
                             <>
                               <button
@@ -2235,214 +2482,7 @@ ${itemsText}
         </form>
       </Modal>
 
-      {/* Quick Add Sub-modals */}
-      {/* 1. Add Branch Modal */}
-      <Modal
-        isOpen={showAddBranchModal}
-        onClose={() => setShowAddBranchModal(false)}
-        title={`إضافة فرع جديد - ${center.name}`}
-        maxWidth="sm"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newBranchName) return;
-            const b: BranchItem = {
-              id: `br-${Date.now()}`,
-              name: newBranchName,
-              code: newBranchCode || `BR-${Math.floor(10 + Math.random() * 90)}`,
-              city: newBranchCity,
-              address: newBranchAddress,
-              phone: newBranchPhone || center.phone
-            };
-            onAddBranch(b);
-            setBranchId(b.id);
-            setShowAddBranchModal(false);
-            setNewBranchName('');
-            onShowToast(`تمت إضافة الفرع الجديد: ${b.name}`, 'success');
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block text-slate-300 mb-1">اسم الفرع:</label>
-            <input
-              type="text"
-              required
-              value={newBranchName}
-              onChange={(e) => setNewBranchName(e.target.value)}
-              placeholder="مثال: فرع الستين الغربي"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-300 mb-1">عنوان الفرع:</label>
-            <input
-              type="text"
-              value={newBranchAddress}
-              onChange={(e) => setNewBranchAddress(e.target.value)}
-              placeholder="صنعاء - شارع الستين"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddBranchModal(false)}
-              className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-sky-600 rounded-xl text-white font-bold"
-            >
-              حفظ الفرع
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* 2. Add Cash Till Modal */}
-      <Modal
-        isOpen={showAddCashTillModal}
-        onClose={() => setShowAddCashTillModal(false)}
-        title="إضافة صندوق نقدي جديد"
-        maxWidth="sm"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newTillName) return;
-            const b = branches.find((item) => item.id === branchId) || branches[0];
-            const t: CashTillItem = {
-              id: `till-${Date.now()}`,
-              name: newTillName,
-              branchId: b.id,
-              branchName: b.name,
-              currentBalanceYER: newTillBalance,
-              custodianName: newTillCustodian || 'أمين الصندوق'
-            };
-            onAddCashTill(t);
-            setSelectedCashTillId(t.id);
-            setShowAddCashTillModal(false);
-            setNewTillName('');
-            onShowToast(`تمت إضافة الصندوق النقدي: ${t.name}`, 'success');
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block text-slate-300 mb-1">اسم الصندوق:</label>
-            <input
-              type="text"
-              required
-              value={newTillName}
-              onChange={(e) => setNewTillName(e.target.value)}
-              placeholder="صندوق المبيعات المسائي"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-300 mb-1">اسم أمين الصندوق:</label>
-            <input
-              type="text"
-              value={newTillCustodian}
-              onChange={(e) => setNewTillCustodian(e.target.value)}
-              placeholder="فؤاد الصبري"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-300 mb-1">الرصيد الافتتاحي (ر.ي):</label>
-            <NumericInput
-              min={0}
-              value={newTillBalance}
-              onValueChange={setNewTillBalance}
-              placeholder="0"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-            />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddCashTillModal(false)}
-              className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-teal-600 rounded-xl text-white font-bold"
-            >
-              حفظ الصندوق
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* 3. Add Bank Account Modal */}
-      <Modal
-        isOpen={showAddBankAccountModal}
-        onClose={() => setShowAddBankAccountModal(false)}
-        title="إضافة حساب بنكي / محفظة جديدة"
-        maxWidth="sm"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newBankName) return;
-            const a: BankAccountItem = {
-              id: `bank-${Date.now()}`,
-              bankName: newBankName,
-              accountNumber: newBankAccountNum || '770000000',
-              accountHolder: newBankAccountHolder,
-              currentBalanceYER: newBankBalance
-            };
-            onAddBankAccount(a);
-            setSelectedBankAccountId(a.id);
-            setShowAddBankAccountModal(false);
-            setNewBankName('');
-            onShowToast(`تمت إضافة الحساب المصرفي: ${a.bankName}`, 'success');
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block text-slate-300 mb-1">اسم البنك أو المحفظة:</label>
-            <input
-              type="text"
-              required
-              value={newBankName}
-              onChange={(e) => setNewBankName(e.target.value)}
-              placeholder="بنك القطيبي / محفظة كاش"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-300 mb-1">رقم الحساب:</label>
-            <input
-              type="text"
-              value={newBankAccountNum}
-              onChange={(e) => setNewBankAccountNum(e.target.value)}
-              placeholder="12345678"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-            />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddBankAccountModal(false)}
-              className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-sky-600 rounded-xl text-white font-bold"
-            >
-              حفظ المصرف
-            </button>
-          </div>
-        </form>
-      </Modal>
+      {/* Inline add modals confined strictly to centralized Settings */}
 
       {/* 5. Edit Branch Modal */}
       <Modal
@@ -2623,104 +2663,7 @@ ${itemsText}
         onClose={() => setTillToDelete(null)}
       />
 
-      {/* 8. Add Product Modal */}
-      <Modal
-        isOpen={showAddProductModal}
-        onClose={() => setShowAddProductModal(false)}
-        title="إضافة صنف جديد إلى قائمة المنتجات"
-        maxWidth="sm"
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newProdName) return;
-            const p: ProductItem = {
-              id: `prod-${Date.now()}`,
-              name: newProdName,
-              category: newProdCategory,
-              brand: newProdBrand || center.shortName || center.name,
-              costPriceYER: newProdCostPrice || Math.round(newProdSellingPrice * 0.6),
-              sellingPriceYER: newProdSellingPrice,
-              stockQty: 50,
-              description: newProdName,
-              features: [`ضمان ${center.shortName || center.name}`, 'فحص وتجهيز دقيق'],
-              isHighMargin: true
-            };
-            if (onAddProduct) {
-              onAddProduct(p);
-            }
-            setSelectedProdId(p.id);
-            setShowAddProductModal(false);
-            setNewProdName('');
-            setNewProdSellingPrice(0);
-            onShowToast(`تمت إضافة الصنف (${p.name}) بنجاح`, 'success');
-          }}
-          className="space-y-3 text-xs"
-        >
-          <div>
-            <label className="block text-slate-300 mb-1">اسم الصنف:</label>
-            <input
-              type="text"
-              required
-              value={newProdName}
-              onChange={(e) => setNewProdName(e.target.value)}
-              placeholder="مثال: إطار طبي خفيف / عدسات فوتوكروميك"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-slate-300 mb-1">التصنيف:</label>
-              <select
-                value={newProdCategory}
-                onChange={(e) => setNewProdCategory(e.target.value as ProductCategory)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-              >
-                <option value="optics">بصريات ونظارات</option>
-                <option value="audiology">سمعيات وسماعات</option>
-                <option value="services">فحوصات وخدمات</option>
-                <option value="accessories">إكسسوارات</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">سعر البيع (ر.ي):</label>
-              <NumericInput
-                min={0}
-                required
-                value={newProdSellingPrice}
-                onValueChange={setNewProdSellingPrice}
-                placeholder="0"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-slate-300 mb-1">الماركة / الموديل:</label>
-            <input
-              type="text"
-              value={newProdBrand}
-              onChange={(e) => setNewProdBrand(e.target.value)}
-              placeholder={center.shortName || center.name}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-            />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddProductModal(false)}
-              className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300 cursor-pointer"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2 bg-emerald-600 rounded-xl text-white font-bold cursor-pointer"
-            >
-              حفظ الصنف الجديد
-            </button>
-          </div>
-        </form>
-      </Modal>
+      {/* Inline add product modal confined strictly to centralized Settings */}
 
       {/* 9. Edit Product Modal */}
       <Modal

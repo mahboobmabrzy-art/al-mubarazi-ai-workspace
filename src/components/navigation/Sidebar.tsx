@@ -140,16 +140,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div>
           <div className="p-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-600 via-teal-500 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30">
-                <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center text-sky-400 font-black text-[10px] tracking-tight truncate px-0.5">
-                  {(center.shortName || center.name || 'المركز').split(' ')[0]}
-                </div>
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30 overflow-hidden">
+                <img
+                  src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                  alt={center.name || 'صدى للبصريات والسمعيات'}
+                  className="w-full h-full object-cover rounded-[14px] bg-slate-950"
+                  referrerPolicy="no-referrer"
+                />
               </div>
 
               {(!isCollapsed || isMobileOpen) && (
                 <div className="min-w-0">
                   <h1 className="text-sm font-black text-white truncate leading-tight">
-                    {center.name || 'المبرزي للبصريات والسمعيات'}
+                    {center.name || 'صدى للبصريات والسمعيات'}
                   </h1>
                   <p className="text-[10px] text-sky-400/90 truncate font-semibold">
                     النظام الموحد: {center.phone}{center.whatsapp ? ` / ${center.whatsapp}` : ''}
@@ -193,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span className="truncate font-bold">{authSession?.name || 'محبوب المبرزي (المدير العام)'}</span>
+                <span className="truncate font-bold">{authSession?.name || 'المدير العام (صدى للبصريات)'}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">متصل</span>
               </div>
               {authSession?.email && (

@@ -64,6 +64,10 @@ export interface BranchItem {
   address: string;
   phone: string;
   isMain?: boolean;
+  cashTillId?: string;
+  customerGroupId?: string;
+  managerStaffId?: string;
+  managerName?: string;
 }
 
 export interface CashTillItem {
@@ -99,6 +103,9 @@ export interface CustomerGroupItem {
   branchName?: string;
   discountPercentage?: number;
   description: string;
+  isInsuranceGroup?: boolean; // مجموعة عملاء تأمين مخصصة للفرع
+  insuranceCompanyId?: string;
+  insuranceCompanyName?: string;
 }
 
 export interface InvoiceRecord {
@@ -172,6 +179,9 @@ export interface InvoiceRecord {
     confidenceScore?: number;
   };
 
+  // Standard Optical Order Measurements & Catalog Specs (حصري لفواتير المبيعات والطلبيات النقدية/الدفعات/الأجل - مستثنى من التأمين)
+  opticalOrderDetails?: OpticalOrderDetails;
+
   // Medical & Optical Insurance Fields (عملاء ومطالبات التأمين)
   isInsuranceOrder?: boolean;
   insuranceDetails?: {
@@ -192,6 +202,43 @@ export interface InvoiceRecord {
     insuranceNetClaimYER: number; // الصافي على شركة التأمين
     claimStatus: 'جديدة - بانتظار الرفع' | 'تم الرفع للمطالبة' | 'معتمدة ومطابقة' | 'مسددة من التأمين' | 'مرفوضة' | 'مرفوضة جزئياً';
   };
+}
+
+export interface OpticalRxSpec {
+  odSph: string;
+  odCyl: string;
+  odAxis: string;
+  odAdd: string;
+  osSph: string;
+  osCyl: string;
+  osAxis: string;
+  osAdd: string;
+  ipd: string;
+}
+
+export interface OpticalOrderDetails {
+  itemCategory: string;
+  itemType: string;
+  color: string;
+  rx: OpticalRxSpec;
+}
+
+export interface OpticalCatalogSettings {
+  items: string[];
+  types: string[];
+  colors: string[];
+}
+
+export interface ThermalPrinterConfig {
+  paperWidth: '80mm' | '58mm';
+  printerLabel: string;
+  autoPrintOnIssue: boolean;
+  copies: number;
+  showLogo: boolean;
+  showQR: boolean;
+  showRxMeasurements: boolean;
+  fontSize: 'compact' | 'normal';
+  footerNote: string;
 }
 
 export type CurrencyCode = 'YER' | 'SAR' | 'USD';
@@ -381,6 +428,8 @@ export interface BankDepositConfirmation {
   date: string;
   bankAccountId: string;
   bankName: string;
+  branchId?: string;
+  branchName?: string;
   referenceNumber: string;
   amountYER: number;
   depositorName: string;
@@ -637,3 +686,31 @@ export interface ERPJournalEntry {
   branchName?: string;
 }
 
+// ----------------------------------------------------
+// Internal Staff Chat & Smart Interactive Work Bot
+// ----------------------------------------------------
+export type StaffChatChannel = 'general' | 'branch' | 'instructions' | 'frames_inquiry' | 'bot';
+export type StaffChatCategory = 'general' | 'opinion' | 'instruction' | 'frame_inquiry' | 'bot_reply';
+
+export interface StaffChatReply {
+  id: string;
+  senderName: string;
+  statusBadge?: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface StaffChatMessage {
+  id: string;
+  channel: StaffChatChannel;
+  category: StaffChatCategory;
+  senderName: string;
+  senderRole: UserRole;
+  branchId: string;
+  branchName: string;
+  text: string;
+  imageDataUrl?: string;
+  isBot?: boolean;
+  replies?: StaffChatReply[];
+  createdAt: string;
+}

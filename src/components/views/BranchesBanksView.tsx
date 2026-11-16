@@ -68,6 +68,7 @@ interface BranchesBanksViewProps {
   onResetAllDropdowns?: () => void;
   onRegisterTillVariance?: (tillName: string, expected: number, actual: number, note: string) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onNavigateToSettings?: () => void;
 }
 
 export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
@@ -103,7 +104,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onDeleteExpenseCategory,
   onResetAllDropdowns,
   onRegisterTillVariance,
-  onShowToast
+  onShowToast,
+  onNavigateToSettings
 }) => {
   const [activeTab, setActiveTab] = useState<'branches' | 'tills' | 'banks' | 'deposits' | 'groups' | 'expense_cats'>('branches');
 
@@ -115,8 +117,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     return { code: 'YER' as CurrencyCode, name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1 };
   };
 
-  // Expense Categories State
-  const [showAddExpenseCatModal, setShowAddExpenseCatModal] = useState(false);
+  // Expense Categories State (Edit-only; creation strictly in Settings)
   const [editingExpenseCat, setEditingExpenseCat] = useState<ExpenseCategoryItem | null>(null);
   const [expenseCatToDelete, setExpenseCatToDelete] = useState<ExpenseCategoryItem | null>(null);
   const [catName, setCatName] = useState('');
@@ -125,21 +126,18 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Dropdown Reset Modal State
   const [showResetDropdownsConfirmModal, setShowResetDropdownsConfirmModal] = useState(false);
 
-  // Branch Modals
-  const [showAddBranchModal, setShowAddBranchModal] = useState(false);
+  // Branch Modals (Edit-only; creation strictly in Settings)
   const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
   const [branchToDelete, setBranchToDelete] = useState<BranchItem | null>(null);
 
-  // Till Modals
-  const [showAddTillModal, setShowAddTillModal] = useState(false);
+  // Till Modals (Edit & Audit only; creation strictly in Settings)
   const [editingTill, setEditingTill] = useState<CashTillItem | null>(null);
   const [tillToDelete, setTillToDelete] = useState<CashTillItem | null>(null);
   const [auditingTill, setAuditingTill] = useState<CashTillItem | null>(null);
   const [actualTillCash, setActualTillCash] = useState<number>(0);
   const [auditNote, setAuditNote] = useState('');
 
-  // Bank Modals
-  const [showAddBankModal, setShowAddBankModal] = useState(false);
+  // Bank Modals (Edit only; creation strictly in Settings)
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
   const [bankToDelete, setBankToDelete] = useState<BankAccountItem | null>(null);
 
@@ -186,8 +184,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   const [depositFilterStatus, setDepositFilterStatus] = useState<'all' | 'مؤكد ومطابق' | 'بانتظار التأكيد' | 'مرفوض/غير مطابق'>('all');
   const [depositSearch, setDepositSearch] = useState('');
 
-  // Customer Group Form & Modals State
-  const [showAddGroupModal, setShowAddGroupModal] = useState(false);
+  // Customer Group Form & Modals State (Edit only; creation strictly in Settings)
   const [editingGroup, setEditingGroup] = useState<CustomerGroupItem | null>(null);
   const [groupToDelete, setGroupToDelete] = useState<CustomerGroupItem | null>(null);
   const [gName, setGName] = useState('');
@@ -205,36 +202,22 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   const handleSaveGroup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gName.trim()) return;
+    if (!gName.trim() || !editingGroup) return;
 
     const b = branches.find((item) => item.id === gBranchId);
     const branchName = gBranchId === 'all' ? 'كافة الفروع' : b?.name || 'فرع محدد';
 
-    if (editingGroup) {
-      const updated: CustomerGroupItem = {
-        ...editingGroup,
-        name: gName.trim(),
-        discountPercentage: gDiscount,
-        branchId: gBranchId,
-        branchName,
-        description: gDescription.trim()
-      };
-      if (onUpdateCustomerGroup) onUpdateCustomerGroup(updated);
-      onShowToast(`تم تحديث مجموعة العملاء: ${updated.name}`, 'success');
-      setEditingGroup(null);
-    } else {
-      const newG: CustomerGroupItem = {
-        id: `grp-${Date.now()}`,
-        name: gName.trim(),
-        discountPercentage: gDiscount,
-        branchId: gBranchId,
-        branchName,
-        description: gDescription.trim()
-      };
-      if (onAddCustomerGroup) onAddCustomerGroup(newG);
-      onShowToast(`تمت إضافة مجموعة العملاء الجديدة: ${newG.name}`, 'success');
-      setShowAddGroupModal(false);
-    }
+    const updated: CustomerGroupItem = {
+      ...editingGroup,
+      name: gName.trim(),
+      discountPercentage: gDiscount,
+      branchId: gBranchId,
+      branchName,
+      description: gDescription.trim()
+    };
+    if (onUpdateCustomerGroup) onUpdateCustomerGroup(updated);
+    onShowToast(`تم تحديث مجموعة العملاء: ${updated.name}`, 'success');
+    setEditingGroup(null);
 
     setGName('');
     setGDiscount(0);
@@ -244,27 +227,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   const handleSaveExpenseCategory = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!catName.trim()) return;
+    if (!catName.trim() || !editingExpenseCat) return;
 
-    if (editingExpenseCat) {
-      const updated: ExpenseCategoryItem = {
-        ...editingExpenseCat,
-        name: catName.trim(),
-        description: catDesc.trim() || undefined
-      };
-      if (onUpdateExpenseCategory) onUpdateExpenseCategory(updated);
-      onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name}`, 'success');
-      setEditingExpenseCat(null);
-    } else {
-      const newCat: ExpenseCategoryItem = {
-        id: `cat-${Date.now()}`,
-        name: catName.trim(),
-        description: catDesc.trim() || undefined
-      };
-      if (onAddExpenseCategory) onAddExpenseCategory(newCat);
-      onShowToast(`تمت إضافة تصنيف المصروفات: ${newCat.name}`, 'success');
-      setShowAddExpenseCatModal(false);
-    }
+    const updated: ExpenseCategoryItem = {
+      ...editingExpenseCat,
+      name: catName.trim(),
+      description: catDesc.trim() || undefined
+    };
+    if (onUpdateExpenseCategory) onUpdateExpenseCategory(updated);
+    onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name}`, 'success');
+    setEditingExpenseCat(null);
 
     setCatName('');
     setCatDesc('');
@@ -281,38 +253,23 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     setBIsMain(!!b.isMain);
   };
 
-  // Save Branch (New or Edit)
+  // Save Branch (Edit-only; creation is strictly from centralized Settings with mandatory linkage)
   const handleSaveBranch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bName.trim()) return;
+    if (!bName.trim() || !editingBranch) return;
 
-    if (editingBranch) {
-      const updated: BranchItem = {
-        ...editingBranch,
-        name: bName.trim(),
-        code: bCode.trim() || editingBranch.code,
-        city: bCity.trim() || 'صنعاء',
-        address: bAddress.trim() || editingBranch.address,
-        phone: bPhone.trim() || editingBranch.phone,
-        isMain: bIsMain
-      };
-      onUpdateBranch(updated);
-      onShowToast(`تم تحديث بيانات الفرع: ${updated.name}`, 'success');
-      setEditingBranch(null);
-    } else {
-      const newB: BranchItem = {
-        id: `br-${Date.now()}`,
-        name: bName.trim(),
-        code: bCode.trim() || `BR-${Math.floor(10 + Math.random() * 90)}`,
-        city: bCity.trim() || 'صنعاء',
-        address: bAddress.trim() || 'صنعاء',
-        phone: bPhone.trim() || center.phone,
-        isMain: bIsMain
-      };
-      onAddBranch(newB);
-      onShowToast(`تمت إضافة الفرع الجديد: ${newB.name}`, 'success');
-      setShowAddBranchModal(false);
-    }
+    const updated: BranchItem = {
+      ...editingBranch,
+      name: bName.trim(),
+      code: bCode.trim() || editingBranch.code,
+      city: bCity.trim() || 'صنعاء',
+      address: bAddress.trim() || editingBranch.address,
+      phone: bPhone.trim() || editingBranch.phone,
+      isMain: bIsMain
+    };
+    onUpdateBranch(updated);
+    onShowToast(`تم تحديث بيانات الفرع: ${updated.name}`, 'success');
+    setEditingBranch(null);
 
     setBName('');
     setBCode('');
@@ -362,37 +319,24 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     };
   };
 
-  // Save Cash Till
+  // Save Cash Till (Edit only)
   const handleSaveTill = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tName.trim()) return;
+    if (!tName.trim() || !editingTill) return;
 
     const b = branches.find((item) => item.id === tBranchId) || branches[0];
     const payload = buildCurrencyPayload(tUseSplit, tCurrency, tBalance, tBalYER, tBalSAR, tBalUSD);
 
-    if (editingTill) {
-      const updated: CashTillItem = {
-        ...editingTill,
-        name: tName.trim(),
-        branchId: b ? b.id : editingTill.branchId,
-        branchName: b ? b.name : editingTill.branchName,
-        custodianName: tCustodian.trim() || editingTill.custodianName,
-        ...payload
-      };
-      onUpdateCashTill(updated);
-      setEditingTill(null);
-    } else {
-      const t: CashTillItem = {
-        id: `till-${Date.now()}`,
-        name: tName.trim(),
-        branchId: b ? b.id : 'br-main',
-        branchName: b ? b.name : center.name,
-        custodianName: tCustodian.trim() || 'أمين الصندوق',
-        ...payload
-      };
-      onAddCashTill(t);
-      setShowAddTillModal(false);
-    }
+    const updated: CashTillItem = {
+      ...editingTill,
+      name: tName.trim(),
+      branchId: b ? b.id : editingTill.branchId,
+      branchName: b ? b.name : editingTill.branchName,
+      custodianName: tCustodian.trim() || editingTill.custodianName,
+      ...payload
+    };
+    onUpdateCashTill(updated);
+    setEditingTill(null);
 
     setTName('');
     setTCustodian('');
@@ -432,33 +376,21 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     setAuditNote('');
   };
 
-  // Save Bank Account
+  // Save Bank Account (Edit only)
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bankName.trim()) return;
+    if (!bankName.trim() || !editingBank) return;
     const payload = buildCurrencyPayload(bankUseSplit, bankCurrency, bankBalance, bankBalYER, bankBalSAR, bankBalUSD);
 
-    if (editingBank) {
-      const updated: BankAccountItem = {
-        ...editingBank,
-        bankName: bankName.trim(),
-        accountNumber: bankAccNum.trim() || editingBank.accountNumber,
-        accountHolder: bankHolder.trim() || center.name,
-        ...payload
-      };
-      onUpdateBankAccount(updated);
-      setEditingBank(null);
-    } else {
-      const a: BankAccountItem = {
-        id: `bank-${Date.now()}`,
-        bankName: bankName.trim(),
-        accountNumber: bankAccNum.trim() || center.phone,
-        accountHolder: bankHolder.trim() || center.name,
-        ...payload
-      };
-      onAddBankAccount(a);
-      setShowAddBankModal(false);
-    }
+    const updated: BankAccountItem = {
+      ...editingBank,
+      bankName: bankName.trim(),
+      accountNumber: bankAccNum.trim() || editingBank.accountNumber,
+      accountHolder: bankHolder.trim() || center.name,
+      ...payload
+    };
+    onUpdateBankAccount(updated);
+    setEditingBank(null);
 
     setBankName('');
     setBankAccNum('');
@@ -595,97 +527,63 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               <span className="sm:hidden">تهيئة القوائم</span>
             </button>
           )}
-          {activeTab === 'branches' && currentUserRole === 'admin' && (
+          {activeTab === 'branches' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingBranch(null);
-                setBName('');
-                setBCode('');
-                setBAddress('');
-                setBPhone('');
-                setBIsMain(false);
-                setShowAddBranchModal(true);
-              }}
-              className="py-2 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة الفروع بالربط الإلزامي حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة فرع جديد</span>
+              <span>⚙️</span>
+              <span>إضافة فرع (من الإعدادات)</span>
             </button>
           )}
 
-          {activeTab === 'groups' && (
+          {activeTab === 'groups' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingGroup(null);
-                setGName('');
-                setGDiscount(0);
-                setGBranchId('all');
-                setGDescription('');
-                setShowAddGroupModal(true);
-              }}
-              className="py-2 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة تصنيفات ومجموعات العملاء حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة تصنيف / مجموعة عملاء</span>
+              <span>⚙️</span>
+              <span>إضافة تصنيف (من الإعدادات)</span>
             </button>
           )}
 
-          {activeTab === 'tills' && (
+          {activeTab === 'tills' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingTill(null);
-                setTName('');
-                setTBranchId(branches[0]?.id || '');
-                setTCustodian('');
-                setTCurrency('YER');
-                setTBalance(0);
-                setTUseSplit(false);
-                setTBalYER(0);
-                setTBalSAR(0);
-                setTBalUSD(0);
-                setShowAddTillModal(true);
-              }}
-              className="py-2 px-4 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة الصناديق النقدية حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة صندوق نقدي</span>
+              <span>⚙️</span>
+              <span>إضافة صندوق (من الإعدادات)</span>
             </button>
           )}
 
-          {activeTab === 'banks' && (
+          {activeTab === 'banks' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingBank(null);
-                setBankName('');
-                setBankAccNum('');
-                setBankHolder(center.name);
-                setBankCurrency('YER');
-                setBankBalance(0);
-                setBankUseSplit(false);
-                setBankBalYER(0);
-                setBankBalSAR(0);
-                setBankBalUSD(0);
-                setShowAddBankModal(true);
-              }}
-              className="py-2 px-4 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة الحسابات المصرفية حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة حساب مصرفي</span>
+              <span>⚙️</span>
+              <span>إضافة حساب مصرفي (من الإعدادات)</span>
             </button>
           )}
 
-          {activeTab === 'expense_cats' && (
+          {activeTab === 'expense_cats' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingExpenseCat(null);
-                setCatName('');
-                setCatDesc('');
-                setShowAddExpenseCatModal(true);
-              }}
-              className="py-2 px-4 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة بنود المصروفات حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة تصنيف مصروف</span>
+              <span>⚙️</span>
+              <span>إضافة بند مصروف (من الإعدادات)</span>
             </button>
           )}
 
@@ -1076,20 +974,15 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             </div>
             <div className="flex items-center gap-2">
               <Badge variant="indigo">{customerGroups.length} تصنيفات معتمدة</Badge>
-              <button
-                onClick={() => {
-                  setEditingGroup(null);
-                  setGName('');
-                  setGDiscount(0);
-                  setGBranchId('all');
-                  setGDescription('');
-                  setShowAddGroupModal(true);
-                }}
-                className="py-1.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>+ إضافة تصنيف</span>
-              </button>
+              {onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={onNavigateToSettings}
+                  className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-indigo-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>⚙️ إضافة من الإعدادات</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1159,18 +1052,15 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 جميع التصنيفات مفتوحة بالكامل بدون أي قيود مسبقة. يمكنك إضافة وتعديل وحذف أي تصنيف فوراً ليظهر في شاشة المصروفات وسندات الصرف لكافة الفروع.
               </p>
             </div>
-            <button
-              onClick={() => {
-                setEditingExpenseCat(null);
-                setCatName('');
-                setCatDesc('');
-                setShowAddExpenseCatModal(true);
-              }}
-              className="py-2 px-3.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ إضافة تصنيف</span>
-            </button>
+            {onNavigateToSettings && (
+              <button
+                type="button"
+                onClick={onNavigateToSettings}
+                className="py-2 px-3.5 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+              >
+                <span>⚙️ إضافة تصنيف من الإعدادات</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
@@ -1225,14 +1115,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Add/Edit Branch */}
+      {/* Modal: Edit Branch (Adding branches with mandatory linkage is strictly in Settings) */}
       <Modal
-        isOpen={showAddBranchModal || !!editingBranch}
-        onClose={() => {
-          setShowAddBranchModal(false);
-          setEditingBranch(null);
-        }}
-        title={editingBranch ? 'تعديل بيانات الفرع' : 'إضافة فرع جديد للمركز'}
+        isOpen={!!editingBranch}
+        onClose={() => setEditingBranch(null)}
+        title="تعديل بيانات الفرع"
         maxWidth="sm"
       >
         <form onSubmit={handleSaveBranch} className="space-y-3 text-right text-xs">
@@ -1309,10 +1196,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button
               type="button"
-              onClick={() => {
-                setShowAddBranchModal(false);
-                setEditingBranch(null);
-              }}
+              onClick={() => setEditingBranch(null)}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
             >
               إلغاء
@@ -1321,20 +1205,19 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="submit"
               className="py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
             >
-              {editingBranch ? 'حفظ التعديلات' : 'إضافة الفرع'}
+              حفظ التعديلات
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Modal: Add/Edit Till */}
+      {/* Modal: Edit Till (Creation strictly in Settings) */}
       <Modal
-        isOpen={showAddTillModal || !!editingTill}
+        isOpen={!!editingTill}
         onClose={() => {
-          setShowAddTillModal(false);
           setEditingTill(null);
         }}
-        title={editingTill ? 'تعديل الصندوق النقدي' : 'إضافة صندوق نقدي جديد'}
+        title="تعديل الصندوق النقدي"
         maxWidth="sm"
       >
         <form onSubmit={handleSaveTill} className="space-y-3 text-right text-xs">
@@ -1461,7 +1344,6 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setShowAddTillModal(false);
                 setEditingTill(null);
               }}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
@@ -1472,7 +1354,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="submit"
               className="py-2 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold cursor-pointer"
             >
-              {editingTill ? 'حفظ التعديلات' : 'ربط الصندوق'}
+              حفظ التعديلات
             </button>
           </div>
         </form>
@@ -1549,14 +1431,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         </form>
       </Modal>
 
-      {/* Modal: Add/Edit Bank */}
+      {/* Modal: Edit Bank (Creation strictly in Settings) */}
       <Modal
-        isOpen={showAddBankModal || !!editingBank}
+        isOpen={!!editingBank}
         onClose={() => {
-          setShowAddBankModal(false);
           setEditingBank(null);
         }}
-        title={editingBank ? 'تعديل الحساب المصرفي' : 'إضافة حساب مصرفي أو محفظة إلكترونية'}
+        title="تعديل الحساب المصرفي"
         maxWidth="sm"
       >
         <form onSubmit={handleSaveBank} className="space-y-3 text-right text-xs">
@@ -1679,7 +1560,6 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setShowAddBankModal(false);
                 setEditingBank(null);
               }}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
@@ -1690,7 +1570,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="submit"
               className="py-2 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold cursor-pointer"
             >
-              {editingBank ? 'حفظ التعديلات' : 'إضافة الحساب'}
+              حفظ التعديلات
             </button>
           </div>
         </form>
@@ -1812,15 +1692,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         />
       )}
 
-      {/* Modal: Add/Edit Customer Group */}
+      {/* Modal: Edit Customer Group (Creation strictly in Settings) */}
       <Modal
-        isOpen={showAddGroupModal || !!editingGroup}
+        isOpen={!!editingGroup}
         onClose={() => {
-          setShowAddGroupModal(false);
           setEditingGroup(null);
         }}
-        title={editingGroup ? 'تعديل مجموعة العملاء' : 'إضافة تصنيف / مجموعة عملاء جديدة'}
-        subtitle="تظهر الخيارات المضافة هنا تلقائياً في جميع القوائم المنسدلة وشاشات الفواتير"
+        title="تعديل مجموعة العملاء"
+        subtitle="تظهر التعديلات تلقائياً في جميع القوائم المنسدلة وشاشات الفواتير"
         maxWidth="sm"
       >
         <form onSubmit={handleSaveGroup} className="space-y-3 text-right text-xs">
@@ -1879,7 +1758,6 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                setShowAddGroupModal(false);
                 setEditingGroup(null);
               }}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
@@ -1890,7 +1768,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="submit"
               className="py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
             >
-              {editingGroup ? 'حفظ التعديلات' : 'إضافة المجموعة'}
+              حفظ التعديلات
             </button>
           </div>
         </form>
@@ -1950,15 +1828,12 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         />
       )}
 
-      {/* Modal: Add/Edit Expense Category */}
+      {/* Modal: Edit Expense Category (Creation is strictly in centralized Settings) */}
       <Modal
-        isOpen={showAddExpenseCatModal || !!editingExpenseCat}
-        onClose={() => {
-          setShowAddExpenseCatModal(false);
-          setEditingExpenseCat(null);
-        }}
-        title={editingExpenseCat ? 'تعديل تصنيف المصروفات' : 'إضافة تصنيف مصروفات جديد'}
-        subtitle="تظهر الخيارات المضافة هنا تلقائياً في قائمة تصنيفات المصروفات مع إمكانية التحرير الحر"
+        isOpen={!!editingExpenseCat}
+        onClose={() => setEditingExpenseCat(null)}
+        title="تعديل تصنيف المصروفات"
+        subtitle="إدارة وتعديل بيانات بند المصروف"
         maxWidth="sm"
       >
         <form onSubmit={handleSaveExpenseCategory} className="space-y-3 text-right text-xs">
@@ -1988,10 +1863,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button
               type="button"
-              onClick={() => {
-                setShowAddExpenseCatModal(false);
-                setEditingExpenseCat(null);
-              }}
+              onClick={() => setEditingExpenseCat(null)}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
             >
               إلغاء
@@ -2000,7 +1872,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               type="submit"
               className="py-2 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
             >
-              {editingExpenseCat ? 'حفظ التعديلات' : 'إضافة التصنيف'}
+              حفظ التعديلات
             </button>
           </div>
         </form>

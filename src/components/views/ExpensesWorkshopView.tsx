@@ -53,6 +53,7 @@ interface ExpensesWorkshopViewProps {
   onAddExpense: (exp: ExpenseItem) => void;
   onDeleteExpense: (id: string) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onNavigateToSettings?: () => void;
 }
 
 export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
@@ -71,7 +72,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onUpdateTicketStatus,
   onAddExpense,
   onDeleteExpense,
-  onShowToast
+  onShowToast,
+  onNavigateToSettings
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'expenses' | 'workshop'>('expenses');
   const [searchTerm, setSearchTerm] = useState('');
@@ -80,7 +82,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   // Quick Expense Form State (قسم المصروفات التشغيلية الصافي)
   const [quickExpTitle, setQuickExpTitle] = useState('');
   const [quickExpAmount, setQuickExpAmount] = useState('');
-  const [quickExpCategory, setQuickExpCategory] = useState('إيجار ومرافق المقر');
+  const [quickExpCategory, setQuickExpCategory] = useState(() => expenseCategories[0]?.name || 'إيجار ومرافق المقر');
 
   // Modals
   const [showAddTicketModal, setShowAddTicketModal] = useState(false);
@@ -102,13 +104,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [urgency, setUrgency] = useState<'عادي' | 'عاجل ومستعجل'>('عادي');
   const [warrantyStatus, setWarrantyStatus] = useState<'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)'>('خارج الضمان (مدفوع)');
 
-  // New Expense Form State with full open manual typing support & editable date
+  // New Expense Form State with editable date and centralized category binding
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quickExpDate, setQuickExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expTitle, setExpTitle] = useState('');
-  const [expCategory, setExpCategory] = useState<string>(expenseCategories[0]?.name || 'قص وتركيب عدسات بالورشة');
-  const [isCustomCategory, setIsCustomCategory] = useState(false);
-  const [customCategory, setCustomCategory] = useState('');
+  const [expCategory, setExpCategory] = useState<string>(expenseCategories[0]?.name || 'إيجار ومرافق المقر');
   const [expAmount, setExpAmount] = useState<number>(5000);
   const [expBranchId, setExpBranchId] = useState(branches[0]?.id || '');
   const [isCustomExpBranch, setIsCustomExpBranch] = useState(false);
@@ -206,7 +206,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     const b = branches.find((item) => item.id === expBranchId) || branches[0];
     const finalBranchName = isCustomExpBranch && customExpBranch.trim() ? customExpBranch.trim() : (b?.name || 'المركز الرئيسي');
     const finalBranchId = isCustomExpBranch ? `custom-br-${Date.now()}` : (b?.id || 'br-mabarzi-main');
-    const finalCategory = isCustomCategory && customCategory.trim() ? customCategory.trim() : expCategory;
+    const finalCategory = expCategory;
     const finalChannel = isCustomExpChannel && customExpChannel.trim() ? customExpChannel.trim() : expChannel;
 
     const newExp: ExpenseItem = {
@@ -230,8 +230,6 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     setExpTitle('');
     setExpAmount(5000);
     setExpNotes('');
-    setIsCustomCategory(false);
-    setCustomCategory('');
     setIsCustomExpBranch(false);
     setCustomExpBranch('');
     setIsCustomExpChannel(false);
@@ -482,12 +480,22 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     onChange={(e) => setQuickExpCategory(e.target.value)}
                     className="w-full min-h-[46px] p-2.5 px-3 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer"
                   >
-                    <option value="إيجار ومرافق المقر">🏢 إيجار ومرافق المقر</option>
-                    <option value="صيانة ومعدات الورشة">🔧 صيانة ومعدات الورشة</option>
-                    <option value="قص وتركيب عدسات بالورشة">👓 قص وتركيب عدسات بالورشة</option>
-                    <option value="رواتب وأجور ونثريات">👥 رواتب وأجور ونثريات</option>
-                    <option value="ضيافة وتسويق">☕ ضيافة وتسويق</option>
-                    <option value="نثريات ومشتريات يومية">🛒 نثريات ومشتريات يومية</option>
+                    {expenseCategories.length > 0 ? (
+                      expenseCategories.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="إيجار ومرافق المقر">🏢 إيجار ومرافق المقر</option>
+                        <option value="صيانة ومعدات الورشة">🔧 صيانة ومعدات الورشة</option>
+                        <option value="قص وتركيب عدسات بالورشة">👓 قص وتركيب عدسات بالورشة</option>
+                        <option value="رواتب وأجور ونثريات">👥 رواتب وأجور ونثريات</option>
+                        <option value="ضيافة وتسويق">☕ ضيافة وتسويق</option>
+                        <option value="نثريات ومشتريات يومية">🛒 نثريات ومشتريات يومية</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -529,11 +537,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1 sm:pb-0">
               {[
                 { id: 'all', label: 'كافة المصروفات' },
-                { id: 'إيجار ومرافق المقر', label: 'إيجار ومرافق' },
-                { id: 'صيانة ومعدات الورشة', label: 'صيانة الورشة' },
-                { id: 'قص وتركيب عدسات بالورشة', label: 'قص عدسات' },
-                { id: 'رواتب وأجور ونثريات', label: 'رواتب ونثريات' },
-                { id: 'ضيافة وتسويق', label: 'ضيافة وتسويق' }
+                ...(expenseCategories.length > 0
+                  ? expenseCategories.map((c) => ({ id: c.name, label: c.name }))
+                  : [
+                      { id: 'إيجار ومرافق المقر', label: 'إيجار ومرافق' },
+                      { id: 'صيانة ومعدات الورشة', label: 'صيانة الورشة' },
+                      { id: 'قص وتركيب عدسات بالورشة', label: 'قص عدسات' },
+                      { id: 'رواتب وأجور ونثريات', label: 'رواتب ونثريات' },
+                      { id: 'ضيافة وتسويق', label: 'ضيافة وتسويق' }
+                    ])
               ].map((c) => (
                 <button
                   key={c.id}
@@ -820,45 +832,40 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-slate-300 font-semibold">تصنيف وبند المصروف:</label>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomCategory(!isCustomCategory)}
-                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                >
-                  {isCustomCategory ? '📋 من القائمة' : '✏️ كتابة تصنيف'}
-                </button>
+                {onNavigateToSettings && currentUserRole === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddExpenseModal(false);
+                      onNavigateToSettings();
+                    }}
+                    className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                  >
+                    ⚙️ إضافة بند من الإعدادات
+                  </button>
+                )}
               </div>
 
-              {isCustomCategory ? (
-                <input
-                  type="text"
-                  value={customCategory}
-                  onChange={(e) => setCustomCategory(e.target.value)}
-                  placeholder="اكتب تصنيف المصروف يدوياً بحرية..."
-                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-amber-400"
-                />
-              ) : (
-                <select
-                  value={expCategory}
-                  onChange={(e) => setExpCategory(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-                >
-                  {expenseCategories.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                  {expenseCategories.length === 0 && (
-                    <>
-                      <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
-                      <option value="صيانة ومعدات الورشة">صيانة ومعدات الورشة</option>
-                      <option value="إيجار ومرافق المقر">إيجار ومرافق المقر</option>
-                      <option value="ضيافة وتسويق">ضيافة وتسويق</option>
-                      <option value="نثريات ومستهلكات">نثريات ومستهلكات</option>
-                    </>
-                  )}
-                </select>
-              )}
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+              >
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+                {expenseCategories.length === 0 && (
+                  <>
+                    <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
+                    <option value="صيانة ومعدات الورشة">صيانة ومعدات الورشة</option>
+                    <option value="إيجار ومرافق المقر">إيجار ومرافق المقر</option>
+                    <option value="ضيافة وتسويق">ضيافة وتسويق</option>
+                    <option value="نثريات ومستهلكات">نثريات ومستهلكات</option>
+                  </>
+                )}
+              </select>
             </div>
 
             <div>

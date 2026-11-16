@@ -21,6 +21,7 @@ import { GoogleSheetsSyncModal } from './components/modals/GoogleSheetsSyncModal
 import { ExternalLabOrdersModal } from './components/modals/ExternalLabOrdersModal';
 import { AuthLoginModal } from './components/modals/AuthLoginModal';
 import { EndOfDayReportModal } from './components/modals/EndOfDayReportModal';
+import { StaffChatBotModal } from './components/modals/StaffChatBotModal';
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService } from './services/securityService';
@@ -54,7 +55,11 @@ import {
   ExternalLabOrder,
   LabOrderStatus,
   SupplyInvoice,
-  AuthUserSession
+  AuthUserSession,
+  OpticalCatalogSettings,
+  ThermalPrinterConfig,
+  StaffChatMessage,
+  StaffChatReply
 } from './types';
 
 export type TabKey = AppNavTab | 'receipt';
@@ -185,6 +190,8 @@ export default function App() {
   const [insuranceClaims, setInsuranceClaims] = useState<InsuranceClaimRecord[]>(storageService.getInsuranceClaims());
   const [labOrders, setLabOrders] = useState<ExternalLabOrder[]>(storageService.getLabOrders());
   const [supplyInvoices, setSupplyInvoices] = useState<SupplyInvoice[]>(storageService.getSupplyInvoices());
+  const [opticalCatalog, setOpticalCatalog] = useState<OpticalCatalogSettings>(storageService.getOpticalCatalog());
+  const [printerSettings, setPrinterSettings] = useState<ThermalPrinterConfig>(storageService.getPrinterSettings());
 
   // Navigation & User Role State
   const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
@@ -204,6 +211,10 @@ export default function App() {
   const [showLabOrdersModal, setShowLabOrdersModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showEndOfDayModal, setShowEndOfDayModal] = useState(false);
+  const [showStaffChatModal, setShowStaffChatModal] = useState(false);
+  const [staffChatMessages, setStaffChatMessages] = useState<StaffChatMessage[]>(() =>
+    storageService.getStaffChatMessages()
+  );
   const [authSession, setAuthSession] = useState<AuthUserSession>(() => storageService.getAuthSession());
   const [receiptModalInitialVoucher, setReceiptModalInitialVoucher] = useState<ReceiptVoucher | null>(null);
 
@@ -885,6 +896,45 @@ export default function App() {
     showToast(`تمت إضافة شركة التأمين (${company.name}) للدليل`, 'success');
   };
 
+  const handleUpdateInsuranceCompany = (company: InsuranceCompanyItem) => {
+    const updated = insuranceCompanies.map((c) => (c.id === company.id ? company : c));
+    setInsuranceCompanies(updated);
+    storageService.saveInsuranceCompanies(updated);
+    showToast(`تم تحديث بيانات شركة التأمين (${company.name}) بنجاح`, 'success');
+  };
+
+  const handleDeleteInsuranceCompany = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف شركات التأمين يتطلب صلاحية المدير العام', 'error');
+      return;
+    }
+    const updated = insuranceCompanies.filter((c) => c.id !== id);
+    setInsuranceCompanies(updated);
+    storageService.saveInsuranceCompanies(updated);
+    showToast('تم حذف شركة التأمين من الدليل المركزي بنجاح', 'info');
+  };
+
+  // Staff Chat & Interactive Bot Handlers
+  const handleAddStaffChatMessage = (msg: StaffChatMessage) => {
+    setStaffChatMessages((prev) => {
+      const updated = [...prev, msg];
+      storageService.saveStaffChatMessages(updated);
+      return updated;
+    });
+  };
+
+  const handleAddStaffChatReply = (messageId: string, reply: StaffChatReply) => {
+    setStaffChatMessages((prev) => {
+      const updated = prev.map((m) =>
+        m.id === messageId
+          ? { ...m, replies: [...(m.replies || []), reply] }
+          : m
+      );
+      storageService.saveStaffChatMessages(updated);
+      return updated;
+    });
+  };
+
   const handleDeleteInvoice = (id: string) => {
     const target = invoices.find((i) => i.id === id);
     if (!target) return;
@@ -938,6 +988,13 @@ export default function App() {
     const updated = [newSup, ...suppliers];
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+  };
+
+  const handleUpdateSupplier = (updatedSup: SupplierItem) => {
+    const updated = suppliers.map((s) => (s.id === updatedSup.id ? updatedSup : s));
+    setSuppliers(updated);
+    storageService.saveSuppliers(updated);
+    showToast(`تم تحديث بيانات المورد (${updatedSup.name}) في كافة القوائم`, 'success');
   };
 
   const handleDeleteSupplier = (id: string) => {
@@ -1021,6 +1078,47 @@ export default function App() {
     setBranches(updated);
     storageService.saveBranches(updated);
     syncQueueService.enqueue('branch', 'create', newBranch);
+  };
+
+  // Mandatory 3-part branch creation linkage: [Branch -> Cash Till + Customer Group + Branch Manager]
+  const handleAddBranchWithLinks = (payload: {
+    branch: BranchItem;
+    cashTill: CashTillItem;
+    customerGroup: CustomerGroupItem;
+    managerStaff: StaffMember;
+    isExistingManager: boolean;
+  }) => {
+    const linkedBranch: BranchItem = {
+      ...payload.branch,
+      cashTillId: payload.cashTill.id,
+      customerGroupId: payload.customerGroup.id,
+      managerStaffId: payload.managerStaff.id,
+      managerName: payload.managerStaff.name
+    };
+
+    const nextBranches = [...branches, linkedBranch];
+    setBranches(nextBranches);
+    storageService.saveBranches(nextBranches);
+    syncQueueService.enqueue('branch', 'create', linkedBranch);
+
+    const nextTills = [...cashTills, payload.cashTill];
+    setCashTills(nextTills);
+    storageService.saveCashTills(nextTills);
+
+    const nextGroups = [...customerGroups, payload.customerGroup];
+    setCustomerGroups(nextGroups);
+    storageService.saveCustomerGroups(nextGroups);
+
+    const nextStaff = payload.isExistingManager
+      ? staff.map((s) => (s.id === payload.managerStaff.id ? payload.managerStaff : s))
+      : [...staff, payload.managerStaff];
+    setStaff(nextStaff);
+    storageService.saveStaff(nextStaff);
+
+    showToast(
+      `تمت إضافة الفرع (${linkedBranch.name}) وربطه إلزامياً بالصندوق والمجموعة ومدير الفرع بنجاح`,
+      'success'
+    );
   };
 
   const handleUpdateBranch = (updatedB: BranchItem) => {
@@ -1166,7 +1264,21 @@ export default function App() {
     setBankAccounts(storageService.getBankAccounts());
     setCustomerGroups(storageService.getCustomerGroups());
     setExpenseCategories(storageService.getExpenseCategories());
-    showToast('تم بنجاح تطهير وإعادة ضبط كافة القوائم المنسدلة وفق هوية المبرزي للبصريات والسمعيات', 'success');
+    setOpticalCatalog(storageService.getOpticalCatalog());
+    showToast(`تم بنجاح تطهير وإعادة ضبط كافة القوائم المنسدلة وفق هوية ${centerInfo.name}`, 'success');
+  };
+
+  // Optical Catalog & Local Thermal Printer Settings Handlers
+  const handleUpdateOpticalCatalog = (nextCatalog: OpticalCatalogSettings) => {
+    setOpticalCatalog(nextCatalog);
+    storageService.saveOpticalCatalog(nextCatalog);
+    showToast('تم تحديث قوائم الأصناف والأنواع والألوان في كافة شاشات المبيعات فوراً', 'success');
+  };
+
+  const handleUpdatePrinterSettings = (nextPrinter: ThermalPrinterConfig) => {
+    setPrinterSettings(nextPrinter);
+    storageService.savePrinterSettings(nextPrinter);
+    showToast('تم حفظ إعدادات طابعة الكاشير الحرارية محلياً للعمل أوفلاين بدون إنترنت', 'success');
   };
 
   // Staff Handlers
@@ -1180,6 +1292,14 @@ export default function App() {
     const updated = staff.map((s) => (s.id === updatedStaff.id ? updatedStaff : s));
     setStaff(updated);
     storageService.saveStaff(updated);
+  };
+
+  const handleDeleteStaff = (id: string) => {
+    const target = staff.find((s) => s.id === id);
+    const updated = staff.filter((s) => s.id !== id);
+    setStaff(updated);
+    storageService.saveStaff(updated);
+    showToast(`تم حذف الموظف (${target?.name || ''}) من الكادر بنجاح`, 'info');
   };
 
   // Attendance Handlers
@@ -1315,7 +1435,7 @@ export default function App() {
         ? {
             ...d,
             status: 'مؤكد ومطابق' as const,
-            confirmedBy: 'محسن السقاف (المحاسب المالي)',
+            confirmedBy: authSession.name || `${centerInfo.shortName} (المحاسب المالي)`,
             confirmedAt: now
           }
         : d
@@ -1398,12 +1518,16 @@ export default function App() {
     setAdvances(storageService.getAdvances());
     setBankDeposits(storageService.getBankDeposits());
     setAuditAlerts(storageService.getAuditAlerts());
+    setInsuranceCompanies(storageService.getInsuranceCompanies());
+    setStaffChatMessages(storageService.getStaffChatMessages());
+    setOpticalCatalog(storageService.getOpticalCatalog());
+    setPrinterSettings(storageService.getPrinterSettings());
     setCurrentUserRole('admin');
     setSelectedBranchId('all');
     showToast('تمت استعادة إعدادات وبيانات المركز الافتراضية بنجاح', 'info');
   };
 
-  // Dynamic Primary Action
+  // Dynamic Primary Action (no duplicate Supplier/Branch Add triggers outside Settings)
   const getPrimaryActionConfig = () => {
     switch (currentTab) {
       case 'dashboard':
@@ -1417,20 +1541,10 @@ export default function App() {
           label: 'عميل جديد',
           handler: () => setCurrentTab('customers')
         };
-      case 'suppliers':
-        return {
-          label: 'مورد جديد',
-          handler: () => setCurrentTab('suppliers')
-        };
       case 'expenses':
         return {
           label: 'صيانة / مصروف',
           handler: () => setCurrentTab('expenses')
-        };
-      case 'branches':
-        return {
-          label: 'إضافة فرع',
-          handler: () => setCurrentTab('branches')
         };
       case 'staff':
         return {
@@ -1439,6 +1553,55 @@ export default function App() {
         };
       default:
         return undefined;
+    }
+  };
+
+  // Horizontal Swipe Navigation across the 5 core tabs
+  const CORE_SWIPE_TABS: AppNavTab[] = ['sales', 'suppliers', 'expenses', 'dashboard', 'settings'];
+  const touchSwipeRef = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
+
+  const handleViewportTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1) return;
+    const anyModalOpen =
+      showAuditModal ||
+      showCurrencyModal ||
+      showReceiptModal ||
+      !!selectedReceiptInvoice ||
+      showPWAInstallModal ||
+      showGoogleSheetsModal ||
+      showLabOrdersModal ||
+      showAuthModal ||
+      showEndOfDayModal ||
+      showStaffChatModal;
+
+    const target = e.target as HTMLElement | null;
+    const isInteractiveZone = Boolean(
+      target?.closest('.overflow-x-auto, input, textarea, select, [data-no-swipe="true"]')
+    );
+
+    touchSwipeRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      blocked: anyModalOpen || isInteractiveZone
+    };
+  };
+
+  const handleViewportTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const start = touchSwipeRef.current;
+    touchSwipeRef.current = null;
+    if (!start || start.blocked || e.changedTouches.length === 0) return;
+
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < 75 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+
+    const idx = CORE_SWIPE_TABS.indexOf(currentTab);
+    if (idx === -1) return;
+
+    // In RTL: right-to-left (dx < 0) advances to next tab; left-to-right (dx > 0) returns to previous tab
+    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+    if (nextIdx >= 0 && nextIdx < CORE_SWIPE_TABS.length) {
+      openTab(CORE_SWIPE_TABS[nextIdx]);
     }
   };
 
@@ -1520,10 +1683,14 @@ export default function App() {
           authSession={authSession}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
+          onOpenStaffChat={() => setShowStaffChatModal(true)}
+          staffChatCount={staffChatMessages.length}
         />
 
-        {/* View Content Viewport with 140px Bottom Touch Padding for Mobile FAB and Navigation */}
+        {/* View Content Viewport with 140px Bottom Touch Padding and Horizontal Swipe Navigation */}
         <main
+          onTouchStart={handleViewportTouchStart}
+          onTouchEnd={handleViewportTouchEnd}
           className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-[140px] touch-pan-y"
           style={{ paddingBottom: '140px', touchAction: 'pan-y pinch-zoom' }}
         >
@@ -1603,75 +1770,23 @@ export default function App() {
             )}
           </div>
 
-          {/* Smart Alerts Strip (شريط التنبيهات الذكية الفورية) */}
-          {totalActiveAlertsCount > 0 && (
-            <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-2.5 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-none">
-                <span className="flex items-center gap-1.5 text-amber-300 font-bold shrink-0 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-xl">
-                  <span className="animate-pulse">🔔</span>
-                  <span>تنبيهات ذكية ({totalActiveAlertsCount}):</span>
-                </span>
-
-                {overdueLabOrdersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuditModal(true)}
-                    className="py-1 px-2.5 bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <span>🔬</span>
-                    <span>{overdueLabOrdersCount} معامل متأخرة</span>
-                  </button>
-                )}
-
-                {dueTodayLabOrdersCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuditModal(true)}
-                    className="py-1 px-2.5 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <span>⏰</span>
-                    <span>{dueTodayLabOrdersCount} تسليم اليوم</span>
-                  </button>
-                )}
-
-                {overdueDebtCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuditModal(true)}
-                    className="py-1 px-2.5 bg-rose-900/20 hover:bg-rose-900/30 border border-rose-700/40 text-rose-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <span>⏳</span>
-                    <span>{overdueDebtCount} فواتير آجلة</span>
-                  </button>
-                )}
-
-                {unconfirmedDepositsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuditModal(true)}
-                    className="py-1 px-2.5 bg-purple-900/20 hover:bg-purple-900/30 border border-purple-700/40 text-purple-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <span>🏦</span>
-                    <span>{unconfirmedDepositsCount} تحويلات معلقة</span>
-                  </button>
-                )}
-
-                {pendingClaimsCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAuditModal(true)}
-                    className="py-1 px-2.5 bg-teal-900/20 hover:bg-teal-900/30 border border-teal-700/40 text-teal-300 rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0"
-                  >
-                    <span>🛡️</span>
-                    <span>{pendingClaimsCount} مطالبات تأمين</span>
-                  </button>
-                )}
-              </div>
+          {/* Compact Centralized Notifications Strip (مختصر، وتنظيمها الكامل في لوحة التحكم) */}
+          {totalActiveAlertsCount > 0 && currentTab !== 'dashboard' && (
+            <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl px-3 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => openTab('dashboard')}
+                className="flex items-center gap-2 text-amber-200 font-bold hover:text-white transition cursor-pointer active:scale-95"
+              >
+                <span className="animate-pulse">🔔</span>
+                <span>لديك {totalActiveAlertsCount} إشعارات منظمة في لوحة التحكم</span>
+                <span className="text-[11px] text-sky-300 underline">عرض وتنظيم الإشعارات 📊</span>
+              </button>
 
               <button
                 type="button"
                 onClick={() => setShowAuditModal(true)}
-                className="py-1 px-3 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 self-end sm:self-center shrink-0 shadow text-xs"
+                className="py-1 px-3 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shadow text-xs"
               >
                 <span>مركز المتابعة والتسوية ←</span>
               </button>
@@ -1686,12 +1801,16 @@ export default function App() {
               center={centerInfo}
               invoices={invoices}
               expenses={expenses}
+              receipts={receipts}
               exams={exams}
               tickets={tickets}
               cashTills={cashTills}
               bankAccounts={bankAccounts}
               branches={branches}
               customerGroups={customerGroups}
+              staff={staff}
+              labOrders={labOrders}
+              insuranceClaims={insuranceClaims}
               auditAlerts={auditAlerts}
               bankDeposits={bankDeposits}
               advances={advances}
@@ -1701,6 +1820,10 @@ export default function App() {
               onOpenNewCustomer={() => setCurrentTab('customers')}
               onOpenAuditModal={() => setShowAuditModal(true)}
               onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
+              onOpenStaffChat={() => setShowStaffChatModal(true)}
+              onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+              onResolveAlert={handleResolveAlert}
+              onConfirmDeposit={handleConfirmDeposit}
               onShowToast={showToast}
               currentUserRole={currentUserRole}
             />
@@ -1747,6 +1870,8 @@ export default function App() {
               onPayInstallment={handlePayInvoiceInstallment}
               onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
               onOpenReceiptModal={() => setShowReceiptModal(true)}
+              opticalCatalog={opticalCatalog}
+              onNavigateToSettings={() => openTab('settings')}
             />
           )}
 
@@ -1763,6 +1888,7 @@ export default function App() {
               center={centerInfo}
               currentUserRole={currentUserRole}
               selectedBranchId={selectedBranchId}
+              onNavigateToSettings={() => openTab('settings')}
             />
           )}
 
@@ -1808,6 +1934,7 @@ export default function App() {
               onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
               onOpenNewLabOrder={() => setShowLabOrdersModal(true)}
               onShowToast={showToast}
+              onNavigateToSettings={() => openTab('settings')}
               activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name : undefined}
             />
           )}
@@ -1830,6 +1957,7 @@ export default function App() {
               onAddExpense={handleAddExpense}
               onDeleteExpense={handleDeleteExpense}
               onShowToast={showToast}
+              onNavigateToSettings={() => openTab('settings')}
             />
           )}
 
@@ -1864,6 +1992,7 @@ export default function App() {
               onResetAllDropdowns={handleResetAllDropdowns}
               onRegisterTillVariance={handleRegisterTillVariance}
               onShowToast={showToast}
+              onNavigateToSettings={() => openTab('settings')}
             />
           )}
 
@@ -1886,6 +2015,7 @@ export default function App() {
               onSettleAdvanceFull={handleSettleAdvanceFull}
               onTriggerAuditAlert={handleTriggerAuditAlert}
               onShowToast={showToast}
+              onNavigateToSettings={() => openTab('settings')}
             />
           )}
 
@@ -1904,6 +2034,7 @@ export default function App() {
                 expenseCategories={expenseCategories}
                 currencies={currencies}
                 onAddBranch={handleAddBranch}
+                onAddBranchWithLinks={handleAddBranchWithLinks}
                 onUpdateBranch={handleUpdateBranch}
                 onDeleteBranch={handleDeleteBranch}
                 onAddCashTill={handleAddCashTill}
@@ -1919,14 +2050,24 @@ export default function App() {
                 staff={staff}
                 onAddStaff={handleAddStaff}
                 onUpdateStaff={handleUpdateStaff}
+                onDeleteStaff={handleDeleteStaff}
                 suppliers={suppliers}
                 onAddSupplier={handleAddSupplier}
+                onUpdateSupplier={handleUpdateSupplier}
                 onDeleteSupplier={handleDeleteSupplier}
                 customerGroups={customerGroups}
                 onAddCustomerGroup={handleAddCustomerGroup}
                 onUpdateCustomerGroup={handleUpdateCustomerGroup}
                 onDeleteCustomerGroup={handleDeleteCustomerGroup}
+                opticalCatalog={opticalCatalog}
+                onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
+                printerSettings={printerSettings}
+                onUpdatePrinterSettings={handleUpdatePrinterSettings}
                 onOpenAttendanceView={() => openTabDirectly('staff')}
+                insuranceCompanies={insuranceCompanies}
+                onAddInsuranceCompany={handleAddInsuranceCompany}
+                onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
+                onDeleteInsuranceCompany={handleDeleteInsuranceCompany}
               />
             )}
           </div>
@@ -1958,6 +2099,7 @@ export default function App() {
         isOpen={!!selectedReceiptInvoice}
         invoice={selectedReceiptInvoice}
         center={centerInfo}
+        printerConfig={printerSettings}
         onClose={() => setSelectedReceiptInvoice(null)}
       />
 
@@ -2057,6 +2199,28 @@ export default function App() {
         expenses={expenses}
         supplyInvoices={supplyInvoices}
         branches={branches}
+        onShowToast={showToast}
+      />
+
+      {/* Internal Staff Chat & Interactive Bot Modal */}
+      <StaffChatBotModal
+        isOpen={showStaffChatModal}
+        onClose={() => setShowStaffChatModal(false)}
+        center={centerInfo}
+        messages={staffChatMessages}
+        onAddMessage={handleAddStaffChatMessage}
+        onAddReply={handleAddStaffChatReply}
+        authSession={authSession}
+        branches={branches}
+        selectedBranchId={selectedBranchId}
+        invoices={invoices}
+        expenses={expenses}
+        cashTills={cashTills}
+        bankAccounts={bankAccounts}
+        products={products}
+        opticalCatalog={opticalCatalog}
+        labOrders={labOrders}
+        tickets={tickets}
         onShowToast={showToast}
       />
 

@@ -46,12 +46,13 @@ interface InsuranceClaimsViewProps {
   onUpdateClaim: (claim: InsuranceClaimRecord) => void;
   onDeleteClaim: (id: string) => void;
   insuranceCompanies: InsuranceCompanyItem[];
-  onAddInsuranceCompany: (company: InsuranceCompanyItem) => void;
+  onAddInsuranceCompany?: (company: InsuranceCompanyItem) => void;
   branches: BranchItem[];
   staff: StaffMember[];
   center: CenterInfo;
   currentUserRole: UserRole;
   selectedBranchId: string;
+  onNavigateToSettings?: () => void;
 }
 
 export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
@@ -60,12 +61,12 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   onUpdateClaim,
   onDeleteClaim,
   insuranceCompanies,
-  onAddInsuranceCompany,
   branches,
   staff,
   center,
   currentUserRole,
-  selectedBranchId
+  selectedBranchId,
+  onNavigateToSettings
 }) => {
   // Search and filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -128,19 +129,6 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     copayPaidStatus: 'مدفوع نقداً',
     claimStatus: 'جديدة - بانتظار الرفع',
     branchId: selectedBranchId !== 'all' ? selectedBranchId : branches[0]?.id || 'br-mabarzi-main',
-    notes: ''
-  });
-
-  // New Company Form State
-  const [newCompanyData, setNewCompanyData] = useState({
-    name: '',
-    code: '',
-    defaultDiscountPercentage: 15,
-    defaultCopayPercentage: 20,
-    phone: '',
-    email: '',
-    address: 'صنعاء',
-    contactPerson: '',
     notes: ''
   });
 
@@ -322,47 +310,6 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     setIsAddModalOpen(false);
   };
 
-  // Save new company
-  const handleSaveCompany = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCompanyData.name.trim()) {
-      alert('يرجى كتابة اسم شركة التأمين');
-      return;
-    }
-    const newComp: InsuranceCompanyItem = {
-      id: `ins-${Date.now()}`,
-      name: newCompanyData.name.trim(),
-      code: newCompanyData.code.trim() || `INS-${Math.floor(100 + Math.random() * 900)}`,
-      defaultDiscountPercentage: Number(newCompanyData.defaultDiscountPercentage) || 10,
-      defaultCopayPercentage: Number(newCompanyData.defaultCopayPercentage) || 20,
-      phone: newCompanyData.phone.trim() || undefined,
-      email: newCompanyData.email.trim() || undefined,
-      address: newCompanyData.address.trim() || 'صنعاء',
-      contactPerson: newCompanyData.contactPerson.trim() || undefined,
-      notes: newCompanyData.notes.trim() || undefined,
-      active: true
-    };
-    onAddInsuranceCompany(newComp);
-    setFormData((prev) => ({
-      ...prev,
-      insuranceCompanyId: newComp.id,
-      discountPercentage: newComp.defaultDiscountPercentage,
-      patientCopayPercentage: newComp.defaultCopayPercentage
-    }));
-    setIsCompanyModalOpen(false);
-    setNewCompanyData({
-      name: '',
-      code: '',
-      defaultDiscountPercentage: 15,
-      defaultCopayPercentage: 20,
-      phone: '',
-      email: '',
-      address: 'صنعاء',
-      contactPerson: '',
-      notes: ''
-    });
-  };
-
   // Quick WhatsApp sender for patient confirmation
   const handleSendWhatsAppToPatient = (claim: InsuranceClaimRecord) => {
     const phone = claim.patientPhone || '';
@@ -453,7 +400,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    const brandSlug = (center.shortName || center.name || 'المبرزي').replace(/\s+/g, '_');
+    const brandSlug = (center.shortName || center.name || 'صدى').replace(/\s+/g, '_');
     link.setAttribute('download', `كشف_مطالبات_التأمين_${brandSlug}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
@@ -1419,109 +1366,26 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               ))}
             </div>
 
-            {/* Form to Add New Company */}
-            <div className="pt-3 border-t border-slate-800">
-              <h4 className="text-xs font-bold text-sky-400 mb-2.5 flex items-center gap-1.5">
-                <Plus className="w-4 h-4" />
-                إضافة شركة تأمين جديدة للنظام
-              </h4>
-
-              <form onSubmit={handleSaveCompany} className="space-y-3">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      اسم شركة التأمين <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newCompanyData.name}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, name: e.target.value })}
-                      placeholder="مثال: شركة التكافل للتأمين"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      كود الشركة المعتمد
-                    </label>
-                    <input
-                      type="text"
-                      value={newCompanyData.code}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, code: e.target.value })}
-                      placeholder="TAKAFUL-MED"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
-                      dir="ltr"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      الخصم الافتراضي %
-                    </label>
-                    <NumericInput
-                      min={0}
-                      max={100}
-                      allowDecimal
-                      value={newCompanyData.defaultDiscountPercentage}
-                      onValueChange={(val) => setNewCompanyData({ ...newCompanyData, defaultDiscountPercentage: val })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      تحمّل المريض الافتراضي %
-                    </label>
-                    <NumericInput
-                      min={0}
-                      max={100}
-                      allowDecimal
-                      value={newCompanyData.defaultCopayPercentage}
-                      onValueChange={(val) => setNewCompanyData({ ...newCompanyData, defaultCopayPercentage: val })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      هاتف المطالبات
-                    </label>
-                    <input
-                      type="text"
-                      value={newCompanyData.phone}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, phone: e.target.value })}
-                      placeholder="01-XXXXXX"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 font-mono text-left"
-                      dir="ltr"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                      مسؤول المطالبات
-                    </label>
-                    <input
-                      type="text"
-                      value={newCompanyData.contactPerson}
-                      onChange={(e) => setNewCompanyData({ ...newCompanyData, contactPerson: e.target.value })}
-                      placeholder="أ. طارق الشامي"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs transition cursor-pointer"
-                  >
-                    إضافة الشركة للدليل
-                  </button>
-                </div>
-              </form>
+            {/* Centralized Notice: Managing companies strictly from Settings */}
+            <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800/80">
+              <div className="text-xs text-slate-300">
+                <p className="font-bold text-sky-300">⚙️ الإدارة المركزية لقوائم التأمين</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  تتم إضافة وتعديل شركات التأمين ومجموعات عملاء التأمين لكل فرع حصرياً من لوحة (الإعدادات ← فئات العملاء والتأمين).
+                </p>
+              </div>
+              {onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCompanyModalOpen(false);
+                    onNavigateToSettings();
+                  }}
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs transition cursor-pointer shrink-0 active:scale-95"
+                >
+                  ⚙️ إدارة من الإعدادات
+                </button>
+              )}
             </div>
             </div>
           </div>
@@ -1665,7 +1529,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               <div className="border-b-2 border-slate-900 pb-4 mb-4 flex items-center justify-between">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-                    {center.name || 'المبرزي للبصريات والسمعيات'}
+                    {center.name || 'صدى للبصريات والسمعيات'}
                   </h1>
                   <p className="text-xs text-slate-700 font-semibold mt-0.5">
                     المركز المتخصص الأول لفحص وتجهيز النظارات الطبية والسماعات الرقمية

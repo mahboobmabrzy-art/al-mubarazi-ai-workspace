@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   Printer,
   MessageCircle,
@@ -7,16 +7,13 @@ import {
   Link2,
   Copy,
   CheckCircle2,
-  Wrench,
   AlertCircle,
-  PhoneCall,
-  Clock,
-  Sparkles,
   Eye,
   FileText,
-  Smartphone
+  Sparkles
 } from 'lucide-react';
-import { InvoiceRecord, CenterInfo } from '../types';
+import { InvoiceRecord, CenterInfo, ThermalPrinterConfig } from '../types';
+import { storageService } from '../services/storageService';
 import {
   buildWhatsAppLink,
   whatsappTemplates,
@@ -29,17 +26,20 @@ interface ThermalReceiptModalProps {
   onClose: () => void;
   invoice: InvoiceRecord | null;
   center: CenterInfo;
+  printerConfig?: ThermalPrinterConfig;
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   isOpen,
   onClose,
   invoice,
-  center
+  center,
+  printerConfig
 }) => {
-  const [copied, setCopied] = useState(false);
   const [copiedInvoiceLink, setCopiedInvoiceLink] = useState(false);
   const [viewMode, setViewMode] = useState<'thermal' | 'simplified'>('thermal');
+  const hasAutoPrintedIdRef = useRef<string | null>(null);
+  const activePrinter = printerConfig || storageService.getPrinterSettings();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -58,6 +58,20 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      hasAutoPrintedIdRef.current = null;
+      return;
+    }
+    if (invoice && activePrinter.autoPrintOnIssue && hasAutoPrintedIdRef.current !== invoice.id) {
+      hasAutoPrintedIdRef.current = invoice.id;
+      const timer = window.setTimeout(() => {
+        window.print();
+      }, 350);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen, invoice, activePrinter.autoPrintOnIssue]);
 
   if (!isOpen || !invoice) return null;
 
@@ -98,12 +112,6 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     window.open(link, '_blank');
   };
 
-  const handleCopyTracking = async () => {
-    await copyTrackingLinkToClipboard(invoice.invoiceNumber, invoice.customerName, invoice.remainingYER);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  };
-
   // Payment term label
   const paymentTermLabel =
     invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة'
@@ -128,8 +136,12 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               <Printer className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-black text-white text-sm">فاتورة وسند حراري 80mm</h3>
-              <p className="text-[11px] text-sky-400 font-mono">{invoice.invoiceNumber}</p>
+              <h3 className="font-black text-white text-sm">
+                فاتورة وسند حراري {activePrinter.paperWidth}
+              </h3>
+              <p className="text-[11px] text-sky-400 font-mono">
+                {invoice.invoiceNumber} • {activePrinter.printerLabel}
+              </p>
             </div>
           </div>
 
@@ -167,7 +179,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>رول حراري 80mm</span>
+              <span>رول حراري {activePrinter.paperWidth}</span>
             </button>
             <button
               type="button"
@@ -194,13 +206,13 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-500 via-sky-500 to-teal-400" />
                 <div className="flex justify-center mb-2">
                   <img
-                    src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
+                    src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
                     alt={center.name || 'شعار المركز'}
-                    className="w-16 h-16 object-contain rounded-full border-2 border-amber-500/40 shadow-md bg-white p-0.5"
+                    className="w-16 h-16 object-cover rounded-2xl border-2 border-sky-400/50 shadow-md bg-slate-950 p-0.5"
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                <h4 className="text-base font-black text-white">{center.name || 'المبرزي للبصريات والسمعيات'}</h4>
+                <h4 className="text-base font-black text-white">{center.name || 'صدى للبصريات والسمعيات'}</h4>
                 <p className="text-[11px] text-slate-300">{center.address || 'مركز الفحص والتجهيز الدقيق'}</p>
 
                 <div className="mt-3 pt-3 border-t border-slate-700/80 flex items-center justify-between text-xs">
@@ -347,6 +359,60 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 </div>
               </div>
 
+              {/* Optical Order Details & Rx Measurements (Non-Insurance Only) */}
+              {!invoice.isInsuranceOrder && invoice.opticalOrderDetails && (
+                <div className="p-3 rounded-2xl bg-slate-900 border border-sky-500/30 space-y-2 text-xs">
+                  <div className="font-bold text-sky-300 flex items-center justify-between">
+                    <span>👓 مواصفات الطلبية والقياسات الطبية</span>
+                    <span className="text-[10px] text-amber-300">{invoice.opticalOrderDetails.color}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                    <span className="bg-slate-950 px-2 py-0.5 rounded-lg border border-slate-800">{invoice.opticalOrderDetails.itemCategory}</span>
+                    <span className="bg-slate-950 px-2 py-0.5 rounded-lg border border-slate-800">{invoice.opticalOrderDetails.itemType}</span>
+                  </div>
+                  {(invoice.opticalOrderDetails.rx.odSph ||
+                    invoice.opticalOrderDetails.rx.odCyl ||
+                    invoice.opticalOrderDetails.rx.osSph ||
+                    invoice.opticalOrderDetails.rx.osCyl ||
+                    invoice.opticalOrderDetails.rx.ipd) && (
+                    <div className="overflow-x-auto bg-slate-950 p-2 rounded-xl border border-slate-800 font-mono text-[10px]" dir="ltr">
+                      <table className="w-full text-center">
+                        <thead>
+                          <tr className="text-slate-400 border-b border-slate-800">
+                            <th className="py-0.5 text-left">Eye</th>
+                            <th>SPH</th>
+                            <th>CYL</th>
+                            <th>AXIS</th>
+                            <th>ADD</th>
+                          </tr>
+                        </thead>
+                        <tbody className="text-white">
+                          <tr>
+                            <td className="text-left text-sky-400 font-bold">OD</td>
+                            <td>{invoice.opticalOrderDetails.rx.odSph || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.odCyl || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.odAxis || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.odAdd || '-'}</td>
+                          </tr>
+                          <tr>
+                            <td className="text-left text-teal-400 font-bold">OS</td>
+                            <td>{invoice.opticalOrderDetails.rx.osSph || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.osCyl || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.osAxis || '-'}</td>
+                            <td>{invoice.opticalOrderDetails.rx.osAdd || '-'}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      {invoice.opticalOrderDetails.rx.ipd && (
+                        <div className="text-center text-amber-300 font-bold pt-1 mt-1 border-t border-slate-800">
+                          IPD: {invoice.opticalOrderDetails.rx.ipd} mm
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Optics / Workshop notes if present */}
               {invoice.notes && (
                 <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1">
@@ -384,29 +450,33 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             </div>
           )}
 
-          {/* 2. 80MM THERMAL RECEIPT ROLL (Screen & Print Target) */}
+          {/* THERMAL RECEIPT ROLL (Screen & Offline Direct Print Target) */}
           <div
             id="thermal-receipt-printable"
             className={`${
               viewMode === 'simplified' ? 'hidden print:block' : 'block'
-            } bg-white text-slate-900 p-4 rounded-xl shadow-xl border border-slate-300 font-mono text-xs leading-relaxed w-full max-w-[340px] select-text`}
+            } ${activePrinter.paperWidth === '58mm' ? 'paper-58mm max-w-[250px]' : 'paper-80mm max-w-[340px]'} ${
+              activePrinter.fontSize === 'compact' ? 'font-compact text-[10px]' : 'text-xs'
+            } bg-white text-slate-900 p-4 rounded-xl shadow-xl border border-slate-300 font-mono leading-relaxed w-full select-text`}
           >
             {/* Header: Center Logo & Official Branding */}
             <div className="text-center pb-2.5 border-b-2 border-dashed border-slate-900 mb-2.5">
-              <div className="flex justify-center mb-2">
-                <img
-                  src="/src/assets/images/mabarzi_center_logo_1792968753619.jpg"
-                  alt={center.name || 'شعار المركز'}
-                  className="w-20 h-20 object-contain rounded-full border border-slate-300 shadow-sm"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
+              {activePrinter.showLogo && (
+                <div className="flex justify-center mb-2">
+                  <img
+                    src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                    alt={center.name || 'شعار المركز'}
+                    className="w-16 h-16 object-cover rounded-2xl border border-slate-300 shadow-sm"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              )}
 
               <h2 className="font-black text-base text-slate-950 tracking-tight leading-tight">
-                {center.name || 'المبرزي للبصريات والسمعيات'}
+                {center.name || center.shortName || 'نظام إدارة البصريات'}
               </h2>
               <p className="text-[10px] text-slate-800 font-bold mt-0.5 font-sans">
-                المركز التخصصي المعتمد للبصريات الطبية والسمعيات الرقمية
+                {center.city ? `${center.city} • ` : ''}المركز التخصصي المعتمد للبصريات الطبية والسمعيات
               </p>
               <p className="text-[9px] text-slate-600 font-sans">
                 {invoice.branchName || center.address}
@@ -414,8 +484,8 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
               {/* Contact numbers */}
               <div className="text-[10px] text-slate-900 pt-1 font-sans flex justify-center gap-3 font-bold border-t border-dotted border-slate-300 mt-1.5">
-                <span>هاتف: {center.phone || '733367588'}</span>
-                <span>واتساب: {center.whatsapp || '770375650'}</span>
+                <span>هاتف: {center.phone}</span>
+                <span>واتساب: {center.whatsapp || center.phone}</span>
               </div>
             </div>
 
@@ -561,6 +631,54 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               </div>
             </div>
 
+            {/* Optical Order Specification & Rx Grid inside Thermal Roll (Non-Insurance Only) */}
+            {activePrinter.showRxMeasurements && !invoice.isInsuranceOrder && invoice.opticalOrderDetails && (
+              <div className="mb-2.5 p-1.5 border border-slate-400 rounded bg-slate-50 text-[10px]">
+                <div className="font-sans font-bold text-slate-900 border-b border-dotted border-slate-400 pb-0.5 mb-1 flex justify-between">
+                  <span>{invoice.opticalOrderDetails.itemCategory} • {invoice.opticalOrderDetails.itemType}</span>
+                  <span>اللون: {invoice.opticalOrderDetails.color}</span>
+                </div>
+                {(invoice.opticalOrderDetails.rx.odSph ||
+                  invoice.opticalOrderDetails.rx.odCyl ||
+                  invoice.opticalOrderDetails.rx.osSph ||
+                  invoice.opticalOrderDetails.rx.osCyl ||
+                  invoice.opticalOrderDetails.rx.ipd) && (
+                  <table className="w-full text-center font-mono text-[9.5px]" dir="ltr">
+                    <thead>
+                      <tr className="border-b border-slate-400 text-slate-700">
+                        <th className="text-left">Eye</th>
+                        <th>SPH</th>
+                        <th>CYL</th>
+                        <th>AXIS</th>
+                        <th>ADD</th>
+                      </tr>
+                    </thead>
+                    <tbody className="font-bold text-slate-950">
+                      <tr>
+                        <td className="text-left">OD</td>
+                        <td>{invoice.opticalOrderDetails.rx.odSph || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.odCyl || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.odAxis || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.odAdd || '-'}</td>
+                      </tr>
+                      <tr>
+                        <td className="text-left">OS</td>
+                        <td>{invoice.opticalOrderDetails.rx.osSph || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.osCyl || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.osAxis || '-'}</td>
+                        <td>{invoice.opticalOrderDetails.rx.osAdd || '-'}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
+                {invoice.opticalOrderDetails.rx.ipd && (
+                  <div className="text-center font-mono font-black text-slate-950 pt-0.5 border-t border-dotted border-slate-400 mt-0.5" dir="ltr">
+                    IPD: {invoice.opticalOrderDetails.rx.ipd} mm
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Financial Summary Calculation */}
             <div className="border-t-2 border-dashed border-slate-900 pt-2 mb-2.5 space-y-1.5 text-[11px]">
               <div className="flex justify-between">
@@ -606,6 +724,16 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                     : 'مسدد بالكامل (خالص)'}
                 </span>
               </div>
+
+              {invoice.currency && invoice.currency !== 'YER' && invoice.totalInCurrency !== undefined && (
+                <div className="p-1.5 bg-slate-100 rounded border border-slate-300 text-[10px] flex justify-between font-bold text-slate-900">
+                  <span className="font-sans">عملة الفاتورة ({invoice.currency}):</span>
+                  <span className="font-mono">
+                    الإجمالي: {invoice.totalInCurrency} {invoice.currency === 'SAR' ? 'ر.س' : '$'}
+                    {invoice.paidInCurrency !== undefined ? ` | الواصل: ${invoice.paidInCurrency}` : ''}
+                  </span>
+                </div>
+              )}
 
               {/* Installments Breakdown if Applicable */}
               {(invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة') &&
@@ -700,37 +828,45 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
             {/* Footer QR Simulation & Center Slogan */}
             <div className="text-center pt-2 border-t-2 border-dashed border-slate-900 space-y-1.5">
-              <div className="flex justify-center my-1">
-                {/* Crisp High-Contrast QR Code */}
-                <div className="w-20 h-20 bg-white border-2 border-slate-900 p-1 rounded flex items-center justify-center">
-                  <svg viewBox="0 0 100 100" className="w-full h-full text-slate-950">
-                    <rect x="10" y="10" width="25" height="25" fill="currentColor" />
-                    <rect x="15" y="15" width="15" height="15" fill="white" />
-                    <rect x="18" y="18" width="9" height="9" fill="currentColor" />
+              {activePrinter.showQR && (
+                <div className="flex justify-center my-1">
+                  {/* Crisp High-Contrast QR Code */}
+                  <div className="w-20 h-20 bg-white border-2 border-slate-900 p-1 rounded flex items-center justify-center">
+                    <svg viewBox="0 0 100 100" className="w-full h-full text-slate-950">
+                      <rect x="10" y="10" width="25" height="25" fill="currentColor" />
+                      <rect x="15" y="15" width="15" height="15" fill="white" />
+                      <rect x="18" y="18" width="9" height="9" fill="currentColor" />
 
-                    <rect x="65" y="10" width="25" height="25" fill="currentColor" />
-                    <rect x="70" y="15" width="15" height="15" fill="white" />
-                    <rect x="73" y="18" width="9" height="9" fill="currentColor" />
+                      <rect x="65" y="10" width="25" height="25" fill="currentColor" />
+                      <rect x="70" y="15" width="15" height="15" fill="white" />
+                      <rect x="73" y="18" width="9" height="9" fill="currentColor" />
 
-                    <rect x="10" y="65" width="25" height="25" fill="currentColor" />
-                    <rect x="15" y="70" width="15" height="15" fill="white" />
-                    <rect x="18" y="73" width="9" height="9" fill="currentColor" />
+                      <rect x="10" y="65" width="25" height="25" fill="currentColor" />
+                      <rect x="15" y="70" width="15" height="15" fill="white" />
+                      <rect x="18" y="73" width="9" height="9" fill="currentColor" />
 
-                    <rect x="42" y="12" width="6" height="15" fill="currentColor" />
-                    <rect x="52" y="15" width="8" height="8" fill="currentColor" />
-                    <rect x="45" y="32" width="12" height="10" fill="currentColor" />
-                    <rect x="40" y="48" width="22" height="8" fill="currentColor" />
-                    <rect x="68" y="42" width="8" height="18" fill="currentColor" />
-                    <rect x="62" y="65" width="16" height="14" fill="currentColor" />
-                    <rect x="82" y="45" width="8" height="28" fill="currentColor" />
-                    <rect x="40" y="68" width="12" height="15" fill="currentColor" />
-                    <rect x="54" y="80" width="15" height="8" fill="currentColor" />
-                  </svg>
+                      <rect x="42" y="12" width="6" height="15" fill="currentColor" />
+                      <rect x="52" y="15" width="8" height="8" fill="currentColor" />
+                      <rect x="45" y="32" width="12" height="10" fill="currentColor" />
+                      <rect x="40" y="48" width="22" height="8" fill="currentColor" />
+                      <rect x="68" y="42" width="8" height="18" fill="currentColor" />
+                      <rect x="62" y="65" width="16" height="14" fill="currentColor" />
+                      <rect x="82" y="45" width="8" height="28" fill="currentColor" />
+                      <rect x="40" y="68" width="12" height="15" fill="currentColor" />
+                      <rect x="54" y="80" width="15" height="8" fill="currentColor" />
+                    </svg>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {activePrinter.footerNote && (
+                <p className="text-[9.5px] font-bold text-slate-800 font-sans">
+                  {activePrinter.footerNote}
+                </p>
+              )}
 
               <p className="text-[10px] font-bold text-slate-900 font-sans">
-                شكراً لاختياركم {center.name || 'المبرزي للبصريات والسمعيات'} ✨
+                شكراً لاختياركم {center.name || center.shortName || 'نظامنا'} ✨
               </p>
               <p className="text-[8px] text-slate-600 font-sans">
                 {center.address} | هاتف: {center.phone} | واتساب: {center.whatsapp}
@@ -757,7 +893,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               className="py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-sky-600/20 active:scale-95"
             >
               <Printer className="w-4 h-4" />
-              <span>طباعة فورية 80mm</span>
+              <span>طباعة فورية {activePrinter.paperWidth} ({activePrinter.copies > 1 ? `${activePrinter.copies} نسخ` : 'أوفلاين'})</span>
             </button>
           </div>
 

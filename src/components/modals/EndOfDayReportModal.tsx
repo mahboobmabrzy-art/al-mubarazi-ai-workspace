@@ -222,7 +222,11 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   // WhatsApp Share Handler
   const handleShareWhatsApp = () => {
     const liveCenter = storageService.getCenterInfo();
-    const waTarget = (liveCenter.whatsapp || liveCenter.phone || '967770375650').replace(/\D/g, '');
+    const waTarget = (liveCenter.whatsapp || liveCenter.phone || '').replace(/\D/g, '');
+    if (!waTarget) {
+      onShowToast('يرجى إدخال رقم الواتساب أو الهاتف في الإعدادات المركزية أولاً', 'error');
+      return;
+    }
     const fullWaTarget = waTarget.startsWith('967') ? waTarget : `967${waTarget}`;
     const effectiveActualCash = actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER;
     const msg = `🌙 *تقرير إغلاق وترحيل نهاية الدوام - ${liveCenter.name}*

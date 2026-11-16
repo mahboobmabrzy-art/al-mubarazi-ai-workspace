@@ -57,6 +57,7 @@ interface StaffAttendanceAdvancesViewProps {
   onSettleAdvanceFull: (advanceId: string) => void;
   onTriggerAuditAlert?: (alert: AuditAlert) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onNavigateToSettings?: () => void;
 }
 
 export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewProps> = ({
@@ -76,12 +77,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   onDeductAdvanceInstallment,
   onSettleAdvanceFull,
   onTriggerAuditAlert,
-  onShowToast
+  onShowToast,
+  onNavigateToSettings
 }) => {
   const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances'>('attendance');
 
   // Modals
-  const [showAddStaffModal, setShowAddStaffModal] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [showAddAdvanceModal, setShowAddAdvanceModal] = useState(false);
   const [showLogAttendanceModal, setShowLogAttendanceModal] = useState(false);
@@ -170,74 +171,42 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const projectedAdvanceTotal = (selectedAdvanceStaff?.currentAdvanceBalanceYER || 0) + advAmount;
   const isAdvanceExceedingLimit = selectedAdvanceStaff ? projectedAdvanceTotal > selectedAdvanceStaff.maxAdvanceLimitYER : false;
 
-  // Handle Save Staff
+  // Handle Save Staff (Edit-only; creation is strictly from centralized Settings)
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sName.trim()) return;
+    if (!sName.trim() || !editingStaff) return;
 
     const b = branches.find((item) => item.id === sBranchId) || branches[0];
     const totalCalculatedSalary = (sBaseSalary || 0) + (sAllowances || 0) - (sDeductions || 0);
     const finalSalary = totalCalculatedSalary > 0 ? totalCalculatedSalary : sSalary;
-    const managerNameVal = sManagerName.trim() || 'محسن السقاف (المدير العام والمحاسب المالي)';
+    const managerNameVal = sManagerName.trim() || center.name || 'الإدارة العامة';
 
-    if (editingStaff) {
-      const updated: StaffMember = {
-        ...editingStaff,
-        name: sName.trim(),
-        role: sRole,
-        roleLabel: roleTitles[sRole].label,
-        profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
-        hireDate: sHireDate || new Date().toISOString().slice(0, 10),
-        branchId: b.id,
-        branchName: b.name,
-        phone: sPhone.trim() || center.phone,
-        email: sEmail.trim() || undefined,
-        salaryYER: finalSalary,
-        baseSalaryYER: sBaseSalary,
-        commissionPercentage: sCommissionPercentage,
-        allowancesYER: sAllowances,
-        deductionsYER: sDeductions,
-        supervisorManagerName: managerNameVal,
-        shift: sShift,
-        workingHours: sHours.trim(),
-        maxAdvanceLimitYER: sMaxLimit,
-        commissionType: 'percentage',
-        commissionValue: sCommissionPercentage
-      };
-      onUpdateStaff(updated);
-      onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name}`, 'success');
-      setEditingStaff(null);
-    } else {
-      const newStaff: StaffMember = {
-        id: `staff-${Date.now()}`,
-        name: sName.trim(),
-        role: sRole,
-        roleLabel: roleTitles[sRole].label,
-        profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
-        hireDate: sHireDate || new Date().toISOString().slice(0, 10),
-        branchId: b.id,
-        branchName: b.name,
-        phone: sPhone.trim() || center.phone,
-        email: sEmail.trim() || undefined,
-        salaryYER: finalSalary,
-        baseSalaryYER: sBaseSalary,
-        commissionPercentage: sCommissionPercentage,
-        allowancesYER: sAllowances,
-        deductionsYER: sDeductions,
-        supervisorManagerName: managerNameVal,
-        permissions: DEFAULT_SALES_PERMISSIONS,
-        shift: sShift,
-        workingHours: sHours.trim() || '9:00 ص - 9:00 م',
-        maxAdvanceLimitYER: sMaxLimit,
-        currentAdvanceBalanceYER: 0,
-        commissionType: 'percentage',
-        commissionValue: sCommissionPercentage,
-        active: true
-      };
-      onAddStaff(newStaff);
-      onShowToast(`تم تسجيل الموظف: ${newStaff.name} وتعيين الراتب والمهنة والعمولة بنجاح`, 'success');
-      setShowAddStaffModal(false);
-    }
+    const updated: StaffMember = {
+      ...editingStaff,
+      name: sName.trim(),
+      role: sRole,
+      roleLabel: roleTitles[sRole].label,
+      profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
+      hireDate: sHireDate || new Date().toISOString().slice(0, 10),
+      branchId: b.id,
+      branchName: b.name,
+      phone: sPhone.trim() || center.phone,
+      email: sEmail.trim() || undefined,
+      salaryYER: finalSalary,
+      baseSalaryYER: sBaseSalary,
+      commissionPercentage: sCommissionPercentage,
+      allowancesYER: sAllowances,
+      deductionsYER: sDeductions,
+      supervisorManagerName: managerNameVal,
+      shift: sShift,
+      workingHours: sHours.trim(),
+      maxAdvanceLimitYER: sMaxLimit,
+      commissionType: 'percentage',
+      commissionValue: sCommissionPercentage
+    };
+    onUpdateStaff(updated);
+    onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name}`, 'success');
+    setEditingStaff(null);
 
     setSName('');
     setSPhone('');
@@ -514,23 +483,15 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </button>
           )}
 
-          {activeTab === 'staff_list' && currentUserRole === 'admin' && (
+          {activeTab === 'staff_list' && currentUserRole === 'admin' && onNavigateToSettings && (
             <button
-              onClick={() => {
-                setEditingStaff(null);
-                setSName('');
-                setSPhone('');
-                setSEmail('');
-                setSSalary(200000);
-                setSMaxLimit(80000);
-                setSCommissionType('none');
-                setSCommissionValue(0);
-                setShowAddStaffModal(true);
-              }}
-              className="py-2 px-4 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              type="button"
+              onClick={onNavigateToSettings}
+              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
+              title="إضافة وتعيين الموظفين حصرياً من مركز الإعدادات"
             >
-              <Plus className="w-4 h-4" />
-              <span>إضافة موظف جديد</span>
+              <span>⚙️</span>
+              <span>إضافة الموظفين من الإعدادات</span>
             </button>
           )}
         </div>
@@ -1052,7 +1013,6 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                           setSMaxLimit(s.maxAdvanceLimitYER);
                           setSCommissionType('percentage');
                           setSCommissionValue(s.commissionPercentage ?? 5);
-                          setShowAddStaffModal(true);
                         }}
                         className="py-1 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 font-semibold cursor-pointer transition"
                       >
@@ -1067,14 +1027,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         </div>
       )}
 
-      {/* Modal: Add/Edit Staff */}
+      {/* Modal: Edit Staff (Addition is strictly in centralized Settings) */}
       <Modal
-        isOpen={showAddStaffModal || !!editingStaff}
-        onClose={() => {
-          setShowAddStaffModal(false);
-          setEditingStaff(null);
-        }}
-        title={editingStaff ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد لطاقم العمل'}
+        isOpen={!!editingStaff}
+        onClose={() => setEditingStaff(null)}
+        title="تعديل بيانات الموظف"
         maxWidth="md"
       >
         <form onSubmit={handleSaveStaff} className="space-y-3.5 text-right text-xs">
@@ -1267,10 +1224,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button
               type="button"
-              onClick={() => {
-                setShowAddStaffModal(false);
-                setEditingStaff(null);
-              }}
+              onClick={() => setEditingStaff(null)}
               className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
             >
               إلغاء
@@ -1279,7 +1233,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               type="submit"
               className="py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
             >
-              {editingStaff ? 'حفظ التعديلات' : 'تسجيل الموظف'}
+              حفظ التعديلات
             </button>
           </div>
         </form>

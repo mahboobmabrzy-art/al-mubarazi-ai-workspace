@@ -19,6 +19,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { NumericInput } from '../ui/NumericInput';
 import { ProductItem, BranchItem } from '../../types';
+import { storageService } from '../../services/storageService';
 
 export interface ExtractedInvoiceData {
   customerName: string;
@@ -97,9 +98,14 @@ export const InvoiceOCRModal: React.FC<InvoiceOCRModalProps> = ({
         ? 'سماعة رقمية فوناك سويسرية مخفية تماماً CIC'
         : 'نظارة طبية إطار تيتانيوم + عدسات Blue-Cut ألمانية';
 
+      const liveCenter = storageService.getCenterInfo();
+      const contactDisplay = liveCenter.whatsapp && liveCenter.whatsapp !== liveCenter.phone
+        ? `${liveCenter.phone} / ${liveCenter.whatsapp}`
+        : liveCenter.phone;
+
       const simulatedRawText = `
-المبرزي للبصريات والسمعيات - النظام المؤسسي VIP
-صنعاء (الزبيري / شميلة / الذهبي / حدة) - هاتف: 733367588 / 770375650
+${liveCenter.name}
+${liveCenter.address || 'صنعاء'} - هاتف: ${contactDisplay}
 التاريخ: ${new Date().toISOString().slice(0, 10)}
 اسم العميل: ${randomName}
 رقم الهاتف: ${randomPhone}
@@ -118,7 +124,7 @@ export const InvoiceOCRModal: React.FC<InvoiceOCRModalProps> = ({
         date: new Date().toISOString().slice(0, 10),
         detectedCategory: isAudio ? 'audiology' : 'optics',
         detectedItemName: detectedItem,
-        detectedBranchName: 'فرع الزبيري الرئيسي - صنعاء',
+        detectedBranchName: branches[0]?.name || liveCenter.name,
         notes: `تم استخراج الفاتورة تلقائياً عبر المسح الضوئي الذكي (OCR) من الملف: ${fileName}`,
         imageUrl: imageData,
         rawText: simulatedRawText

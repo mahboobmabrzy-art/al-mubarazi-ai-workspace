@@ -49,11 +49,11 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   // Sync phone & template when invoice or initialTemplate changes
   useEffect(() => {
     if (invoice) {
-      setTargetPhone(invoice.customerPhone || '770375650');
+      setTargetPhone(invoice.customerPhone || center.whatsapp || center.phone || '');
       setSelectedTemplate(initialTemplate);
       generateTemplateMessage(initialTemplate, invoice);
     }
-  }, [invoice, initialTemplate, isOpen]);
+  }, [invoice, initialTemplate, isOpen, center.whatsapp, center.phone]);
 
   if (!isOpen || !invoice) return null;
 
@@ -255,7 +255,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
               type="text"
               value={targetPhone}
               onChange={(e) => setTargetPhone(e.target.value)}
-              placeholder="770375650"
+              placeholder={center.whatsapp || center.phone || '77xxxxxxx'}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-9 pl-3 py-2 text-xs font-mono font-bold text-white text-left focus:outline-none focus:border-emerald-500"
             />
           </div>

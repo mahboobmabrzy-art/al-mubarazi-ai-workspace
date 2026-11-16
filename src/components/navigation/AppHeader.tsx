@@ -45,6 +45,8 @@ interface AppHeaderProps {
   authSession?: AuthUserSession;
   onOpenAuthModal?: () => void;
   onOpenEndOfDayModal?: () => void;
+  onOpenStaffChat?: () => void;
+  staffChatCount?: number;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -75,7 +77,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onRequestSupervisor,
   authSession,
   onOpenAuthModal,
-  onOpenEndOfDayModal
+  onOpenEndOfDayModal,
+  onOpenStaffChat,
+  staffChatCount = 0
 }) => {
   const isBranchLocked = currentUserRole === 'sales' || authSession?.role === 'sales';
 
@@ -123,8 +127,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   return (
     <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 select-none">
       <div className="flex items-center justify-between gap-3">
-        {/* Right Section: Mobile Hamburger & Page Title */}
-        <div className="flex items-center gap-3 min-w-0">
+        {/* Right Section: Mobile Hamburger, Logo Box & Page Title */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             onClick={onOpenMobileMenu}
             className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0"
@@ -133,13 +137,23 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-md shadow-sky-900/30 overflow-hidden">
+            <img
+              src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+              alt={center.name || 'صدى للبصريات والسمعيات'}
+              className="w-full h-full object-cover rounded-[14px] bg-slate-950"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-sky-400 text-[10px] font-bold">
-                {center.shortName || center.name || 'النظام المؤسسي'} VIP
+              <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-black shrink-0">
+                {center.shortName || 'صدى للبصريات'}
               </span>
-              <h2 className="text-sm sm:text-base font-black text-white truncate flex items-center gap-2">
-                <span>{currentMeta.title}</span>
+              <h2 className="text-xs sm:text-base font-black text-white truncate flex items-center gap-1.5">
+                <span className="sm:hidden text-sky-300">{center.shortName || 'صدى للبصريات'} ·</span>
+                <span className="truncate">{currentMeta.title}</span>
               </h2>
             </div>
             <p className="text-[11px] text-slate-400 truncate hidden sm:block">
@@ -229,6 +243,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               {labOrdersOverdueCount > 0 && (
                 <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.2 rounded-full font-mono font-black">
                   {labOrdersOverdueCount} متأخر
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* Staff Internal Chat & Smart Bot Button */}
+          {onOpenStaffChat && (
+            <button
+              type="button"
+              onClick={onOpenStaffChat}
+              className="relative px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600/20 to-teal-500/20 border border-sky-500/40 hover:border-sky-400 text-sky-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+              title="دردشة الموظفين، استفسار توفر الإطارات بالصور، وبوت صدى التفاعلي"
+            >
+              <span>💬</span>
+              <span className="hidden xl:inline">دردشة الفريق والـ Bot</span>
+              {staffChatCount > 0 && (
+                <span className="text-[10px] bg-sky-500 text-white px-1.5 py-0.2 rounded-full font-mono font-bold">
+                  {staffChatCount}
                 </span>
               )}
             </button>

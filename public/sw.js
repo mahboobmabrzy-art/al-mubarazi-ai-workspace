@@ -1,5 +1,5 @@
 /**
- * Service Worker - المبرزي للبصريات والسمعيات
+ * Service Worker - صدى للبصريات والسمعيات
  * Self-healing cache purge & safe offline sync
  */
 

@@ -52,6 +52,7 @@ interface SuppliersViewProps {
   onUpdateLabOrderStatus?: (orderId: string, newStatus: LabOrderStatus) => void;
   onOpenNewLabOrder?: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onNavigateToSettings?: () => void;
   activeBranchName?: string;
 }
 
@@ -73,6 +74,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onUpdateLabOrderStatus,
   onOpenNewLabOrder,
   onShowToast,
+  onNavigateToSettings,
   activeBranchName
 }) => {
   const [activeTab, setActiveTab] = useState<'suppliers' | 'external_orders' | 'invoices'>('suppliers');
@@ -82,7 +84,6 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [selectedLabOrderForPrint, setSelectedLabOrderForPrint] = useState<ExternalLabOrder | null>(null);
 
   // Modals
-  const [showAddSupplierModal, setShowAddSupplierModal] = useState(false);
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierItem | null>(null);
@@ -101,15 +102,6 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     date: string;
     notes?: string;
   } | null>(null);
-
-  // Supplier Form State
-  const [supName, setSupName] = useState('');
-  const [supCompany, setSupCompany] = useState('');
-  const [supCategory, setSupCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
-  const [supPhone, setSupPhone] = useState('');
-  const [supCity, setSupCity] = useState('صنعاء');
-  const [supBalance, setSupBalance] = useState<number>(0);
-  const [supNotes, setSupNotes] = useState('');
 
   // Supply Invoice Form State with editable date
   const [invSupplierId, setInvSupplierId] = useState(suppliers[0]?.id || '');
@@ -207,33 +199,6 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     const message = `مرحباً أستاذ/ة: ${order.patientName} الكريم 🌸\n\nنود إفادتكم من *${center.name}* (${center.address}) بخصوص طلبيتكم لتصنيع: *${order.lensType}*:\n\n📌 رقم أمر التشغيل: *${order.orderNumber}*\n📌 حالة الطلبية الحالية: *${order.status}*\n📅 موعد التسليم المحدد: *${order.expectedDeliveryDate}*\n\n💰 الحساب المالي:\n• إجمالي الطلبية: ${order.priceYER.toLocaleString()} ر.ي\n• الواصل: ${order.paidYER.toLocaleString()} ر.ي\n• المتبقي: ${order.remainingYER.toLocaleString()} ر.ي\n\nنحرص على دقة فحصكم وتسليمكم في الموعد بدون أي تأخير.\nللاستفسار: ${center.phone}`;
     window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank');
     onShowToast(`تم فتح واتساب لإرسال إشعار متابعة الطلبية للعميل ${order.patientName}`, 'info');
-  };
-
-  const handleCreateSupplier = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supName.trim() || !supCompany.trim()) return;
-
-    const newSup: SupplierItem = {
-      id: `sup-${Date.now()}`,
-      name: supName.trim(),
-      company: supCompany.trim(),
-      category: supCategory,
-      phone: supPhone.trim() || center.phone,
-      city: supCity.trim() || 'صنعاء',
-      balanceDueYER: supBalance,
-      notes: supNotes.trim() || undefined
-    };
-
-    onAddSupplier(newSup);
-    onShowToast(`تمت إضافة المورد ${newSup.name} بنجاح`, 'success');
-    setShowAddSupplierModal(false);
-
-    // Reset Form
-    setSupName('');
-    setSupCompany('');
-    setSupPhone('');
-    setSupBalance(0);
-    setSupNotes('');
   };
 
   const handlePaySupplier = (e: React.FormEvent) => {
@@ -358,13 +323,17 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </button>
           )}
 
-          <button
-            onClick={() => setShowAddSupplierModal(true)}
-            className="min-h-[46px] px-3.5 py-2 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-2xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg shadow-sky-900/30 transition cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>إضافة مورد جديد</span>
-          </button>
+          {onNavigateToSettings && currentUserRole === 'admin' && (
+            <button
+              type="button"
+              onClick={onNavigateToSettings}
+              className="min-h-[46px] px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
+              title="إضافة وتعديل الموردين حصرياً من مركز الإعدادات"
+            >
+              <span>⚙️</span>
+              <span>دليل الموردين (من الإعدادات)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -462,13 +431,15 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
               <p className="text-xs text-slate-500">
                 أضف موردي العدسات والإطارات والسماعات لتتبع المشتريات والأرصدة المستحقة.
               </p>
-              <button
-                onClick={() => setShowAddSupplierModal(true)}
-                className="mt-2 min-h-[44px] py-2 px-5 rounded-2xl bg-sky-600 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة مورد الآن</span>
-              </button>
+              {onNavigateToSettings && currentUserRole === 'admin' && (
+                <button
+                  type="button"
+                  onClick={onNavigateToSettings}
+                  className="mt-2 min-h-[44px] py-2 px-5 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>⚙️ إضافة الموردين حصرياً من مركز الإعدادات</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
@@ -900,119 +871,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </div>
       )}
 
-      {/* MODAL 1: ADD SUPPLIER */}
-      <Modal
-        isOpen={showAddSupplierModal}
-        onClose={() => setShowAddSupplierModal(false)}
-        title="إضافة مورد / معمل جديد"
-        subtitle="تسجيل بيانات مورد العدسات أو الإطارات أو السماعات"
-        icon={<Truck className="w-4 h-4 text-sky-400" />}
-        maxWidth="md"
-      >
-        <form onSubmit={handleCreateSupplier} className="space-y-3.5 text-right text-xs">
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">اسم المسؤول / المندوب:</label>
-            <input
-              type="text"
-              required
-              value={supName}
-              onChange={(e) => setSupName(e.target.value)}
-              placeholder="مثال: فؤاد الشامي"
-              className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">اسم المؤسسة أو الشركة أو المعمل:</label>
-            <input
-              type="text"
-              required
-              value={supCompany}
-              onChange={(e) => setSupCompany(e.target.value)}
-              placeholder="مثال: معمل صنعاء الرقمي لقص وتصليب العدسات"
-              className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">صنف البضاعة / التوريد:</label>
-              <select
-                value={supCategory}
-                onChange={(e) => setSupCategory(e.target.value as any)}
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer text-sm"
-              >
-                <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
-                <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">رقم الهاتف:</label>
-              <input
-                type="tel"
-                value={supPhone}
-                onChange={(e) => setSupPhone(e.target.value)}
-                placeholder="770000000"
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">المدينة / المقر:</label>
-              <input
-                type="text"
-                value={supCity}
-                onChange={(e) => setSupCity(e.target.value)}
-                placeholder="صنعاء - التحرير"
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">الرصيد الافتتاحي المستحق (ر.ي):</label>
-              <NumericInput
-                min={0}
-                value={supBalance}
-                onValueChange={setSupBalance}
-                placeholder="0"
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">ملاحظات وشروط الدفع:</label>
-            <textarea
-              rows={2}
-              value={supNotes}
-              onChange={(e) => setSupNotes(e.target.value)}
-              placeholder="شروط السداد، مدة التسليم، كفالة البضاعة..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
-            />
-          </div>
-
-          <div className="flex gap-2 pt-3 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={() => setShowAddSupplierModal(false)}
-              className="min-h-[46px] py-2.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-2xl transition cursor-pointer text-xs"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="flex-1 min-h-[46px] py-2.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white font-bold rounded-2xl shadow-lg transition hover:from-sky-500 cursor-pointer text-xs sm:text-sm active:scale-98"
-            >
-              حفظ المورد
-            </button>
-          </div>
-        </form>
-      </Modal>
+      {/* Supplier creation is strictly handled in centralized Settings */}
 
       {/* MODAL 2: NEW SUPPLY INVOICE (تسجيل فاتورة توريد / مشتريات) */}
       <Modal

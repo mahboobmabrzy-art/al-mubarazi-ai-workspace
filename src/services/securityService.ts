@@ -1,6 +1,6 @@
 /**
  * securityService.ts
- * نظام حماية الصلاحيات والأمان والرقابة المالية (المبرزي للبصريات والسمعيات)
+ * نظام حماية الصلاحيات والأمان والرقابة المالية (صدى للبصريات والسمعيات)
  * Role-Based Access Control (RBAC), Supervisor PIN verification, and Audit Logging
  */
 

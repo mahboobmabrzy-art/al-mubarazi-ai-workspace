@@ -114,10 +114,16 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   // Send WhatsApp notification for lab order
   const handleSendLabOrderNotification = (order: ExternalLabOrder) => {
     const rawPhone = order.patientPhone?.replace(/\D/g, '') || '';
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : '967770375650';
+    const centerRaw = (center.whatsapp || center.phone || '').replace(/\D/g, '');
+    const centerWa = centerRaw.startsWith('967') ? centerRaw : centerRaw ? `967${centerRaw}` : '';
+    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : centerWa;
+    if (!targetPhone) {
+      onShowToast('لا يوجد رقم واتساب مسجل للعميل أو للمركز في الإعدادات', 'error');
+      return;
+    }
 
     const msg = `مرحباً أستاذ/ة: ${order.patientName} الكريم 🌸
-نود إبلاغكم من *${center.name}* (صنعاء - شارع الزبيري) بخصوص طلبيتكم رقم *${order.orderNumber}* لتصنيع (*${order.lensType}*):
+نود إبلاغكم من *${center.name}* (${center.address || 'صنعاء'}) بخصوص طلبيتكم رقم *${order.orderNumber}* لتصنيع (*${order.lensType}*):
 
 📌 الحالة الحالية: *${order.status}*
 📅 موعد التسليم المقرر: *${order.expectedDeliveryDate}*
@@ -133,17 +139,23 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   // Direct WhatsApp Reminder for Overdue Customer
   const handleSendReminder = (inv: InvoiceRecord) => {
     const rawPhone = inv.customerPhone?.replace(/\D/g, '') || '';
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : '967770375650';
+    const centerRaw = (center.whatsapp || center.phone || '').replace(/\D/g, '');
+    const centerWa = centerRaw.startsWith('967') ? centerRaw : centerRaw ? `967${centerRaw}` : '';
+    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : centerWa;
+    if (!targetPhone) {
+      onShowToast('لا يوجد رقم واتساب مسجل للعميل أو للمركز في الإعدادات', 'error');
+      return;
+    }
 
     const msg = `الأخ/الأخت: ${inv.customerName} المحترم/ة 🌸
-تحية طيبة من إدارة *${center.name}* (صنعاء - شارع الزبيري).
+تحية طيبة من إدارة *${center.name}* (${center.address || 'صنعاء'}).
 
 نود تذكيركم بلطف بموعد استحقاق الدفعة المتبقية عن فاتورة رقم *${inv.invoiceNumber}*:
 • إجمالي الفاتورة: ${inv.totalYER.toLocaleString()} ر.ي
 • المبلغ المتبقي المستحق: *${inv.remainingYER.toLocaleString()} ر.ي*
 • تاريخ الاستحقاق: ${inv.dueDate || 'مستحق حالياً'}
 
-نقدر دوماً تعاونكم وثقتكم بنا. لأي استفسار أو تحويل بنكي/كريمي يرجى التواصل معنا على الرقم 967770375650.`;
+نقدر دوماً تعاونكم وثقتكم بنا. لأي استفسار أو تحويل بنكي/كريمي يرجى التواصل معنا على الرقم ${center.whatsapp || center.phone}.`;
 
     const encoded = encodeURIComponent(msg);
     window.open(`https://wa.me/${targetPhone}?text=${encoded}`, '_blank');

@@ -14,6 +14,7 @@ import {
   Building2,
   FolderTree
 } from 'lucide-react';
+import { storageService } from '../../services/storageService';
 
 export interface SalesStaffPermissions {
   // Tab 1: إدخال الفواتير
@@ -58,9 +59,10 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   onClose,
   currentPermissions = DEFAULT_SALES_PERMISSIONS,
   onSavePermissions,
-  staffName = 'موظف المبيعات (المبرزي للبصريات والسمعيات)',
+  staffName = 'موظف المبيعات',
   isManager
 }) => {
+  const liveCenter = storageService.getCenterInfo();
   const [activeTab, setActiveTab] = useState<'invoices' | 'vouchers' | 'daily_movement'>('invoices');
   const [perms, setPerms] = useState<SalesStaffPermissions>(currentPermissions);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -198,7 +200,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
           {activeTab === 'invoices' && (
             <div className="space-y-3 animate-in fade-in">
               <div className="text-xs text-slate-400 mb-2">
-                تحديد نطاق تدفق عمل فواتير المبيعات الخاصة بموظف المبيعات لمركز المبرزي:
+                تحديد نطاق تدفق عمل فواتير المبيعات الخاصة بموظف المبيعات لـ {liveCenter.shortName || liveCenter.name}:
               </div>
 
               {/* Perm 1: إدخال بيانات الفاتورة فقط */}
@@ -337,7 +339,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
                 />
                 <div className="flex-1">
                   <div className="font-bold text-white text-xs sm:text-sm flex items-center justify-between">
-                    <span>مشاركة السند رسمياً عبر الواتساب (967770375650)</span>
+                    <span>مشاركة السند رسمياً عبر الواتساب ({liveCenter.whatsapp || liveCenter.phone})</span>
                     <span className={`text-[10px] px-2 py-0.5 rounded-full ${perms.canShareVoucherWhatsapp ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
                       {perms.canShareVoucherWhatsapp ? 'مفعل' : 'معطل'}
                     </span>

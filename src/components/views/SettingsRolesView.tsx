@@ -34,15 +34,26 @@ import {
   SupplierItem,
   CustomerGroupItem,
   CurrencyCode,
-  CurrencyConfig
+  CurrencyConfig,
+  OpticalCatalogSettings,
+  ThermalPrinterConfig,
+  InsuranceCompanyItem
 } from '../../types';
+import { DEFAULT_OPTICAL_CATALOG, DEFAULT_PRINTER_CONFIG } from '../../data/mockData';
 import {
   SalesPermissionsModal,
   SalesStaffPermissions,
   DEFAULT_SALES_PERMISSIONS
 } from '../modals/SalesPermissionsModal';
 
-export type SettingsSubTab = 'roles' | 'tills_banks' | 'customer_groups' | 'staff' | 'suppliers' | 'expenses_cats';
+export type SettingsSubTab =
+  | 'roles'
+  | 'tills_banks'
+  | 'customer_groups'
+  | 'staff'
+  | 'suppliers'
+  | 'expenses_cats'
+  | 'optical_printer';
 
 interface SettingsRolesViewProps {
   center: CenterInfo;
@@ -59,6 +70,13 @@ interface SettingsRolesViewProps {
   expenseCategories?: ExpenseCategoryItem[];
   currencies?: CurrencyConfig[];
   onAddBranch?: (b: BranchItem) => void;
+  onAddBranchWithLinks?: (payload: {
+    branch: BranchItem;
+    cashTill: CashTillItem;
+    customerGroup: CustomerGroupItem;
+    managerStaff: StaffMember;
+    isExistingManager: boolean;
+  }) => void;
   onUpdateBranch?: (b: BranchItem) => void;
   onDeleteBranch?: (id: string) => void;
   onAddCashTill?: (t: CashTillItem) => void;
@@ -75,16 +93,27 @@ interface SettingsRolesViewProps {
   staff?: StaffMember[];
   onAddStaff?: (s: StaffMember) => void;
   onUpdateStaff?: (s: StaffMember) => void;
+  onDeleteStaff?: (id: string) => void;
   // Suppliers
   suppliers?: SupplierItem[];
   onAddSupplier?: (s: SupplierItem) => void;
+  onUpdateSupplier?: (s: SupplierItem) => void;
   onDeleteSupplier?: (id: string) => void;
   // Customer Groups
   customerGroups?: CustomerGroupItem[];
   onAddCustomerGroup?: (g: CustomerGroupItem) => void;
   onUpdateCustomerGroup?: (g: CustomerGroupItem) => void;
   onDeleteCustomerGroup?: (id: string) => void;
+  // Optical Catalog & Local Printer Settings
+  opticalCatalog?: OpticalCatalogSettings;
+  onUpdateOpticalCatalog?: (c: OpticalCatalogSettings) => void;
+  printerSettings?: ThermalPrinterConfig;
+  onUpdatePrinterSettings?: (p: ThermalPrinterConfig) => void;
   onOpenAttendanceView?: () => void;
+  insuranceCompanies?: InsuranceCompanyItem[];
+  onAddInsuranceCompany?: (c: InsuranceCompanyItem) => void;
+  onUpdateInsuranceCompany?: (c: InsuranceCompanyItem) => void;
+  onDeleteInsuranceCompany?: (id: string) => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -104,6 +133,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     { code: 'USD', name: 'دولار أمريكي', symbol: '$', rateToYER: 535 }
   ],
   onAddBranch,
+  onAddBranchWithLinks,
   onUpdateBranch,
   onDeleteBranch,
   onAddCashTill,
@@ -119,14 +149,24 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   staff = [],
   onAddStaff,
   onUpdateStaff,
+  onDeleteStaff,
   suppliers = [],
   onAddSupplier,
+  onUpdateSupplier,
   onDeleteSupplier,
   customerGroups = [],
   onAddCustomerGroup,
   onUpdateCustomerGroup,
   onDeleteCustomerGroup,
-  onOpenAttendanceView
+  opticalCatalog = DEFAULT_OPTICAL_CATALOG,
+  onUpdateOpticalCatalog,
+  printerSettings = DEFAULT_PRINTER_CONFIG,
+  onUpdatePrinterSettings,
+  onOpenAttendanceView,
+  insuranceCompanies = [],
+  onAddInsuranceCompany,
+  onUpdateInsuranceCompany,
+  onDeleteInsuranceCompany
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
   const subContentRef = useRef<HTMLDivElement>(null);
@@ -176,7 +216,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     return { code: 'YER' as CurrencyCode, name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1 };
   };
 
-  // Branch Modal State
+  // Branch Modal State + Mandatory 3-Part Linkage State (الصندوق + مجموعة العملاء + مدير الفرع)
   const [showBranchModal, setShowBranchModal] = useState(false);
   const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
   const [branchName, setBranchName] = useState('');
@@ -185,6 +225,24 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [branchAddress, setBranchAddress] = useState('');
   const [branchPhone, setBranchPhone] = useState(center.phone || '');
   const [branchIsMain, setBranchIsMain] = useState(false);
+
+  const [linkTillName, setLinkTillName] = useState('');
+  const [linkTillCustodian, setLinkTillCustodian] = useState('');
+  const [linkTillCurrency, setLinkTillCurrency] = useState<CurrencyCode>('YER');
+  const [linkTillBalance, setLinkTillBalance] = useState<number>(0);
+
+  const [linkGroupName, setLinkGroupName] = useState('');
+  const [linkGroupDiscount, setLinkGroupDiscount] = useState<number>(0);
+  const [linkGroupDesc, setLinkGroupDesc] = useState('');
+
+  const [linkManagerMode, setLinkManagerMode] = useState<'existing' | 'new'>('new');
+  const [linkManagerStaffId, setLinkManagerStaffId] = useState<string>(staff[0]?.id || '');
+  const [linkManagerNewName, setLinkManagerNewName] = useState('');
+  const [linkManagerNewPhone, setLinkManagerNewPhone] = useState('');
+  const [linkManagerNewSalary, setLinkManagerNewSalary] = useState<number>(220000);
+  const [editBranchTillId, setEditBranchTillId] = useState<string>('');
+  const [editBranchGroupId, setEditBranchGroupId] = useState<string>('');
+  const [editBranchManagerId, setEditBranchManagerId] = useState<string>('');
 
   // Modals state
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
@@ -243,14 +301,25 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [staffHours, setStaffHours] = useState('9:00 ص - 9:00 م');
   const [staffAdvanceLimit, setStaffAdvanceLimit] = useState<number>(60000);
 
-  // Supplier Modal State
+  // Supplier Modal State (Add + Edit)
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<SupplierItem | null>(null);
   const [supName, setSupName] = useState('');
   const [supCompany, setSupCompany] = useState('');
   const [supCategory, setSupCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
   const [supPhone, setSupPhone] = useState('');
   const [supCity, setSupCity] = useState('صنعاء - شارع الزبيري');
   const [supNotes, setSupNotes] = useState('');
+
+  // Optical Catalog & Local Thermal Printer Draft State
+  const [newOpticalItemInput, setNewOpticalItemInput] = useState('');
+  const [newOpticalTypeInput, setNewOpticalTypeInput] = useState('');
+  const [newOpticalColorInput, setNewOpticalColorInput] = useState('');
+  const [printerDraft, setPrinterDraft] = useState<ThermalPrinterConfig>(printerSettings);
+
+  useEffect(() => {
+    setPrinterDraft(printerSettings);
+  }, [printerSettings]);
 
   // Customer Group Modal State
   const [showCustomerGroupModal, setShowCustomerGroupModal] = useState(false);
@@ -259,6 +328,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [groupDesc, setGroupDesc] = useState('');
   const [groupDiscount, setGroupDiscount] = useState<number>(0);
   const [groupBranchId, setGroupBranchId] = useState<string>('all');
+  const [groupIsInsurance, setGroupIsInsurance] = useState<boolean>(false);
+  const [groupInsuranceCompanyId, setGroupInsuranceCompanyId] = useState<string>('');
+
+  // Insurance Company Modal State (Centralized Management)
+  const [showInsCompanyModal, setShowInsCompanyModal] = useState(false);
+  const [editingInsCompany, setEditingInsCompany] = useState<InsuranceCompanyItem | null>(null);
+  const [insCompName, setInsCompName] = useState('');
+  const [insCompCode, setInsCompCode] = useState('');
+  const [insCompDiscount, setInsCompDiscount] = useState<number>(15);
+  const [insCompCopay, setInsCompCopay] = useState<number>(20);
+  const [insCompPhone, setInsCompPhone] = useState('');
+  const [insCompContact, setInsCompContact] = useState('');
 
   // Expense Category Modal State
   const [showExpCatModal, setShowExpCatModal] = useState(false);
@@ -348,11 +429,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     onShowToast('تم حفظ وتحديث بيانات المركز في جميع واجهات النظام وفواتيره فوراً', 'success');
   };
 
-  // Submit Branch
+  // Submit Branch (with mandatory 3-part linkage on creation)
   const handleSaveBranch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!branchName.trim()) return;
+
     if (editingBranch && onUpdateBranch) {
+      const selectedMgr = staff.find((s) => s.id === editBranchManagerId);
       onUpdateBranch({
         ...editingBranch,
         name: branchName.trim(),
@@ -360,21 +443,131 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         city: branchCity.trim() || center.city || 'صنعاء',
         address: branchAddress.trim() || editingBranch.address,
         phone: branchPhone.trim() || center.phone,
-        isMain: branchIsMain
+        isMain: branchIsMain,
+        cashTillId: editBranchTillId || editingBranch.cashTillId,
+        customerGroupId: editBranchGroupId || editingBranch.customerGroupId,
+        managerStaffId: editBranchManagerId || editingBranch.managerStaffId,
+        managerName: selectedMgr ? selectedMgr.name : editingBranch.managerName
       });
       onShowToast(`تم تحديث الفرع: ${branchName}`, 'success');
-    } else if (onAddBranch) {
-      const newBranch: BranchItem = {
-        id: `br-${Date.now()}`,
-        name: branchName.trim(),
-        code: branchCode.trim() || `BR-${Math.floor(10 + Math.random() * 90)}`,
-        city: branchCity.trim() || center.city || 'صنعاء',
-        address: branchAddress.trim() || center.address,
-        phone: branchPhone.trim() || center.phone,
-        isMain: branchIsMain
-      };
-      onAddBranch(newBranch);
+      setShowBranchModal(false);
+      setEditingBranch(null);
+      return;
     }
+
+    // Validate mandatory 3-part linkage for new branch
+    const cleanTillName = linkTillName.trim() || `صندوق كاشير ${branchName.trim()}`;
+    const cleanGroupName = linkGroupName.trim() || `عملاء ${branchName.trim()}`;
+
+    let resolvedManager: StaffMember | undefined;
+    if (linkManagerMode === 'existing') {
+      const found = staff.find((s) => s.id === linkManagerStaffId);
+      if (!found) {
+        onShowToast('يرجى اختيار مدير الفرع من الكادر أو إدخال بيانات مدير جديد', 'error');
+        return;
+      }
+      resolvedManager = {
+        ...found,
+        role: 'branch_manager',
+        roleLabel: 'مدير فرع'
+      };
+    } else {
+      if (!linkManagerNewName.trim()) {
+        onShowToast('إضافة مدير الفرع إلزامية: يرجى كتابة اسم مدير الفرع الجديد', 'error');
+        return;
+      }
+    }
+
+    const ts = Date.now();
+    const newBranchId = `br-${ts}`;
+    const newTillId = `till-${ts + 1}`;
+    const newGroupId = `grp-${ts + 2}`;
+
+    const finalManager: StaffMember = resolvedManager
+      ? {
+          ...resolvedManager,
+          branchId: newBranchId,
+          branchName: branchName.trim()
+        }
+      : {
+          id: `staff-${ts + 3}`,
+          name: linkManagerNewName.trim(),
+          role: 'branch_manager',
+          roleLabel: 'مدير فرع',
+          profession: 'مدير فرع واستشاري بصريات',
+          hireDate: new Date().toISOString().slice(0, 10),
+          branchId: newBranchId,
+          branchName: branchName.trim(),
+          phone: linkManagerNewPhone.trim() || branchPhone.trim() || center.phone,
+          salaryYER: linkManagerNewSalary,
+          baseSalaryYER: linkManagerNewSalary,
+          commissionPercentage: 3,
+          shift: 'دوام كامل',
+          workingHours: center.workingHours || '9:00 ص - 9:00 م',
+          maxAdvanceLimitYER: 80000,
+          currentAdvanceBalanceYER: 0,
+          active: true
+        };
+
+    const meta = getCurrencyMeta(linkTillCurrency);
+    const balYER = Math.round((linkTillBalance || 0) * meta.rateToYER);
+
+    const newTill: CashTillItem = {
+      id: newTillId,
+      name: cleanTillName,
+      branchId: newBranchId,
+      branchName: branchName.trim(),
+      custodianName: linkTillCustodian.trim() || finalManager.name,
+      currency: linkTillCurrency,
+      currentBalanceYER: balYER,
+      openingBalanceInCurrency: linkTillBalance || 0,
+      currentBalanceInCurrency: linkTillBalance || 0,
+      currencyBalances: { [linkTillCurrency]: linkTillBalance || 0 }
+    };
+
+    const newGroup: CustomerGroupItem = {
+      id: newGroupId,
+      name: cleanGroupName,
+      branchId: newBranchId,
+      branchName: branchName.trim(),
+      discountPercentage: linkGroupDiscount || 0,
+      description: linkGroupDesc.trim() || `مجموعة عملاء ${branchName.trim()}`
+    };
+
+    const newBranch: BranchItem = {
+      id: newBranchId,
+      name: branchName.trim(),
+      code: branchCode.trim() || `BR-${Math.floor(10 + Math.random() * 90)}`,
+      city: branchCity.trim() || center.city || 'صنعاء',
+      address: branchAddress.trim() || center.address,
+      phone: branchPhone.trim() || center.phone,
+      isMain: branchIsMain,
+      cashTillId: newTillId,
+      customerGroupId: newGroupId,
+      managerStaffId: finalManager.id,
+      managerName: finalManager.name
+    };
+
+    if (onAddBranchWithLinks) {
+      onAddBranchWithLinks({
+        branch: newBranch,
+        cashTill: newTill,
+        customerGroup: newGroup,
+        managerStaff: finalManager,
+        isExistingManager: linkManagerMode === 'existing'
+      });
+    } else if (onAddBranch) {
+      onAddBranch(newBranch);
+      onAddCashTill?.(newTill);
+      onAddCustomerGroup?.(newGroup);
+      if (linkManagerMode === 'existing') {
+        onUpdateStaff?.(finalManager);
+      } else {
+        onAddStaff?.(finalManager);
+      }
+      onShowToast(`تمت إضافة الفرع (${newBranch.name}) وربطه بالصندوق والمجموعة ومدير الفرع`, 'success');
+    }
+
     setShowBranchModal(false);
     setEditingBranch(null);
   };
@@ -549,11 +742,21 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     setEditingStaff(null);
   };
 
-  // Submit Supplier
+  // Submit Supplier (Add & Edit)
   const handleSaveSupplier = (e: React.FormEvent) => {
     e.preventDefault();
     if (!supName.trim()) return;
-    if (onAddSupplier) {
+    if (editingSupplier && onUpdateSupplier) {
+      onUpdateSupplier({
+        ...editingSupplier,
+        name: supName.trim(),
+        company: supCompany.trim() || supName.trim(),
+        category: supCategory,
+        phone: supPhone.trim() || editingSupplier.phone,
+        city: supCity.trim() || editingSupplier.city,
+        notes: supNotes.trim()
+      });
+    } else if (onAddSupplier) {
       const newSup: SupplierItem = {
         id: `sup-${Date.now()}`,
         name: supName.trim(),
@@ -568,6 +771,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onShowToast(`تمت إضافة المورد الجديد: ${newSup.name}`, 'success');
     }
     setShowSupplierModal(false);
+    setEditingSupplier(null);
     setSupName('');
     setSupCompany('');
     setSupPhone('');
@@ -605,6 +809,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (!groupName.trim()) return;
     const b = branches.find((item) => item.id === groupBranchId);
+    const insComp = groupIsInsurance
+      ? insuranceCompanies.find((c) => c.id === groupInsuranceCompanyId)
+      : undefined;
+
     if (editingCustomerGroup && onUpdateCustomerGroup) {
       onUpdateCustomerGroup({
         ...editingCustomerGroup,
@@ -612,7 +820,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         branchId: groupBranchId,
         branchName: groupBranchId === 'all' ? 'كافة الفروع' : (b ? b.name : 'كافة الفروع'),
         discountPercentage: groupDiscount,
-        description: groupDesc.trim() || 'فئة عملاء معتمدة'
+        description: groupDesc.trim() || 'فئة عملاء معتمدة',
+        isInsuranceGroup: groupIsInsurance,
+        insuranceCompanyId: insComp?.id,
+        insuranceCompanyName: insComp?.name
       });
       onShowToast(`تم تحديث فئة العملاء: ${groupName}`, 'success');
     } else if (onAddCustomerGroup) {
@@ -622,7 +833,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         branchId: groupBranchId,
         branchName: groupBranchId === 'all' ? 'كافة الفروع' : (b ? b.name : 'كافة الفروع'),
         discountPercentage: groupDiscount,
-        description: groupDesc.trim() || 'فئة عملاء معتمدة'
+        description: groupDesc.trim() || 'فئة عملاء معتمدة',
+        isInsuranceGroup: groupIsInsurance,
+        insuranceCompanyId: insComp?.id,
+        insuranceCompanyName: insComp?.name
       };
       onAddCustomerGroup(newG);
       onShowToast(`تمت إضافة فئة العملاء الجديدة: ${newG.name}`, 'success');
@@ -633,6 +847,48 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     setGroupDesc('');
     setGroupDiscount(0);
     setGroupBranchId('all');
+    setGroupIsInsurance(false);
+    setGroupInsuranceCompanyId('');
+  };
+
+  // Submit Insurance Company
+  const handleSaveInsCompany = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!insCompName.trim()) return;
+    if (editingInsCompany && onUpdateInsuranceCompany) {
+      onUpdateInsuranceCompany({
+        ...editingInsCompany,
+        name: insCompName.trim(),
+        code: insCompCode.trim() || editingInsCompany.code,
+        defaultDiscountPercentage: insCompDiscount,
+        defaultCopayPercentage: insCompCopay,
+        phone: insCompPhone.trim() || undefined,
+        contactPerson: insCompContact.trim() || undefined
+      });
+      onShowToast(`تم تحديث شركة التأمين: ${insCompName}`, 'success');
+    } else if (onAddInsuranceCompany) {
+      const created: InsuranceCompanyItem = {
+        id: `ins-${Date.now()}`,
+        name: insCompName.trim(),
+        code: insCompCode.trim() || `INS-${Math.floor(100 + Math.random() * 900)}`,
+        defaultDiscountPercentage: insCompDiscount,
+        defaultCopayPercentage: insCompCopay,
+        phone: insCompPhone.trim() || undefined,
+        contactPerson: insCompContact.trim() || undefined,
+        address: center.city || 'صنعاء',
+        active: true
+      };
+      onAddInsuranceCompany(created);
+      onShowToast(`تمت إضافة شركة التأمين: ${created.name}`, 'success');
+    }
+    setShowInsCompanyModal(false);
+    setEditingInsCompany(null);
+    setInsCompName('');
+    setInsCompCode('');
+    setInsCompDiscount(15);
+    setInsCompCopay(20);
+    setInsCompPhone('');
+    setInsCompContact('');
   };
 
   // Submit Till Variance
@@ -667,15 +923,16 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           </div>
         </div>
 
-        {/* 6 Distinct Sub-Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-2 pt-3">
+        {/* 7 Centralized Control Sub-Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2 pt-3">
           {[
-            { id: 'roles', label: '🛡️ الصلاحيات والمركز', short: 'الصلاحيات' },
-            { id: 'tills_banks', label: '🏦 الصناديق والبنوك', short: 'الصناديق/البنوك' },
-            { id: 'customer_groups', label: '👥 فئات ومجموعات العملاء', short: 'فئات العملاء' },
-            { id: 'staff', label: '👨‍💼 الموظفون والكوادر', short: 'الموظفون' },
-            { id: 'suppliers', label: '🚚 دليل الموردين', short: 'الموردون' },
-            { id: 'expenses_cats', label: '🏷️ بنود المصروفات', short: 'بنود المصروفات' }
+            { id: 'roles', label: '🛡️ الصلاحيات والمركز' },
+            { id: 'tills_banks', label: '🏦 الصناديق والبنوك' },
+            { id: 'customer_groups', label: '👥 فئات العملاء' },
+            { id: 'staff', label: '👨‍💼 الموظفون والكوادر' },
+            { id: 'suppliers', label: '🚚 دليل الموردين' },
+            { id: 'expenses_cats', label: '🏷️ بنود المصروفات' },
+            { id: 'optical_printer', label: '🖨️ الأصناف والطابعة' }
           ].map((tab) => {
             const isSelected = activeSubTab === tab.id;
             return (
@@ -683,7 +940,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectSubTab(tab.id as SettingsSubTab)}
-                className={`min-h-[48px] py-2 px-2 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 text-center touch-manipulation select-none ${
+                className={`min-h-[48px] py-2 px-2 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 text-center touch-manipulation select-none ${
                   isSelected
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-300/40'
                     : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700/80'
@@ -881,7 +1138,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 </div>
               </div>
 
-              {onAddBranch && (
+              {(onAddBranchWithLinks || onAddBranch) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -892,18 +1149,36 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setBranchAddress(center.address || '');
                     setBranchPhone(center.phone || '');
                     setBranchIsMain(false);
+                    setLinkTillName('');
+                    setLinkTillCustodian('');
+                    setLinkTillCurrency('YER');
+                    setLinkTillBalance(0);
+                    setLinkGroupName('');
+                    setLinkGroupDiscount(0);
+                    setLinkGroupDesc('');
+                    setLinkManagerMode(staff.length > 0 ? 'existing' : 'new');
+                    setLinkManagerStaffId(staff[0]?.id || '');
+                    setLinkManagerNewName('');
+                    setLinkManagerNewPhone('');
+                    setLinkManagerNewSalary(220000);
                     setShowBranchModal(true);
                   }}
                   className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>+ إضافة فرع</span>
+                  <span>+ إضافة فرع (مع الربط الإلزامي)</span>
                 </button>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {branches.map((b) => (
+              {branches.map((b) => {
+                const linkedTill = cashTills.find((t) => t.id === b.cashTillId || t.branchId === b.id);
+                const linkedGroup = customerGroups.find((g) => g.id === b.customerGroupId || g.branchId === b.id);
+                const linkedManager = staff.find(
+                  (s) => s.id === b.managerStaffId || (s.branchId === b.id && s.role === 'branch_manager')
+                );
+                return (
                 <div
                   key={b.id}
                   className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2"
@@ -916,6 +1191,29 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     {b.isMain && <Badge variant="sky">رئيسي</Badge>}
                   </div>
                   <p className="text-[11px] text-slate-400 truncate">{b.address}</p>
+
+                  {/* 3-Part Linkage Summary */}
+                  <div className="bg-slate-900/70 p-2 rounded-xl border border-slate-800/80 space-y-1 text-[10px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">💵 الصندوق:</span>
+                      <span className="text-emerald-300 font-bold truncate max-w-[150px]">
+                        {linkedTill?.name || 'غير مرتبط'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">👥 مجموعة العملاء:</span>
+                      <span className="text-sky-300 font-bold truncate max-w-[150px]">
+                        {linkedGroup?.name || 'كافة العملاء'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">👔 مدير الفرع:</span>
+                      <span className="text-amber-300 font-bold truncate max-w-[150px]">
+                        {b.managerName || linkedManager?.name || 'غير معين'}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/70">
                     <span className="font-mono">{b.phone}</span>
                     <div className="flex items-center gap-1">
@@ -930,6 +1228,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             setBranchAddress(b.address);
                             setBranchPhone(b.phone);
                             setBranchIsMain(!!b.isMain);
+                            setEditBranchTillId(b.cashTillId || linkedTill?.id || '');
+                            setEditBranchGroupId(b.customerGroupId || linkedGroup?.id || '');
+                            setEditBranchManagerId(b.managerStaffId || linkedManager?.id || '');
                             setShowBranchModal(true);
                           }}
                           className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
@@ -958,7 +1259,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -1299,18 +1601,26 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   setGroupDesc('');
                   setGroupDiscount(0);
                   setGroupBranchId('all');
+                  setGroupIsInsurance(false);
+                  setGroupInsuranceCompanyId(insuranceCompanies[0]?.id || '');
                   setShowCustomerGroupModal(true);
                 }}
                 className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ إضافة فئة عملاء جديدة</span>
+                <span>+ إضافة فئة عملاء / تأمين</span>
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {customerGroups.map((grp) => {
-                const isInsurance = grp.name.includes('تأمين') || grp.name.includes('المتخصصه') || grp.id === 'grp-insurance' || grp.id === 'grp-insurance-specialized';
+                const isInsurance = Boolean(
+                  grp.isInsuranceGroup ||
+                  grp.name.includes('تأمين') ||
+                  grp.name.includes('المتخصصه') ||
+                  grp.id === 'grp-insurance' ||
+                  grp.id === 'grp-insurance-specialized'
+                );
                 return (
                   <div
                     key={grp.id}
@@ -1320,7 +1630,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         : 'border-slate-800 hover:border-sky-500/40'
                     }`}
                   >
-                    <div className="flex items-start justify-between">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
                         <h4 className="font-bold text-white text-sm flex items-center gap-1.5">
                           {isInsurance ? <span>🛡️</span> : <span>👥</span>}
@@ -1328,12 +1638,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         </h4>
                         <p className="text-[11px] text-slate-400 mt-0.5">{grp.branchName || 'كافة الفروع'}</p>
                       </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
                         isInsurance
                           ? 'bg-teal-500/15 text-teal-300 border border-teal-500/30'
                           : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                       }`}>
-                        {isInsurance ? 'فئة تأمين' : 'تجزئة'}
+                        {isInsurance ? 'تأمين الفرع' : 'تجزئة'}
                       </span>
                     </div>
 
@@ -1344,6 +1654,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           {grp.discountPercentage || 0}%
                         </span>
                       </div>
+                      {isInsurance && grp.insuranceCompanyName && (
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-slate-400">شركة التأمين:</span>
+                          <span className="text-teal-300 font-bold truncate max-w-[140px]">
+                            {grp.insuranceCompanyName}
+                          </span>
+                        </div>
+                      )}
                       {grp.description && (
                         <p className="text-[11px] text-slate-300 line-clamp-2 pt-0.5 border-t border-slate-800/60">
                           {grp.description}
@@ -1362,6 +1680,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             setGroupDesc(grp.description || '');
                             setGroupDiscount(grp.discountPercentage || 0);
                             setGroupBranchId(grp.branchId || 'all');
+                            setGroupIsInsurance(isInsurance);
+                            setGroupInsuranceCompanyId(grp.insuranceCompanyId || insuranceCompanies[0]?.id || '');
                             setShowCustomerGroupModal(true);
                           }}
                           className="p-1 hover:text-amber-400 text-slate-400 cursor-pointer"
@@ -1394,6 +1714,114 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Centralized Insurance Companies Manager */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🛡️</span>
+                <div>
+                  <h3 className="font-bold text-white text-base">شركات وهيئات التأمين الطبي المعتمدة ({insuranceCompanies.length})</h3>
+                  <p className="text-xs text-slate-400">
+                    إدارة مركزية لشركات التأمين ونسب الخصم والتحمّل المتعاقد عليها في كافة الفروع
+                  </p>
+                </div>
+              </div>
+
+              {onAddInsuranceCompany && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingInsCompany(null);
+                    setInsCompName('');
+                    setInsCompCode('');
+                    setInsCompDiscount(15);
+                    setInsCompCopay(20);
+                    setInsCompPhone('');
+                    setInsCompContact('');
+                    setShowInsCompanyModal(true);
+                  }}
+                  className="py-1.5 px-3.5 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ إضافة شركة تأمين</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {insuranceCompanies.map((comp) => (
+                <div
+                  key={comp.id}
+                  className="p-3.5 rounded-2xl bg-slate-950 border border-teal-500/25 hover:border-teal-400/60 transition space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-bold text-white text-sm">{comp.name}</h4>
+                      <span className="font-mono text-[10px] text-sky-400">{comp.code}</span>
+                    </div>
+                    <Badge variant="emerald">معتمدة</Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+                    <div>
+                      <span className="text-slate-400 block">الخصم الافتراضي:</span>
+                      <span className="font-mono font-bold text-rose-400">{comp.defaultDiscountPercentage}%</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">تحمّل المريض:</span>
+                      <span className="font-mono font-bold text-amber-400">{comp.defaultCopayPercentage}%</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1">
+                    <span className="truncate">{comp.contactPerson || comp.phone || 'تعاقد عام'}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onUpdateInsuranceCompany && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingInsCompany(comp);
+                            setInsCompName(comp.name);
+                            setInsCompCode(comp.code);
+                            setInsCompDiscount(comp.defaultDiscountPercentage);
+                            setInsCompCopay(comp.defaultCopayPercentage);
+                            setInsCompPhone(comp.phone || '');
+                            setInsCompContact(comp.contactPerson || '');
+                            setShowInsCompanyModal(true);
+                          }}
+                          className="p-1 hover:text-amber-400 text-slate-400 cursor-pointer"
+                          title="تعديل شركة التأمين"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteInsuranceCompany && insuranceCompanies.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'حذف شركة التأمين',
+                              itemName: comp.name,
+                              warningText: 'سيتم إزالة الشركة من القوائم المنسدلة للتأمين. هل أنت متأكد؟',
+                              onConfirm: () => {
+                                onDeleteInsuranceCompany(comp.id);
+                                onShowToast('تم حذف شركة التأمين', 'info');
+                              }
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
+                          title="حذف الشركة"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -1486,29 +1914,48 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
                     <span>هاتف: {s.phone}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingStaff(s);
-                        setStaffName(s.name);
-                        setStaffProfession(s.profession || s.roleLabel);
-                        setStaffHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
-                        setStaffCommissionPercentage(s.commissionPercentage ?? 0);
-                        setStaffRole(s.role);
-                        setStaffRoleLabel(s.roleLabel);
-                        setStaffBranchId(s.branchId);
-                        setStaffPhone(s.phone);
-                        setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
-                        setStaffShift(s.shift);
-                        setStaffHours(s.workingHours);
-                        setStaffAdvanceLimit(s.maxAdvanceLimitYER);
-                        setShowStaffModal(true);
-                      }}
-                      className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
-                      title="تعديل الموظف"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStaff(s);
+                          setStaffName(s.name);
+                          setStaffProfession(s.profession || s.roleLabel);
+                          setStaffHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
+                          setStaffCommissionPercentage(s.commissionPercentage ?? 0);
+                          setStaffRole(s.role);
+                          setStaffRoleLabel(s.roleLabel);
+                          setStaffBranchId(s.branchId);
+                          setStaffPhone(s.phone);
+                          setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
+                          setStaffShift(s.shift);
+                          setStaffHours(s.workingHours);
+                          setStaffAdvanceLimit(s.maxAdvanceLimitYER);
+                          setShowStaffModal(true);
+                        }}
+                        className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
+                        title="تعديل الموظف"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      {onDeleteStaff && staff.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف الموظف',
+                              itemName: s.name,
+                              warningText: 'سيتم إزالة هذا الموظف من الكادر والقوائم المنسدلة فوراً.',
+                              onConfirm: () => onDeleteStaff(s.id)
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
+                          title="حذف الموظف"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1535,9 +1982,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setEditingSupplier(null);
                   setSupName('');
                   setSupCompany('');
+                  setSupCategory('عدسات طبية ورقمية');
                   setSupPhone('');
+                  setSupCity('صنعاء - شارع الزبيري');
                   setSupNotes('');
                   setShowSupplierModal(true);
                 }}
@@ -1579,26 +2029,47 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
                     <span>هاتف: {sup.phone}</span>
-                    {onDeleteSupplier && suppliers.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({
-                            title: 'تأكيد حذف المورد',
-                            itemName: `${sup.name} (${sup.company})`,
-                            warningText: 'سيتم إزالة المورد من الدليل المعتمد. هل ترغب بالاستمرار؟',
-                            onConfirm: () => {
-                              onDeleteSupplier(sup.id);
-                              onShowToast('تم حذف المورد بنجاح', 'info');
-                            }
-                          })
-                        }
-                        className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
-                        title="حذف المورد"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {onUpdateSupplier && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSupplier(sup);
+                            setSupName(sup.name);
+                            setSupCompany(sup.company);
+                            setSupCategory(sup.category);
+                            setSupPhone(sup.phone);
+                            setSupCity(sup.city);
+                            setSupNotes(sup.notes || '');
+                            setShowSupplierModal(true);
+                          }}
+                          className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
+                          title="تعديل المورد"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {onDeleteSupplier && suppliers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'تأكيد حذف المورد',
+                              itemName: `${sup.name} (${sup.company})`,
+                              warningText: 'سيتم إزالة المورد من الدليل المعتمد. هل ترغب بالاستمرار؟',
+                              onConfirm: () => {
+                                onDeleteSupplier(sup.id);
+                                onShowToast('تم حذف المورد بنجاح', 'info');
+                              }
+                            })
+                          }
+                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
+                          title="حذف المورد"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1688,13 +2159,336 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           </div>
         </div>
       )}
+      {/* ========================================================= */}
+      {/* 6. CENTRAL OPTICAL LISTS & LOCAL THERMAL PRINTER SETTINGS */}
+      {/* ========================================================= */}
+      {activeSubTab === 'optical_printer' && (
+        <div className="space-y-5 animate-fade-in">
+          {/* Optical Invoice Dropdown Lists Management */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <span>👓</span>
+                  <span>قوائم الفاتورة البصرية (الصنف / النوع / اللون)</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  تحكم مركزي في القوائم المنسدلة الظاهرة بشاشة الطلبيات وفواتير المبيعات النقدية والأجل (دون التأمين)
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+              {/* 1. الصنف */}
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-sky-300">📦 الأصناف ({opticalCatalog.items.length})</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newOpticalItemInput}
+                    onChange={(e) => setNewOpticalItemInput(e.target.value)}
+                    placeholder="إضافة صنف جديد..."
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newOpticalItemInput.trim();
+                      if (!v || opticalCatalog.items.includes(v)) return;
+                      onUpdateOpticalCatalog?.({ ...opticalCatalog, items: [...opticalCatalog.items, v] });
+                      setNewOpticalItemInput('');
+                    }}
+                    className="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    + إضافة
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {opticalCatalog.items.map((item) => (
+                    <div key={item} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                      <span className="text-slate-200 font-semibold">{item}</span>
+                      {opticalCatalog.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOpticalCatalog?.({
+                              ...opticalCatalog,
+                              items: opticalCatalog.items.filter((x) => x !== item)
+                            })
+                          }
+                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
+                          title="حذف الصنف"
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. النوع */}
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-teal-300">🔬 الأنواع والمواصفات ({opticalCatalog.types.length})</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newOpticalTypeInput}
+                    onChange={(e) => setNewOpticalTypeInput(e.target.value)}
+                    placeholder="إضافة نوع (مثل: بلو كات)..."
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newOpticalTypeInput.trim();
+                      if (!v || opticalCatalog.types.includes(v)) return;
+                      onUpdateOpticalCatalog?.({ ...opticalCatalog, types: [...opticalCatalog.types, v] });
+                      setNewOpticalTypeInput('');
+                    }}
+                    className="px-3 py-2 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    + إضافة
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {opticalCatalog.types.map((tp) => (
+                    <div key={tp} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                      <span className="text-slate-200 font-semibold">{tp}</span>
+                      {opticalCatalog.types.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOpticalCatalog?.({
+                              ...opticalCatalog,
+                              types: opticalCatalog.types.filter((x) => x !== tp)
+                            })
+                          }
+                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
+                          title="حذف النوع"
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. اللون */}
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-amber-300">🎨 الألوان المعتمدة ({opticalCatalog.colors.length})</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newOpticalColorInput}
+                    onChange={(e) => setNewOpticalColorInput(e.target.value)}
+                    placeholder="إضافة لون جديد..."
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newOpticalColorInput.trim();
+                      if (!v || opticalCatalog.colors.includes(v)) return;
+                      onUpdateOpticalCatalog?.({ ...opticalCatalog, colors: [...opticalCatalog.colors, v] });
+                      setNewOpticalColorInput('');
+                    }}
+                    className="px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    + إضافة
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {opticalCatalog.colors.map((cl) => (
+                    <div key={cl} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
+                      <span className="text-slate-200 font-semibold">{cl}</span>
+                      {opticalCatalog.colors.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOpticalCatalog?.({
+                              ...opticalCatalog,
+                              colors: opticalCatalog.colors.filter((x) => x !== cl)
+                            })
+                          }
+                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
+                          title="حذف اللون"
+                        >
+                          🗑️
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Local Offline Thermal Cashier Printer Settings (Save Once) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <span>🖨️</span>
+                  <span>ضبط وتثبيت طابعة الكاشير الحرارية المحلية (أوفلاين بدون إنترنت)</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  تُحفظ هذه الإعدادات محلياً لمرة واحدة وتُطبق مباشرة عند طباعة أي فاتورة دون إعادة ضبط
+                </p>
+              </div>
+              <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-1 rounded-full font-bold self-start sm:self-auto">
+                🔌 جاهزة للعمل المحلي بدون إنترنت
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onUpdatePrinterSettings?.(printerDraft);
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">اسم الطابعة المحلية:</label>
+                  <input
+                    type="text"
+                    value={printerDraft.printerLabel}
+                    onChange={(e) => setPrinterDraft({ ...printerDraft, printerLabel: e.target.value })}
+                    placeholder="طابعة الكاشير الحرارية (USB / Bluetooth)"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">عرض ورق الرول الحراري:</label>
+                  <select
+                    value={printerDraft.paperWidth}
+                    onChange={(e) =>
+                      setPrinterDraft({ ...printerDraft, paperWidth: e.target.value as '80mm' | '58mm' })
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold cursor-pointer"
+                  >
+                    <option value="80mm">80mm (كاشير قياسي عريض)</option>
+                    <option value="58mm">58mm (طابعة بلوتوث / محمولة)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">حجم الخط وكثافة السطور:</label>
+                  <select
+                    value={printerDraft.fontSize}
+                    onChange={(e) =>
+                      setPrinterDraft({ ...printerDraft, fontSize: e.target.value as 'normal' | 'compact' })
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold cursor-pointer"
+                  >
+                    <option value="normal">عادي واضح (Normal)</option>
+                    <option value="compact">مضغوط لتوفير الورق (Compact)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">عدد النسخ عند الطباعة:</label>
+                  <NumericInput
+                    min={1}
+                    max={3}
+                    value={printerDraft.copies}
+                    onValueChange={(v) => setPrinterDraft({ ...printerDraft, copies: Math.min(3, Math.max(1, v || 1)) })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono text-center font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={printerDraft.autoPrintOnIssue}
+                    onChange={(e) => setPrinterDraft({ ...printerDraft, autoPrintOnIssue: e.target.checked })}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span className="font-bold text-slate-200">⚡ طباعة تلقائية فورية عند فتح السند</span>
+                </label>
+
+                <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={printerDraft.showRxMeasurements}
+                    onChange={(e) => setPrinterDraft({ ...printerDraft, showRxMeasurements: e.target.checked })}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span className="font-bold text-slate-200">👁️ طباعة جدول القياسات (SPH/CYL/IPD)</span>
+                </label>
+
+                <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={printerDraft.showLogo}
+                    onChange={(e) => setPrinterDraft({ ...printerDraft, showLogo: e.target.checked })}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span className="font-bold text-slate-200">🖼️ إظهار شعار المركز في رأس الورقة</span>
+                </label>
+
+                <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={printerDraft.showQR}
+                    onChange={(e) => setPrinterDraft({ ...printerDraft, showQR: e.target.checked })}
+                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
+                  />
+                  <span className="font-bold text-slate-200">📱 إظهار رمز QR والمتابعة</span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">عبارة تذييل السند الحراري:</label>
+                <input
+                  type="text"
+                  value={printerDraft.footerNote}
+                  onChange={(e) => setPrinterDraft({ ...printerDraft, footerNote: e.target.value })}
+                  placeholder="يرجى إبراز الفاتورة عند الاستلام — الضمان سارٍ لمدة سنة"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdatePrinterSettings?.(printerDraft);
+                    if (typeof window !== 'undefined') window.print();
+                  }}
+                  className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-xs cursor-pointer"
+                >
+                  🖨️ حفظ واختبار الطباعة الآن (أوفلاين)
+                </button>
+                <button
+                  type="submit"
+                  className="py-2.5 px-6 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs shadow-md cursor-pointer"
+                >
+                  💾 تثبيت وحفظ إعدادات الطابعة
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       </div>
 
       {/* ========================================================= */}
       {/* MODALS                                                    */}
       {/* ========================================================= */}
 
-      {/* Modal: Add/Edit Branch */}
+      {/* Modal: Add/Edit Branch (with Mandatory 3-Part Linkage on Create) */}
       {showBranchModal && (
         <Modal
           isOpen={showBranchModal}
@@ -1702,17 +2496,28 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             setShowBranchModal(false);
             setEditingBranch(null);
           }}
-          title={editingBranch ? 'تعديل بيانات الفرع' : 'إضافة فرع جديد'}
+          title={editingBranch ? 'تعديل بيانات الفرع' : 'إضافة فرع جديد (مع الربط الإلزامي)'}
           size="md"
         >
-          <form onSubmit={handleSaveBranch} className="space-y-3 text-xs">
+          <form onSubmit={handleSaveBranch} className="space-y-3.5 text-xs">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">اسم الفرع:</label>
               <input
                 type="text"
                 required
                 value={branchName}
-                onChange={(e) => setBranchName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBranchName(val);
+                  if (!editingBranch) {
+                    if (!linkTillName || linkTillName.startsWith('صندوق كاشير ')) {
+                      setLinkTillName(val ? `صندوق كاشير ${val}` : '');
+                    }
+                    if (!linkGroupName || linkGroupName.startsWith('عملاء ')) {
+                      setLinkGroupName(val ? `عملاء ${val}` : '');
+                    }
+                  }
+                }}
                 placeholder="مثال: فرع شارع حدة - الحي التجاري"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
               />
@@ -1771,12 +2576,224 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <span>تعيين كفرع رئيسي للمنشأة</span>
             </label>
 
+            {/* Mandatory 3-Part Linkage Fields when Creating New Branch */}
+            {!editingBranch && (
+              <div className="space-y-3 pt-2 border-t border-sky-500/30">
+                <div className="text-[11px] font-bold text-sky-300 bg-sky-950/50 border border-sky-500/30 rounded-xl px-3 py-2">
+                  🔗 الربط الإلزامي عند إنشاء الفرع: (الصندوق المالي + مجموعة العملاء + مدير الفرع)
+                </div>
+
+                {/* 1. الصندوق المالي للفرع */}
+                <div className="p-3 rounded-2xl bg-slate-950/90 border border-emerald-500/30 space-y-2">
+                  <span className="font-bold text-emerald-300 block">1️⃣ الصندوق المالي للفرع (إلزامي)</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-400 mb-1">اسم الصندوق *</label>
+                      <input
+                        type="text"
+                        required
+                        value={linkTillName}
+                        onChange={(e) => setLinkTillName(e.target.value)}
+                        placeholder={`صندوق كاشير ${branchName || 'الفرع'}`}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">أمين الصندوق</label>
+                      <input
+                        type="text"
+                        value={linkTillCustodian}
+                        onChange={(e) => setLinkTillCustodian(e.target.value)}
+                        placeholder="أمين صندوق الفرع"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-400 mb-1">عملة الصندوق</label>
+                      <select
+                        value={linkTillCurrency}
+                        onChange={(e) => setLinkTillCurrency(e.target.value as CurrencyCode)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                      >
+                        <option value="YER">ريال يمني (ر.ي)</option>
+                        <option value="SAR">ريال سعودي (ر.س)</option>
+                        <option value="USD">دولار أمريكي ($)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">الرصيد الافتتاحي</label>
+                      <NumericInput
+                        value={linkTillBalance}
+                        onValueChange={setLinkTillBalance}
+                        min={0}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-emerald-300 font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. مجموعة عملاء الفرع */}
+                <div className="p-3 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-2">
+                  <span className="font-bold text-sky-300 block">2️⃣ مجموعة عملاء الفرع (إلزامي)</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="sm:col-span-2">
+                      <label className="block text-slate-400 mb-1">اسم المجموعة *</label>
+                      <input
+                        type="text"
+                        required
+                        value={linkGroupName}
+                        onChange={(e) => setLinkGroupName(e.target.value)}
+                        placeholder={`عملاء ${branchName || 'الفرع'}`}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">نسبة الخصم %</label>
+                      <NumericInput
+                        value={linkGroupDiscount}
+                        onValueChange={(v) => setLinkGroupDiscount(Math.max(0, Math.min(100, v)))}
+                        min={0}
+                        max={100}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-amber-300 font-mono text-center font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. مدير الفرع */}
+                <div className="p-3 rounded-2xl bg-slate-950/90 border border-amber-500/30 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-300">3️⃣ مدير الفرع (إلزامي)</span>
+                    <div className="flex items-center gap-1.5">
+                      {staff.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setLinkManagerMode('existing')}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                            linkManagerMode === 'existing'
+                              ? 'bg-amber-600 text-white'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          من الكادر الحالي
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setLinkManagerMode('new')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                          linkManagerMode === 'new'
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        + تعيين مدير جديد
+                      </button>
+                    </div>
+                  </div>
+
+                  {linkManagerMode === 'existing' && staff.length > 0 ? (
+                    <select
+                      value={linkManagerStaffId}
+                      onChange={(e) => setLinkManagerStaffId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold"
+                    >
+                      {staff.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name} ({st.roleLabel} - {st.branchName})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="sm:col-span-2">
+                        <label className="block text-slate-400 mb-1">اسم مدير الفرع *</label>
+                        <input
+                          type="text"
+                          required
+                          value={linkManagerNewName}
+                          onChange={(e) => setLinkManagerNewName(e.target.value)}
+                          placeholder="الاسم الكامل لمدير الفرع"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-400 mb-1">رقم الهاتف</label>
+                        <input
+                          type="text"
+                          value={linkManagerNewPhone}
+                          onChange={(e) => setLinkManagerNewPhone(e.target.value)}
+                          placeholder="770000000"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {editingBranch && (
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-2.5">
+                <span className="font-bold text-sky-300 block">🔗 روابط الفرع الأساسية (الصندوق / المجموعة / المدير)</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-slate-400 mb-1">الصندوق المالي:</label>
+                    <select
+                      value={editBranchTillId}
+                      onChange={(e) => setEditBranchTillId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white"
+                    >
+                      <option value="">غير محدد</option>
+                      {cashTills.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">مجموعة العملاء:</label>
+                    <select
+                      value={editBranchGroupId}
+                      onChange={(e) => setEditBranchGroupId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white"
+                    >
+                      <option value="">كافة العملاء</option>
+                      {customerGroups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">مدير الفرع:</label>
+                    <select
+                      value={editBranchManagerId}
+                      onChange={(e) => setEditBranchManagerId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white"
+                    >
+                      <option value="">غير معين</option>
+                      {staff.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-2 pt-3 border-t border-slate-800">
               <button
                 type="submit"
                 className="flex-1 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
-                حفظ الفرع
+                {editingBranch ? 'حفظ تعديلات الفرع' : 'حفظ الفرع والربط الإلزامي'}
               </button>
               <button
                 type="button"
@@ -2282,12 +3299,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         </Modal>
       )}
 
-      {/* Modal: Add Supplier */}
+      {/* Modal: Add / Edit Supplier */}
       {showSupplierModal && (
         <Modal
           isOpen={showSupplierModal}
-          onClose={() => setShowSupplierModal(false)}
-          title="إضافة مورد جديد للمركز"
+          onClose={() => {
+            setShowSupplierModal(false);
+            setEditingSupplier(null);
+          }}
+          title={editingSupplier ? 'تعديل بيانات المورد' : 'إضافة مورد جديد للمركز'}
           size="md"
         >
           <form onSubmit={handleSaveSupplier} className="space-y-3 text-xs">
@@ -2357,11 +3377,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 type="submit"
                 className="flex-1 py-2.5 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
-                إضافة المورد
+                {editingSupplier ? 'حفظ تعديلات المورد' : 'إضافة المورد'}
               </button>
               <button
                 type="button"
-                onClick={() => setShowSupplierModal(false)}
+                onClick={() => {
+                  setShowSupplierModal(false);
+                  setEditingSupplier(null);
+                }}
                 className="py-2.5 px-4 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
               >
                 إلغاء
@@ -2551,6 +3574,36 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </div>
 
+            <div className="p-3 rounded-2xl bg-slate-950/90 border border-teal-500/30 space-y-2.5">
+              <label className="flex items-center gap-2 text-teal-300 font-bold cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={groupIsInsurance}
+                  onChange={(e) => setGroupIsInsurance(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-900 text-teal-500"
+                />
+                <span>🛡️ تفعيل كمجموعة عملاء تأمين مخصصة للفرع</span>
+              </label>
+
+              {groupIsInsurance && (
+                <div>
+                  <label className="block text-slate-400 mb-1">ربط بشركة التأمين المعتمدة:</label>
+                  <select
+                    value={groupInsuranceCompanyId}
+                    onChange={(e) => setGroupInsuranceCompanyId(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-teal-500"
+                  >
+                    <option value="">-- اختيار شركة التأمين تلقائياً أو يدوياً --</option>
+                    {insuranceCompanies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="block text-slate-300 font-semibold mb-1">الوصف والملاحظات:</label>
               <textarea
@@ -2574,6 +3627,110 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 onClick={() => {
                   setShowCustomerGroupModal(false);
                   setEditingCustomerGroup(null);
+                }}
+                className="py-2.5 px-4 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Insurance Company Add/Edit Modal */}
+      {showInsCompanyModal && (
+        <Modal
+          isOpen={showInsCompanyModal}
+          onClose={() => {
+            setShowInsCompanyModal(false);
+            setEditingInsCompany(null);
+          }}
+          title={editingInsCompany ? 'تعديل شركة التأمين' : 'إضافة شركة تأمين معتمدة'}
+          size="md"
+        >
+          <form onSubmit={handleSaveInsCompany} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">اسم شركة التأمين *:</label>
+                <input
+                  type="text"
+                  required
+                  value={insCompName}
+                  onChange={(e) => setInsCompName(e.target.value)}
+                  placeholder="مثال: المتخصصة للتأمين الصحي"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">رمز / كود الشركة:</label>
+                <input
+                  type="text"
+                  value={insCompCode}
+                  onChange={(e) => setInsCompCode(e.target.value)}
+                  placeholder="SPEC-INS"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">الخصم الافتراضي (%):</label>
+                <NumericInput
+                  value={insCompDiscount}
+                  onValueChange={(v) => setInsCompDiscount(Math.max(0, Math.min(100, v)))}
+                  min={0}
+                  max={100}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-rose-400 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">نسبة تحمّل المريض (%):</label>
+                <NumericInput
+                  value={insCompCopay}
+                  onValueChange={(v) => setInsCompCopay(Math.max(0, Math.min(100, v)))}
+                  min={0}
+                  max={100}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-amber-400 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">هاتف المطالبات:</label>
+                <input
+                  type="text"
+                  value={insCompPhone}
+                  onChange={(e) => setInsCompPhone(e.target.value)}
+                  placeholder="01-440000"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">مسؤول المطالبات:</label>
+                <input
+                  type="text"
+                  value={insCompContact}
+                  onChange={(e) => setInsCompContact(e.target.value)}
+                  placeholder="مسؤول القسم الطبي"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                {editingInsCompany ? 'حفظ التعديلات' : 'إضافة شركة التأمين'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInsCompanyModal(false);
+                  setEditingInsCompany(null);
                 }}
                 className="py-2.5 px-4 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
               >

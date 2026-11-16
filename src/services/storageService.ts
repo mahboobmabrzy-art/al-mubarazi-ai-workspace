@@ -27,7 +27,10 @@ import {
   ExternalLabOrder,
   SupplyInvoice,
   AuthUserSession,
-  EndOfDayReport
+  EndOfDayReport,
+  OpticalCatalogSettings,
+  ThermalPrinterConfig,
+  StaffChatMessage
 } from '../types';
 import {
   SADA_CENTER_INFO,
@@ -54,7 +57,10 @@ import {
   INITIAL_INSURANCE_COMPANIES,
   INITIAL_INSURANCE_CLAIMS,
   INITIAL_LAB_ORDERS,
-  INITIAL_SUPPLY_INVOICES
+  INITIAL_SUPPLY_INVOICES,
+  DEFAULT_OPTICAL_CATALOG,
+  DEFAULT_PRINTER_CONFIG,
+  INITIAL_STAFF_CHAT_MESSAGES
 } from '../data/mockData';
 
 export const STORAGE_KEYS = {
@@ -87,11 +93,14 @@ export const STORAGE_KEYS = {
   LAB_ORDERS: 'mabarzi_lab_orders_v2',
   SUPPLY_INVOICES: 'mabarzi_supply_invoices_v2',
   AUTH_SESSION: 'mabarzi_auth_session_v2',
-  EOD_REPORTS: 'mabarzi_eod_reports_v2'
+  EOD_REPORTS: 'mabarzi_eod_reports_v2',
+  OPTICAL_CATALOG: 'mabarzi_optical_catalog_v2',
+  PRINTER_SETTINGS: 'mabarzi_printer_settings_v2',
+  STAFF_CHAT: 'sada_staff_chat_v2'
 };
 
 // IndexedDB Dual Storage Engine
-const IDB_NAME = 'AlMubaraziStorageDB';
+const IDB_NAME = 'SadaOpticsStorageDB';
 const IDB_VERSION = 1;
 const IDB_STORE = 'key_value_store';
 
@@ -168,14 +177,14 @@ function safeSet<T>(key: string, value: T): boolean {
 }
 
 export const storageService = {
-  // Purge legacy rigid dropdown stores from localStorage
+  // Purge legacy v1 dropdown stores from localStorage
   purgeLegacyDropdowns(): void {
     if (typeof window === 'undefined' || !window.localStorage) return;
     try {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && (key.startsWith('sada_') || key.includes('_v1'))) {
+        if (key && key.includes('_v1')) {
           keysToRemove.push(key);
         }
       }
@@ -223,16 +232,19 @@ export const storageService = {
 
   getCenterInfo(): CenterInfo {
     const info = safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
-    if (!info.name || info.name.includes('صدى')) {
+    if (!info.name || info.name.includes('المبرزي')) {
       const updatedInfo: CenterInfo = {
         ...info,
-        name: 'المبرزي للبصريات والسمعيات',
-        shortName: 'المبرزي للبصريات',
+        name: 'صدى للبصريات والسمعيات',
+        shortName: 'صدى للبصريات',
         city: info.city || 'صنعاء',
-        address: 'صنعاء - المركز الرئيسي الزبيري / فرع شميلة / فرع الذهبي / فرع حدة',
-        phone: '733367588',
-        whatsapp: '967770375650',
-        workingHours: info.workingHours || 'السبت - الخميس: 9:00 صباحاً - 9:30 مساءً'
+        address:
+          !info.address || info.address.includes('المبرزي')
+            ? SADA_CENTER_INFO.address
+            : info.address,
+        phone: info.phone || '733367588',
+        whatsapp: info.whatsapp || '967770375650',
+        workingHours: info.workingHours || SADA_CENTER_INFO.workingHours
       };
       safeSet(STORAGE_KEYS.CENTER_INFO, updatedInfo);
       return updatedInfo;
@@ -485,15 +497,22 @@ export const storageService = {
   },
 
   getAuthSession(): AuthUserSession {
-    return safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
-      email: 'mahboobmabrzy@gmail.com',
-      name: 'محبوب المبرزي (المدير العام والمحاسب المالي)',
+    const session = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
+      email: 'admin@sada-optics.ye',
+      name: 'المدير العام والمحاسب المالي (صدى للبصريات)',
       role: 'admin',
       branchId: 'all',
       branchName: 'كافة الفروع والإدارات',
-      token: 'master-token-mabarzi',
+      token: 'master-token-sada',
       loginTime: new Date().toISOString()
     });
+    if (session.name?.includes('المبرزي')) {
+      return {
+        ...session,
+        name: 'المدير العام والمحاسب المالي (صدى للبصريات)'
+      };
+    }
+    return session;
   },
   saveAuthSession(session: AuthUserSession): boolean {
     return safeSet(STORAGE_KEYS.AUTH_SESSION, session);
@@ -511,6 +530,27 @@ export const storageService = {
     return this.saveEndOfDayReports(updated);
   },
 
+  getOpticalCatalog(): OpticalCatalogSettings {
+    return safeGet<OpticalCatalogSettings>(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
+  },
+  saveOpticalCatalog(catalog: OpticalCatalogSettings): boolean {
+    return safeSet(STORAGE_KEYS.OPTICAL_CATALOG, catalog);
+  },
+
+  getPrinterSettings(): ThermalPrinterConfig {
+    return safeGet<ThermalPrinterConfig>(STORAGE_KEYS.PRINTER_SETTINGS, DEFAULT_PRINTER_CONFIG);
+  },
+  savePrinterSettings(config: ThermalPrinterConfig): boolean {
+    return safeSet(STORAGE_KEYS.PRINTER_SETTINGS, config);
+  },
+
+  getStaffChatMessages(): StaffChatMessage[] {
+    return safeGet<StaffChatMessage[]>(STORAGE_KEYS.STAFF_CHAT, INITIAL_STAFF_CHAT_MESSAGES);
+  },
+  saveStaffChatMessages(messages: StaffChatMessage[]): boolean {
+    return safeSet(STORAGE_KEYS.STAFF_CHAT, messages);
+  },
+
   // Reset only master dropdowns to clean dynamic state (without deleting business data)
   resetDropdownsToCleanSlate(): void {
     safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
@@ -519,10 +559,11 @@ export const storageService = {
     safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
     safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
     safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
+    safeSet(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
     this.purgeLegacyDropdowns();
   },
 
-  // Reset to initial Al-Mubarazi defaults
+  // Reset to initial Sada defaults
   resetToDefaults() {
     safeSet(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
     safeSet(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
@@ -550,6 +591,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.INSURANCE_CLAIMS, INITIAL_INSURANCE_CLAIMS);
     safeSet(STORAGE_KEYS.LAB_ORDERS, INITIAL_LAB_ORDERS);
     safeSet(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
+    safeSet(STORAGE_KEYS.STAFF_CHAT, INITIAL_STAFF_CHAT_MESSAGES);
     this.purgeLegacyDropdowns();
     this.clearIndexedDB();
   }

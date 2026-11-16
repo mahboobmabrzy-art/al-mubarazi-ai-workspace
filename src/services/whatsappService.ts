@@ -1,11 +1,14 @@
 import { InvoiceRecord, CenterInfo } from '../types';
+import { storageService } from './storageService';
 
 export const OFFICIAL_STORE_WHATSAPP = '967770375650';
 export const OFFICIAL_STORE_PHONE = '733367588';
 
 export function formatYemenPhone(phone: string): string {
-  if (!phone) return OFFICIAL_STORE_WHATSAPP;
-  // Cleans digits
+  const liveCenter = storageService.getCenterInfo();
+  const fallbackWa = (liveCenter.whatsapp || liveCenter.phone || OFFICIAL_STORE_WHATSAPP).replace(/\D/g, '');
+  const fullFallback = fallbackWa.startsWith('967') ? fallbackWa : `967${fallbackWa}`;
+  if (!phone) return fullFallback;
   const cleaned = phone.replace(/\D/g, '');
   if (cleaned.startsWith('967')) {
     return cleaned;
@@ -16,11 +19,10 @@ export function formatYemenPhone(phone: string): string {
   if (cleaned.startsWith('0')) {
     return `967${cleaned.slice(1)}`;
   }
-  // If 9-digit local Yemen number like 770375650 or 733367588
   if (cleaned.length === 9) {
     return `967${cleaned}`;
   }
-  return cleaned ? `967${cleaned}` : OFFICIAL_STORE_WHATSAPP;
+  return cleaned ? `967${cleaned}` : fullFallback;
 }
 
 export function buildWhatsAppLink(phone: string, message: string): string {
@@ -30,13 +32,16 @@ export function buildWhatsAppLink(phone: string, message: string): string {
 }
 
 export function buildWorkshopTrackingLink(invoiceNumber: string, customerName?: string, remainingYER?: number): string {
+  const liveCenter = storageService.getCenterInfo();
+  const centerLabel = liveCenter.name || liveCenter.shortName || 'المركز';
+  const waTarget = formatYemenPhone(liveCenter.whatsapp || liveCenter.phone);
   const remainingText = remainingYER !== undefined && remainingYER > 0
     ? ` - المبلغ المتبقي: ${remainingYER.toLocaleString()} ريال`
     : '';
   const query = customerName
-    ? `السلام عليكم ورحمة الله، أود متابعة حالة طلبي بالورشة رقم (${invoiceNumber}) للعميل: ${customerName}${remainingText} - مركز المبرزي للبصريات والسمعيات (صنعاء)`
-    : `السلام عليكم ورحمة الله، أود متابعة حالة طلبي بالورشة رقم (${invoiceNumber})${remainingText} - مركز المبرزي للبصريات والسمعيات (صنعاء)`;
-  return `https://wa.me/${OFFICIAL_STORE_WHATSAPP}?text=${encodeURIComponent(query)}`;
+    ? `السلام عليكم ورحمة الله، أود متابعة حالة طلبي بالورشة رقم (${invoiceNumber}) للعميل: ${customerName}${remainingText} - ${centerLabel} (${liveCenter.city || 'صنعاء'})`
+    : `السلام عليكم ورحمة الله، أود متابعة حالة طلبي بالورشة رقم (${invoiceNumber})${remainingText} - ${centerLabel} (${liveCenter.city || 'صنعاء'})`;
+  return `https://wa.me/${waTarget}?text=${encodeURIComponent(query)}`;
 }
 
 export async function copyTrackingLinkToClipboard(
@@ -72,8 +77,11 @@ export const whatsappTemplates = {
         ? `\n📅 تفاصيل الأقساط: ${invoice.installmentDetails.installmentsCount} أقساط (${invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي للقسط)`
         : '';
 
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
+
     return `مرحباً عميلنا الكريم / *${invoice.customerName}* 🌸
-تحية طيبة من *${center.name || 'المبرزي للبصريات والسمعيات'}* (صنعاء) 👓👂
+تحية طيبة من *${centerLabel}* (${center.city || 'صنعاء'}) 👓👂
 
 يسرنا إرفاق الفاتورة الإلكترونية الرسمية لطلبكم:
 📄 رقم الفاتورة: *[${invoice.invoiceNumber}]*
@@ -92,12 +100,14 @@ ${remainingText}${installmentDetailsText}
 🌐 للاطلاع على تفاصيل الفاتورة الإلكترونية الأصلية والضمان الرسمي عبر الرابط:
 ${invoiceUrl}
 
-📞 للاستفسار: ${center.phone || OFFICIAL_STORE_PHONE}
-📲 واتساب المتابعة وخدمة العملاء: ${OFFICIAL_STORE_WHATSAPP}
-شكراً لثقتكم واختياركم المبرزي للبصريات والسمعيات.`;
+📞 للاستفسار: ${center.phone}
+📲 واتساب المتابعة وخدمة العملاء: ${waDisplay}
+شكراً لثقتكم واختياركم ${centerLabel}.`;
   },
 
   newInvoice(invoice: InvoiceRecord, center: CenterInfo): string {
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
     const itemsList = invoice.items
       .map((it) => `• ${it.productName} (الكمية: ${it.quantity} × ${it.unitPriceYER.toLocaleString()} ر.ي)`)
       .join('\n');
@@ -110,7 +120,7 @@ ${invoiceUrl}
         : '';
 
     return `السلام عليكم ورحمة الله وبركاته عميلنا الكريم / ${invoice.customerName} 🌸
-شاكرين ثقتكم الغالية بـ *${center.name || 'المبرزي للبصريات والسمعيات'}* (النظام المؤسسي VIP)
+شاكرين ثقتكم الغالية بـ *${centerLabel}* (النظام المؤسسي VIP)
 
 تم بحمد الله إصدار فاتورتكم رقم: *[${invoice.invoiceNumber}]*
 📍 الفرع المنفذ: ${invoice.branchName || 'المركز الرئيسي'}
@@ -130,11 +140,13 @@ ${itemsList}
 🔗 رابط المتابعة المباشرة لطلبكم عبر واتساب:
 ${buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName, invoice.remainingYER)}
 
-📞 هاتف المحل: ${center.phone || OFFICIAL_STORE_PHONE}
-📲 واتساب خدمة العملاء والمتابعة: ${OFFICIAL_STORE_WHATSAPP}`;
+📞 هاتف المحل: ${center.phone}
+📲 واتساب خدمة العملاء والمتابعة: ${waDisplay}`;
   },
 
   orderInWorkshop(invoice: InvoiceRecord, center: CenterInfo): string {
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
     const trackingLink = buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName);
     const termLabel =
       invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة'
@@ -144,7 +156,7 @@ ${buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName, invoice
         : 'سداد نقدي';
 
     return `السلام عليكم ورحمة الله وبركاته أخي الكريم / ${invoice.customerName}،
-تحية طيبة من *${center.name}* (صنعاء) 👓👂
+تحية طيبة من *${centerLabel}* (${center.city || 'صنعاء'}) 👓👂
 
 نود إحاطتكم علماً بأن طلبكم رقم (*${invoice.invoiceNumber}*) أصبح الآن:
 ⚙️ *[قيد التجهيز الفني والمخبري في الورشة]* 
@@ -159,14 +171,16 @@ ${(invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات �
 🔗 رابط المتابعة المباشرة لطلبك عبر واتساب المركز:
 ${trackingLink}
 
-📍 الفرع: ${invoice.branchName || 'المركز الرئيسي - صنعاء'}
-📞 هاتف المحل: ${center.phone || OFFICIAL_STORE_PHONE}
-📲 واتساب المتابعة الفورية: ${OFFICIAL_STORE_WHATSAPP}
+📍 الفرع: ${invoice.branchName || center.address}
+📞 هاتف المحل: ${center.phone}
+📲 واتساب المتابعة الفورية: ${waDisplay}
 
-نسعد دائماً بخدمتكم في مركز المبرزي للبصريات والسمعيات 🌸`;
+نسعد دائماً بخدمتكم في ${centerLabel} 🌸`;
   },
 
   orderReady(invoice: InvoiceRecord, center: CenterInfo): string {
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
     const termLabel =
       invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة'
         ? 'أقساط ودفعات مجدولة'
@@ -184,7 +198,7 @@ ${trackingLink}
     }
 
     return `السلام عليكم ورحمة الله وبركاته أخي الكريم / ${invoice.customerName}،
-تحية طيبة من *${center.name}* (${invoice.branchName || 'صنعاء'}) 🌸
+تحية طيبة من *${centerLabel}* (${invoice.branchName || center.city || 'صنعاء'}) 🌸
 
 يسرنا إبلاغكم بأن طلبكم رقم (*${invoice.invoiceNumber}*) قد اكتمل تجهيزه وفحصه الفني في ورشتنا وهو الآن *جاهز للاستلام والتسليم الفوري*.
 
@@ -195,36 +209,42 @@ ${trackingLink}
 - المبلغ الباقي: *${invoice.remainingYER.toLocaleString()} ر.ي*${extraNote}
 
 📍 الفرع: ${invoice.branchName || center.address}
-📞 هاتف المحل: ${center.phone || OFFICIAL_STORE_PHONE}
-📲 واتساب المتابعة: ${OFFICIAL_STORE_WHATSAPP}
+📞 هاتف المحل: ${center.phone}
+📲 واتساب المتابعة: ${waDisplay}
 
 نسعد دائماً بخدمتكم وتوفير أعلى معايير الدقة والراحة البصرية والسمعية.`;
   },
 
   paymentReceipt(invoice: InvoiceRecord, amountPaid: number, center: CenterInfo): string {
-    return `سند قبض إلكتروني - *${center.name}*
-صنعاء - النظام المؤسسي VIP 🌿
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
+    return `سند قبض إلكتروني - *${centerLabel}*
+${center.city || 'صنعاء'} - النظام المؤسسي VIP 🌿
 
 وصلنا من: ${invoice.customerName}
 مبلغ وقدره: *${amountPaid.toLocaleString()} ريال يمني*
 وذلك عن: فاتورة رقم (${invoice.invoiceNumber})
 المبلغ المتبقي: ${invoice.remainingYER.toLocaleString()} ر.ي
 
-شاكرين ثقتكم الغالية بمركز المبرزي للبصريات والسمعيات.
-📞 للاستفسار: ${center.phone || OFFICIAL_STORE_PHONE} | واتساب: ${OFFICIAL_STORE_WHATSAPP}`;
+شاكرين ثقتكم الغالية بـ ${centerLabel}.
+📞 للاستفسار: ${center.phone} | واتساب: ${waDisplay}`;
   },
 
   examFollowup(customerName: string, serviceType: 'نظارات' | 'سماعات', center: CenterInfo): string {
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
     return `السلام عليكم ورحمة الله أستاذ / ${customerName}،
-من *${center.name}* (صنعاء) 🌿
+من *${centerLabel}* (${center.city || 'صنعاء'}) 🌿
 
 نأمل أن تكون بأتم الصحة والعافية. نود الاطمئنان على راحتك التامة مع استخدامك لـ (${serviceType}) ومدى وضوح الرؤية/السمع.
 
 نذكرك بأن الضمان الفني والصيانة والتعديل متاح مجاناً في مركزنا بأي وقت.
-📞 هاتف: ${center.phone || OFFICIAL_STORE_PHONE} | واتساب: ${OFFICIAL_STORE_WHATSAPP}`;
+📞 هاتف: ${center.phone} | واتساب: ${waDisplay}`;
   },
 
   dueReminder(invoice: InvoiceRecord, center: CenterInfo, daysRemaining?: number): string {
+    const centerLabel = center.name || center.shortName || 'المركز';
+    const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
     const isInstallment = invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة';
     const urgencyText =
       daysRemaining !== undefined
@@ -243,7 +263,7 @@ ${trackingLink}
         : '';
 
     return `السلام عليكم ورحمة الله وبركاته عميلنا العزيز / ${invoice.customerName} 🌸
-تحية طيبة وخالصة من *${center.name || 'المبرزي للبصريات والسمعيات'}* (${invoice.branchName || 'صنعاء'}) 🌿
+تحية طيبة وخالصة من *${centerLabel}* (${invoice.branchName || center.city || 'صنعاء'}) 🌿
 
 نود تذكيركم بلطف بشأن ${isInstallment ? 'استحقاق القسط المالي' : 'الرصيد المتبقي'} لفاتورتكم رقم: *[${invoice.invoiceNumber}]*
 
@@ -254,10 +274,10 @@ ${installmentAmountText}
 • إجمالي الرصيد المتبقي: *${invoice.remainingYER.toLocaleString()} ر.ي*
 
 💳 خيارات السداد المريحة:
-1. التوريد نقداً في صندوق الفرع: (${invoice.branchName || 'فروع المبرزي'})
+1. التوريد نقداً في صندوق الفرع: (${invoice.branchName || centerLabel})
 2. الإيداع أو التحويل عبر بنك الكريمي / محفظة جيب الإلكترونية وإرسال الإشعار لتسجيل سند القبض.
 
 شاكرين وممتنين لتعاونكم وثقتكم الدائمة بنا 🌸
-📞 هاتف: ${center.phone || OFFICIAL_STORE_PHONE} | واتساب تأكيد السداد: ${OFFICIAL_STORE_WHATSAPP}`;
+📞 هاتف: ${center.phone} | واتساب تأكيد السداد: ${waDisplay}`;
   }
 };

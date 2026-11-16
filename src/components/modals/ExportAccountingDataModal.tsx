@@ -14,6 +14,7 @@ import {
   generateDesktopERPJournalCSV,
   downloadCSV
 } from '../../services/csvExportService';
+import { storageService } from '../../services/storageService';
 
 interface ExportAccountingDataModalProps {
   isOpen: boolean;
@@ -131,6 +132,8 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
 
   // Execute CSV Export and Download
   const handleExport = () => {
+    const liveCenter = storageService.getCenterInfo();
+    const systemTag = (liveCenter.shortName || liveCenter.name || 'المركز').trim().replace(/\s+/g, '_');
     const timestamp = new Date().toISOString().slice(0, 10);
     const branchTag = selectedBranch === 'all' ? 'كافة_الفروع' : (branches.find((b) => b.id === selectedBranch)?.code || 'فرع');
     const dateRangeLabel = startDate && endDate ? `${startDate}_إلى_${endDate}` : startDate ? `من_${startDate}` : 'كافة_الفترات';
@@ -142,7 +145,7 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
           return;
         }
         const csv = generateInvoicesCSV(filteredInvoices, branchNameDisplay, dateRangeLabel);
-        downloadCSV(`فواتير_المبيعات_المبرزي_${branchTag}_${timestamp}.csv`, csv);
+        downloadCSV(`فواتير_المبيعات_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير ${filteredInvoices.length} فاتورة بنجاح إلى ملف Excel (CSV)`, 'success');
       } else if (exportType === 'expenses') {
         if (filteredExpenses.length === 0) {
@@ -150,26 +153,26 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
           return;
         }
         const csv = generateExpensesCSV(filteredExpenses, branchNameDisplay, dateRangeLabel);
-        downloadCSV(`المصروفات_التشغيلية_المبرزي_${branchTag}_${timestamp}.csv`, csv);
+        downloadCSV(`المصروفات_التشغيلية_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير ${filteredExpenses.length} سند صرف بنجاح إلى ملف Excel (CSV)`, 'success');
       } else if (exportType === 'combined') {
         const csv = generateCombinedFinancialCSV(filteredInvoices, filteredExpenses, branchNameDisplay, dateRangeLabel);
-        downloadCSV(`التقرير_المالي_المحاسبي_الشامل_المبرزي_${branchTag}_${timestamp}.csv`, csv);
+        downloadCSV(`التقرير_المالي_المحاسبي_الشامل_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير التقرير المالي المجمع بنجاح إلى ملف Excel (CSV)`, 'success');
       } else if (exportType === 'erp_journal') {
         const csv = generateDesktopERPJournalCSV(filteredInvoices, filteredExpenses, branchNameDisplay);
-        downloadCSV(`قيود_محاسبية_معيارية_ERP_${branchTag}_${timestamp}.csv`, csv);
+        downloadCSV(`قيود_محاسبية_معيارية_ERP_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير القيود المحاسبية المعيارية (${filteredInvoices.length + filteredExpenses.length} حركة) بنجاح بتنسيق [رقم الحساب | مدين | دائن | البيان]`, 'success');
       } else if (exportType === 'both_files') {
         // Download both files sequentially
         if (filteredInvoices.length > 0) {
           const invCsv = generateInvoicesCSV(filteredInvoices, branchNameDisplay, dateRangeLabel);
-          downloadCSV(`فواتير_المبيعات_المبرزي_${branchTag}_${timestamp}.csv`, invCsv);
+          downloadCSV(`فواتير_المبيعات_${systemTag}_${branchTag}_${timestamp}.csv`, invCsv);
         }
         setTimeout(() => {
           if (filteredExpenses.length > 0) {
             const expCsv = generateExpensesCSV(filteredExpenses, branchNameDisplay, dateRangeLabel);
-            downloadCSV(`المصروفات_التشغيلية_المبرزي_${branchTag}_${timestamp}.csv`, expCsv);
+            downloadCSV(`المصروفات_التشغيلية_${systemTag}_${branchTag}_${timestamp}.csv`, expCsv);
           }
         }, 300);
         onShowToast(`تم تصدير ملفات الفواتير والمصروفات بنجاح إلى Excel (CSV)`, 'success');
