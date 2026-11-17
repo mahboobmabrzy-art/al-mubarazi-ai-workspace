@@ -1,3 +1,4 @@
+import React, { useRef, useEffect } from 'react';
 import {
   Menu,
   Building2,
@@ -5,16 +6,24 @@ import {
   WifiOff,
   Download,
   Plus,
-  ShieldCheck,
   Search,
   Bell,
-  ShieldAlert,
   Coins,
   FileSpreadsheet,
-  Lock,
-  KeyRound
+  ChevronRight,
+  ChevronLeft
 } from 'lucide-react';
 import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode, AuthUserSession } from '../../types';
+import { CloudSyncState } from '../../services/firestoreSyncService';
+import { securityService } from '../../services/securityService';
+
+const HEADER_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
+  { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
+  { id: 'expenses', label: 'المصروفات', shortLabel: 'المصروفات', icon: '💸' },
+  { id: 'suppliers', label: 'الموردون والمشتريات', shortLabel: 'الموردون', icon: '🚚' },
+  { id: 'dashboard', label: 'لوحة التحكم', shortLabel: 'اللوحة', icon: '📊' },
+  { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
+];
 
 interface AppHeaderProps {
   currentTab: AppNavTab;
@@ -25,6 +34,8 @@ interface AppHeaderProps {
   currentUserRole: UserRole;
   isOnline: boolean;
   isInstallable: boolean;
+  isInstalled?: boolean;
+  cloudSyncState?: CloudSyncState;
   onOpenPWAInstall: () => void;
   onOpenMobileMenu: () => void;
   onPrimaryAction?: () => void;
@@ -38,6 +49,7 @@ interface AppHeaderProps {
   onOpenCurrencyModal?: () => void;
   pendingSyncCount?: number;
   onOpenGoogleSheetsModal?: () => void;
+  onOpenDailyExportHub?: () => void;
   labOrdersOverdueCount?: number;
   onOpenLabOrdersModal?: () => void;
   onQuickLock?: () => void;
@@ -47,6 +59,9 @@ interface AppHeaderProps {
   onOpenEndOfDayModal?: () => void;
   onOpenStaffChat?: () => void;
   staffChatCount?: number;
+  onSelectTab: (tab: AppNavTab) => void;
+  isReceiptModalOpen?: boolean;
+  onOpenBankVoucher?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -58,6 +73,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   currentUserRole,
   isOnline,
   isInstallable,
+  isInstalled = false,
+  cloudSyncState = 'local',
   onOpenPWAInstall,
   onOpenMobileMenu,
   onPrimaryAction,
@@ -71,17 +88,45 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenCurrencyModal,
   pendingSyncCount = 0,
   onOpenGoogleSheetsModal,
+  onOpenDailyExportHub,
   labOrdersOverdueCount = 0,
   onOpenLabOrdersModal,
-  onQuickLock,
-  onRequestSupervisor,
   authSession,
   onOpenAuthModal,
   onOpenEndOfDayModal,
   onOpenStaffChat,
-  staffChatCount = 0
+  staffChatCount = 0,
+  onSelectTab,
+  isReceiptModalOpen = false,
+  onOpenBankVoucher
 }) => {
   const isBranchLocked = currentUserRole === 'sales' || authSession?.role === 'sales';
+  const coreNavScrollRef = useRef<HTMLDivElement>(null);
+  const toolsScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const activeBtn = document.getElementById(`nav-${currentTab}`);
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [currentTab]);
+
+  const activeCoreIndex = HEADER_CORE_TABS.findIndex((t) => t.id === currentTab);
+
+  const handleStepCoreTab = (delta: -1 | 1) => {
+    const currentIdx = activeCoreIndex === -1 ? 0 : activeCoreIndex;
+    const nextIdx = currentIdx + delta;
+    if (nextIdx >= 0 && nextIdx < HEADER_CORE_TABS.length) {
+      onSelectTab(HEADER_CORE_TABS[nextIdx].id);
+    }
+  };
+
+  const scrollToolsStrip = (direction: 'right' | 'left') => {
+    const el = toolsScrollRef.current;
+    if (!el) return;
+    // In RTL containers scrollBy positive scrolls right (towards start), negative scrolls left (towards end)
+    el.scrollBy({ left: direction === 'right' ? 180 : -180, behavior: 'smooth' });
+  };
 
   const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
     sales: {
@@ -125,13 +170,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const currentMeta = tabTitles[currentTab];
 
   return (
-    <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 select-none">
-      <div className="flex items-center justify-between gap-3">
-        {/* Right Section: Mobile Hamburger, Logo Box & Page Title */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+    <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 select-none space-y-2 shadow-lg">
+      {/* Row 1: Brand, Title, Desktop Search & Key Compact Controls */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
+            type="button"
             onClick={onOpenMobileMenu}
-            className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0"
+            className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0 active:scale-95"
             aria-label="فتح القائمة الرئيسية"
           >
             <Menu className="w-5 h-5" />
@@ -146,13 +192,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             />
           </div>
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
               <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-black shrink-0">
                 {center.shortName || 'صدى للبصريات'}
               </span>
               <h2 className="text-xs sm:text-base font-black text-white truncate flex items-center gap-1.5">
-                <span className="sm:hidden text-sky-300">{center.shortName || 'صدى للبصريات'} ·</span>
+                <span className="sm:hidden text-sky-300 shrink-0">{center.shortName || 'صدى للبصريات'} ·</span>
                 <span className="truncate">{currentMeta.title}</span>
               </h2>
             </div>
@@ -174,157 +220,33 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           />
         </div>
 
-        {/* Left Section: Multi-Branch Selector & Action Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Multi-Branch Filter Dropdown with Branch Isolation for Cashiers */}
-          <div className="relative flex items-center">
-            <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
-            <select
-              value={selectedBranchId}
-              disabled={isBranchLocked}
-              onChange={(e) => onSelectBranch(e.target.value)}
-              className={`bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right max-w-[140px] sm:max-w-none ${
-                isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
-              }`}
-              title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
-            >
-              {!isBranchLocked && <option value="all">جميع فروع صنعاء (الكل)</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Always-visible right-edge quick status + Primary CTA */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenDailyExportHub}
+            title={
+              cloudSyncState === 'synced'
+                ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
+                : 'انقر لإدارة التصدير والمزامنة السحابية'
+            }
+            className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold flex items-center gap-1 transition shrink-0 cursor-pointer ${
+              cloudSyncState === 'synced'
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
+                ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                : 'bg-slate-950 border-slate-800 text-slate-300'
+            }`}
+          >
+            <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '💾'}</span>
+            <span className="hidden sm:inline">
+              {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
+            </span>
+          </button>
 
-          {/* Currency Switcher & Rates Button */}
-          {onOpenCurrencyModal && (
-            <button
-              onClick={onOpenCurrencyModal}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-400 shrink-0"
-              title="إدارة العملات (ر.ي / ر.س / $) وتعديل أسعار الصرف يدوياً"
-            >
-              <Coins className="w-3.5 h-3.5" />
-              <span className="font-mono">{activeCurrency === 'YER' ? 'ر.ي' : activeCurrency === 'SAR' ? 'ر.س' : '$'}</span>
-              <span className="hidden xl:inline text-[10px] text-slate-400 font-normal">سعر الصرف</span>
-            </button>
-          )}
-
-          {/* Google Sheets & Offline Sync Button */}
-          {onOpenGoogleSheetsModal && (
-            <button
-              onClick={onOpenGoogleSheetsModal}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-emerald-400 shrink-0"
-              title="مزامنة جدول بيانات جوجل المركزي (Offline-First Sync)"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden xl:inline">جدول جوجل</span>
-              {pendingSyncCount > 0 && (
-                <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-mono font-bold animate-pulse">
-                  {pendingSyncCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* External Rx Lab Orders Button with Overdue Alert Badge */}
-          {onOpenLabOrdersModal && (
-            <button
-              onClick={onOpenLabOrdersModal}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                labOrdersOverdueCount > 0
-                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25 animate-pulse'
-                  : 'bg-slate-950 border-slate-800 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400'
-              }`}
-              title="طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم"
-            >
-              <span>🔬</span>
-              <span className="hidden lg:inline">طلبيات المعامل</span>
-              {labOrdersOverdueCount > 0 && (
-                <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.2 rounded-full font-mono font-black">
-                  {labOrdersOverdueCount} متأخر
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Staff Internal Chat & Smart Bot Button */}
-          {onOpenStaffChat && (
-            <button
-              type="button"
-              onClick={onOpenStaffChat}
-              className="relative px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600/20 to-teal-500/20 border border-sky-500/40 hover:border-sky-400 text-sky-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
-              title="دردشة الموظفين، استفسار توفر الإطارات بالصور، وبوت صدى التفاعلي"
-            >
-              <span>💬</span>
-              <span className="hidden xl:inline">دردشة الفريق والـ Bot</span>
-              {staffChatCount > 0 && (
-                <span className="text-[10px] bg-sky-500 text-white px-1.5 py-0.2 rounded-full font-mono font-bold">
-                  {staffChatCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Smart Control & Audit Alerts Bell */}
-          {onOpenAuditModal && (
-            <button
-              onClick={onOpenAuditModal}
-              className={`relative p-2 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 ${
-                alertsCount > 0
-                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
-                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
-              }`}
-              title="الآلية الرقابية الذكية ونظام التنبيهات"
-            >
-              <Bell className="w-4 h-4" />
-              {alertsCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-rose-500 text-white font-mono text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold animate-pulse">
-                  {alertsCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* End-of-Day Shift Close & Sync Button */}
-          {onOpenEndOfDayModal && (
-            <button
-              type="button"
-              onClick={onOpenEndOfDayModal}
-              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-600/20 to-orange-600/20 border border-amber-500/40 hover:bg-amber-600/30 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 shadow-sm"
-              title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
-            >
-              <span>🌙</span>
-              <span className="hidden md:inline">إغلاق وترحيل الدوام</span>
-            </button>
-          )}
-
-          {/* User Account / RBAC Status Badge & Switcher */}
-          {onOpenAuthModal && (
-            <button
-              type="button"
-              onClick={onOpenAuthModal}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
-                authSession?.role === 'admin'
-                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
-              }`}
-              title="إدارة الحساب وتسجيل الدخول المعتمد وتحديد الصلاحيات"
-            >
-              <span>{authSession?.role === 'admin' ? '👑' : '💼'}</span>
-              <span className="hidden xl:inline max-w-[120px] truncate">
-                {authSession?.name.split(' ')[0] || 'الحساب'}
-              </span>
-              <span className="text-[10px] bg-slate-900/80 px-1 py-0.2 rounded font-mono font-normal hidden lg:inline">
-                {authSession?.role === 'admin' ? 'مدير عام' : 'كاشير'}
-              </span>
-            </button>
-          )}
-
-          {/* Network Indicator */}
           <div
             title={isOnline ? 'النظام متصل بالإنترنت' : 'وضع غير متصل (أوفلاين)'}
-            className={`p-1.5 rounded-xl border text-[11px] hidden sm:flex items-center gap-1 transition ${
+            className={`p-1.5 rounded-xl border text-[11px] flex items-center gap-1 transition shrink-0 ${
               isOnline
                 ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
                 : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
@@ -333,33 +255,297 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 animate-pulse" />}
           </div>
 
-          {/* Install PWA Button if available */}
-          {isInstallable && (
-            <button
-              onClick={onOpenPWAInstall}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
-              title="تثبيت التطبيق على الجهاز"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">تثبيت التطبيق</span>
-            </button>
-          )}
-
-          {/* Primary View Action Button */}
           {onPrimaryAction && primaryActionLabel && (
             <button
+              type="button"
               onClick={onPrimaryAction}
-              className="py-1.5 px-3 sm:px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0"
+              className="py-1.5 px-2.5 sm:px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>{primaryActionLabel}</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Row 2: Exclusive 5-Core Navigation Tabs in Header (سحب أفقي سلس + أزرار أسهم يمين/يسار بديلة) */}
+      <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-950/80 border border-slate-800/90 rounded-2xl p-1">
+        <button
+          type="button"
+          onClick={() => handleStepCoreTab(-1)}
+          disabled={activeCoreIndex <= 0}
+          className="h-10 w-8 sm:w-9 shrink-0 flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          aria-label="التبويب السابق (يمين)"
+          title="السابق"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+
+        <div
+          ref={coreNavScrollRef}
+          className="flex-1 flex sm:grid sm:grid-cols-5 items-center gap-1.5 overflow-x-auto scrollbar-none horizontal-scroll-bar"
+        >
+          {HEADER_CORE_TABS.map((item) => {
+            const isActive = currentTab === item.id && !isReceiptModalOpen;
+            const isLockedForSales =
+              currentUserRole === 'sales' && !securityService.canAccessTab(currentUserRole, item.id);
+            return (
+              <button
+                key={item.id}
+                id={`nav-${item.id}`}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`h-10 min-w-[96px] sm:min-w-0 shrink-0 whitespace-nowrap px-2.5 sm:px-3 rounded-xl font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                  isActive
+                    ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-1 ring-sky-300/40'
+                    : isLockedForSales
+                    ? 'bg-slate-900/50 text-slate-500 border border-slate-800/50 opacity-60'
+                    : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
+                }`}
+                title={isLockedForSales ? 'مقيد بصلاحية المدير / المحاسب 🔒' : item.label}
+              >
+                <span className="text-sm sm:text-base shrink-0">
+                  {isLockedForSales ? '🔒' : item.icon}
+                </span>
+                <span className="text-[11px] sm:text-xs hidden sm:inline">{item.label}</span>
+                <span className="text-[11px] sm:hidden">{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleStepCoreTab(1)}
+          disabled={activeCoreIndex >= HEADER_CORE_TABS.length - 1}
+          className="h-10 w-8 sm:w-9 shrink-0 flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          aria-label="التبويب التالي (يسار)"
+          title="التالي"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Row 3: Quick Tools & Actions Strip (شريط الأدوات بسحب أفقي سلس وأزرار يمين/يسار) */}
+      <div className="flex items-center gap-1 sm:gap-1.5">
+        <button
+          type="button"
+          onClick={() => scrollToolsStrip('right')}
+          className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
+          aria-label="تمرير الأدوات لليمين"
+          title="تمرير لليمين"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+
+        <div
+          ref={toolsScrollRef}
+          className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none horizontal-scroll-bar pb-0.5"
+        >
+          {/* Multi-Branch Filter Dropdown */}
+          <div className="relative flex items-center shrink-0">
+            <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
+            <select
+              value={selectedBranchId}
+              disabled={isBranchLocked}
+              onChange={(e) => onSelectBranch(e.target.value)}
+              className={`h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right whitespace-nowrap ${
+                isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
+              }`}
+              title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
+            >
+              {!isBranchLocked && <option value="all">🏢 جميع فروع صنعاء</option>}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Bank / Cash Voucher Quick Action */}
+          {onOpenBankVoucher && (
+            <button
+              type="button"
+              onClick={onOpenBankVoucher}
+              className="h-9 px-2.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/35 text-indigo-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+              title="إصدار سند قبض أو سند صرف بنكي مصنف"
+            >
+              <span>🏦</span>
+              <span>سند صرف/قبض</span>
+            </button>
+          )}
+
+        {/* 1-Click Daily Branch Export & WhatsApp Hub */}
+        {onOpenDailyExportHub && (
+          <button
+            type="button"
+            onClick={onOpenDailyExportHub}
+            className="h-9 px-3 rounded-xl bg-gradient-to-r from-emerald-600/20 to-teal-500/20 border border-emerald-500/40 hover:border-emerald-400 text-emerald-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+            title="تصدير حركة اليوم الكاملة للفرع إلى Excel أو Google Sheets أو مشاركة واتساب"
+          >
+            <span>📤</span>
+            <span>حركة اليوم (Excel / واتساب)</span>
+          </button>
+        )}
+
+        {/* Google Sheets & Offline Sync Button */}
+        {onOpenGoogleSheetsModal && (
+          <button
+            type="button"
+            onClick={onOpenGoogleSheetsModal}
+            className="h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-emerald-400 shrink-0 whitespace-nowrap active:scale-95"
+            title="مزامنة جدول بيانات جوجل المركزي (Offline-First Sync)"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+            <span>جدول جوجل</span>
+            {pendingSyncCount > 0 && (
+              <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-mono font-bold animate-pulse">
+                {pendingSyncCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Staff Internal Chat & Smart Bot Button */}
+        {onOpenStaffChat && (
+          <button
+            type="button"
+            onClick={onOpenStaffChat}
+            className="h-9 relative px-2.5 rounded-xl bg-slate-950 border border-sky-500/35 hover:border-sky-400 text-sky-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+            title="دردشة الموظفين، استفسار توفر الإطارات بالصور، وبوت صدى التفاعلي"
+          >
+            <span>💬</span>
+            <span>دردشة الفريق</span>
+            {staffChatCount > 0 && (
+              <span className="text-[10px] bg-sky-500 text-white px-1.5 rounded-full font-mono font-bold">
+                {staffChatCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* External Rx Lab Orders Button */}
+        {onOpenLabOrdersModal && (
+          <button
+            type="button"
+            onClick={onOpenLabOrdersModal}
+            className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
+              labOrdersOverdueCount > 0
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25 animate-pulse'
+                : 'bg-slate-950 border-slate-800 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400'
+            }`}
+            title="طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم"
+          >
+            <span>🔬</span>
+            <span>المعامل</span>
+            {labOrdersOverdueCount > 0 && (
+              <span className="text-[10px] bg-rose-600 text-white px-1.5 rounded-full font-mono font-black">
+                {labOrdersOverdueCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Currency Switcher & Rates Button */}
+        {onOpenCurrencyModal && (
+          <button
+            type="button"
+            onClick={onOpenCurrencyModal}
+            className="h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-400 shrink-0 whitespace-nowrap active:scale-95"
+            title="إدارة العملات (ر.ي / ر.س / $) وتعديل أسعار الصرف يدوياً"
+          >
+            <Coins className="w-3.5 h-3.5" />
+            <span className="font-mono">{activeCurrency === 'YER' ? 'ر.ي' : activeCurrency === 'SAR' ? 'ر.س' : '$'}</span>
+          </button>
+        )}
+
+        {/* End-of-Day Shift Close & Sync Button */}
+        {onOpenEndOfDayModal && (
+          <button
+            type="button"
+            onClick={onOpenEndOfDayModal}
+            className="h-9 px-2.5 rounded-xl bg-amber-600/15 border border-amber-500/35 hover:bg-amber-600/25 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+            title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
+          >
+            <span>🌙</span>
+            <span>إغلاق الدوام</span>
+          </button>
+        )}
+
+        {/* Smart Control & Audit Alerts Bell */}
+        {onOpenAuditModal && (
+          <button
+            type="button"
+            onClick={onOpenAuditModal}
+            className={`h-9 relative px-2.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 active:scale-95 ${
+              alertsCount > 0
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+            title="الآلية الرقابية الذكية ونظام التنبيهات"
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>التنبيهات</span>
+            {alertsCount > 0 && (
+              <span className="bg-rose-500 text-white font-mono text-[10px] px-1.5 rounded-full font-bold animate-pulse">
+                {alertsCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* User Account / RBAC Status Badge & Switcher */}
+        {onOpenAuthModal && (
+          <button
+            type="button"
+            onClick={onOpenAuthModal}
+            className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
+              authSession?.role === 'admin'
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+            }`}
+            title="إدارة الحساب وتسجيل الدخول المعتمد وتحديد الصلاحيات"
+          >
+            <span>{authSession?.role === 'admin' ? '👑' : '💼'}</span>
+            <span className="max-w-[100px] truncate">
+              {authSession?.name.split(' ')[0] || 'الحساب'}
+            </span>
+          </button>
+        )}
+
+        {/* Install PWA Button (hidden when already installed in standalone mode) */}
+        {!isInstalled && (
+          <button
+            type="button"
+            onClick={onOpenPWAInstall}
+            className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
+              isInstallable
+                ? 'bg-gradient-to-r from-sky-600/30 to-teal-500/30 border-sky-400/60 text-sky-200 shadow-sm'
+                : 'bg-sky-600/15 hover:bg-sky-600/25 text-sky-300 border-sky-500/30'
+            }`}
+            title="تثبيت النظام كتطبيق مستقل على شاشة الهاتف (PWA)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>تثبيت 📲</span>
+          </button>
+        )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => scrollToolsStrip('left')}
+          className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
+          aria-label="تمرير الأدوات لليسار"
+          title="تمرير لليسار"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+
       {/* Mobile Search Bar Row */}
-      <div className="md:hidden mt-2 relative">
+      <div className="md:hidden relative">
         <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"

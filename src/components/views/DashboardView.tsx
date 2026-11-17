@@ -67,6 +67,7 @@ interface DashboardViewProps {
   onOpenEndOfDayModal?: () => void;
   onOpenStaffChat?: () => void;
   onOpenLabOrdersModal?: () => void;
+  onOpenDailyExportHub?: () => void;
   onResolveAlert?: (id: string) => void;
   onConfirmDeposit?: (id: string) => void;
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -98,6 +99,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenEndOfDayModal,
   onOpenStaffChat,
   onOpenLabOrdersModal,
+  onOpenDailyExportHub,
   onResolveAlert,
   onConfirmDeposit,
   onShowToast,
@@ -529,6 +531,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span>✍️</span>
               <span>الحضور والغياب</span>
             </button>
+            {onOpenDailyExportHub && (
+              <button
+                type="button"
+                onClick={onOpenDailyExportHub}
+                className="py-2.5 px-3 rounded-2xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                title="تصدير حركة اليوم الكاملة للفرع إلى Excel أو Google Sheets أو مشاركة واتساب"
+              >
+                <span>📤</span>
+                <span>تصدير اليوم (Excel / واتساب)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowERPExportModal(true)}

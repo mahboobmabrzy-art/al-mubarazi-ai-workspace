@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Central Sada Optics & Acoustics multi-branch relational workspace and settings store",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shortName": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 200 },
+        "activeCurrency": { "type": "string", "enum": ["YER", "SAR", "USD"] },
+        "memberEmails": { "type": "array", "description": "Authorized branch staff Google emails (max 25)" },
+        "currenciesJson": { "type": "string", "maxLength": 4000 },
+        "opticalCatalogJson": { "type": "string", "maxLength": 8000 },
+        "printerSettingsJson": { "type": "string", "maxLength": 4000 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "ownerEmail", "name", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Branch entity linked to default cash till, customer group, and branch manager",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "isMain": { "type": "boolean" },
+        "defaultCashTillId": { "type": "string", "maxLength": 128 },
+        "defaultCustomerGroupId": { "type": "string", "maxLength": 128 },
+        "managerStaffId": { "type": "string", "maxLength": 128 },
+        "managerName": { "type": "string", "maxLength": 120 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "CashTill": {
+      "title": "CashTill",
+      "description": "Branch cash till with multi-currency balance tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "balanceYER": { "type": "number" },
+        "currency": { "type": "string", "enum": ["YER", "SAR", "USD"] },
+        "currencyBalance": { "type": "number" },
+        "custodianName": { "type": "string", "maxLength": 120 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "branchId", "balanceYER", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "Bank or electronic wallet account linked to collections and disbursements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 80 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "balanceYER": { "type": "number" },
+        "currency": { "type": "string", "enum": ["YER", "SAR", "USD"] },
+        "currencyBalance": { "type": "number" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "bankName", "balanceYER", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Sales invoice / optical order linked to branch, customer, till/bank, and insurance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "totalYER": { "type": "number" },
+        "paidYER": { "type": "number" },
+        "remainingYER": { "type": "number" },
+        "paymentTerm": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 60 },
+        "payload": { "type": "object" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "invoiceNumber", "customerName", "branchId", "totalYER", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "ReceiptVoucher": {
+      "title": "ReceiptVoucher",
+      "description": "Cash or bank receipt/payment voucher linked to invoice, supplier, staff, or expense category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "voucherNumber": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["قبض", "صرف"] },
+        "partyName": { "type": "string", "maxLength": 120 },
+        "amountYER": { "type": "number" },
+        "category": { "type": "string", "maxLength": 120 },
+        "referenceInvoiceId": { "type": "string", "maxLength": 128 },
+        "linkedSupplierId": { "type": "string", "maxLength": 128 },
+        "linkedStaffId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "channelDestination": { "type": "string", "maxLength": 120 },
+        "payload": { "type": "object" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "voucherNumber", "type", "amountYER", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operational expense strictly separated from sales invoices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "date": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 120 },
+        "amountYER": { "type": "number" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "paidFromChannel": { "type": "string", "maxLength": 120 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "date", "title", "category", "amountYER", "branchId", "serverCreatedAt", "serverUpdatedAt"]
+    },
+    "RelationalRecord": {
+      "title": "RelationalRecord",
+      "description": "Typed relational record for suppliers, supplyInvoices, customers, exams, products, staff, attendance, advances, labOrders, insuranceClaims, bankDeposits, eodReports, staffChat, maintenance, customerGroups, expenseCategories, and auditAlerts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "payload": { "type": "object" },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "entityType", "payload", "serverCreatedAt", "serverUpdatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Root enterprise workspace and centralized Settings"
+    },
+    "/workspaces/{workspaceId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Optical & audiology branches"
+    },
+    "/workspaces/{workspaceId}/cashTills/{tillId}": {
+      "schema": { "$ref": "#/entities/CashTill" },
+      "description": "Branch cash drawers / tills"
+    },
+    "/workspaces/{workspaceId}/bankAccounts/{bankId}": {
+      "schema": { "$ref": "#/entities/BankAccount" },
+      "description": "Bank & electronic wallet accounts"
+    },
+    "/workspaces/{workspaceId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Sales invoices (cash, credit, installments, insurance)"
+    },
+    "/workspaces/{workspaceId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/ReceiptVoucher" },
+      "description": "Cash & bank receipt and classified payment vouchers"
+    },
+    "/workspaces/{workspaceId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operational expenses"
+    },
+    "/workspaces/{workspaceId}/suppliers/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Suppliers directory & balances"
+    },
+    "/workspaces/{workspaceId}/supplyInvoices/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Procurement & supply invoices"
+    },
+    "/workspaces/{workspaceId}/customers/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Customers & patients PII-protected registry"
+    },
+    "/workspaces/{workspaceId}/exams/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Optometry & audiology exams linked to customers"
+    },
+    "/workspaces/{workspaceId}/products/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Frames, lenses, and hearing aids inventory"
+    },
+    "/workspaces/{workspaceId}/staff/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Staff & doctors registry"
+    },
+    "/workspaces/{workspaceId}/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Daily staff attendance records"
+    },
+    "/workspaces/{workspaceId}/advances/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Staff advances & personal withdrawals"
+    },
+    "/workspaces/{workspaceId}/customerGroups/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Customer segmentation groups"
+    },
+    "/workspaces/{workspaceId}/expenseCategories/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Centralized expense categories"
+    },
+    "/workspaces/{workspaceId}/labOrders/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "External Rx lens lab orders"
+    },
+    "/workspaces/{workspaceId}/insuranceCompanies/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Approved insurance companies"
+    },
+    "/workspaces/{workspaceId}/insuranceClaims/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Medical & optical insurance claims"
+    },
+    "/workspaces/{workspaceId}/maintenance/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Workshop maintenance tickets"
+    },
+    "/workspaces/{workspaceId}/bankDeposits/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Bank deposit confirmation records"
+    },
+    "/workspaces/{workspaceId}/auditAlerts/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Audit alerts & control center items"
+    },
+    "/workspaces/{workspaceId}/eodReports/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "End-of-day shift close reports"
+    },
+    "/workspaces/{workspaceId}/staffChat/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Internal branch staff chat & inquiries"
+    }
+  }
+}

@@ -69,6 +69,7 @@ interface BranchesBanksViewProps {
   onRegisterTillVariance?: (tillName: string, expected: number, actual: number, note: string) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
+  onOpenBankPaymentVoucher?: () => void;
 }
 
 export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
@@ -105,7 +106,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onResetAllDropdowns,
   onRegisterTillVariance,
   onShowToast,
-  onNavigateToSettings
+  onNavigateToSettings,
+  onOpenBankPaymentVoucher
 }) => {
   const [activeTab, setActiveTab] = useState<'branches' | 'tills' | 'banks' | 'deposits' | 'groups' | 'expense_cats'>('branches');
 
@@ -444,12 +446,15 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Segmented Navigation */}
+      {/* Top Segmented Navigation (Horizontal Scroll on Mobile) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto">
+        <div
+          className="flex items-center gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0"
+          style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+        >
           <button
             onClick={() => setActiveTab('branches')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'branches'
                 ? 'bg-sky-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -460,7 +465,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <button
             onClick={() => setActiveTab('groups')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'groups'
                 ? 'bg-indigo-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -471,7 +476,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <button
             onClick={() => setActiveTab('tills')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'tills'
                 ? 'bg-teal-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -482,7 +487,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <button
             onClick={() => setActiveTab('banks')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'banks'
                 ? 'bg-purple-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -493,7 +498,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <button
             onClick={() => setActiveTab('expense_cats')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'expense_cats'
                 ? 'bg-rose-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -504,7 +509,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <button
             onClick={() => setActiveTab('deposits')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center shrink-0 whitespace-nowrap ${
               activeTab === 'deposits'
                 ? 'bg-amber-600 text-white shadow-md'
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
@@ -563,16 +568,30 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
             </button>
           )}
 
-          {activeTab === 'banks' && currentUserRole === 'admin' && onNavigateToSettings && (
-            <button
-              type="button"
-              onClick={onNavigateToSettings}
-              className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 w-full sm:w-auto"
-              title="إضافة الحسابات المصرفية حصرياً من مركز الإعدادات"
-            >
-              <span>⚙️</span>
-              <span>إضافة حساب مصرفي (من الإعدادات)</span>
-            </button>
+          {activeTab === 'banks' && (
+            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+              {onOpenBankPaymentVoucher && (
+                <button
+                  type="button"
+                  onClick={onOpenBankPaymentVoucher}
+                  className="py-2 px-3.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+                >
+                  <span>🏦</span>
+                  <span>سند صرف بنكي مصنّف</span>
+                </button>
+              )}
+              {currentUserRole === 'admin' && onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={onNavigateToSettings}
+                  className="py-2 px-4 bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
+                  title="إضافة الحسابات المصرفية حصرياً من مركز الإعدادات"
+                >
+                  <span>⚙️</span>
+                  <span>إضافة حساب مصرفي (من الإعدادات)</span>
+                </button>
+              )}
+            </div>
           )}
 
           {activeTab === 'expense_cats' && currentUserRole === 'admin' && onNavigateToSettings && (

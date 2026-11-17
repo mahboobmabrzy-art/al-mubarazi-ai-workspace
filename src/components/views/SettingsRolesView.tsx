@@ -923,8 +923,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           </div>
         </div>
 
-        {/* 7 Centralized Control Sub-Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2 pt-3">
+        {/* 7 Centralized Control Sub-Tabs (Horizontal Scroll on Mobile, Grid on Larger Screens) */}
+        <div
+          className="flex sm:grid sm:grid-cols-4 lg:grid-cols-7 items-center gap-1.5 sm:gap-2 pt-3 overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0"
+          style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+        >
           {[
             { id: 'roles', label: '🛡️ الصلاحيات والمركز' },
             { id: 'tills_banks', label: '🏦 الصناديق والبنوك' },
@@ -940,7 +943,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectSubTab(tab.id as SettingsSubTab)}
-                className={`min-h-[48px] py-2 px-2 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 text-center touch-manipulation select-none ${
+                className={`min-h-[46px] py-2 px-3 sm:px-2 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 text-center touch-manipulation select-none shrink-0 whitespace-nowrap sm:whitespace-normal ${
                   isSelected
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-300/40'
                     : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700/80'

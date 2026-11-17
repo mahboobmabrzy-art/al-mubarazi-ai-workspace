@@ -2,7 +2,7 @@
   "id": "/",
   "name": "صدى للبصريات والسمعيات",
   "short_name": "صدى للبصريات",
-  "description": "النظام المحاسبي المركزي الموحد - صدى للبصريات والسمعيات (صنعاء - الزبيري، حدة، شميلة). مبيعات، سندات قبض، مشتريات ومصروفات بدون إنترنت.",
+  "description": "النظام المحاسبي المركزي الموحد - صدى للبصريات والسمعيات (صنعاء - الزبيري، حدة، شميلة). مبيعات، سندات قبض وصرف، مشتريات ومصروفات بدون إنترنت.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -13,10 +13,28 @@
   "lang": "ar",
   "icons": [
     {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icons/icon.svg",
-      "sizes": "192x192 512x512",
+      "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ],
   "categories": ["medical", "business", "productivity"],
@@ -26,21 +44,21 @@
       "short_name": "فاتورة",
       "description": "إصدار فاتورة فحص أو مبيعات جديدة",
       "url": "/?action=new-invoice",
-      "icons": [{ "src": "/icons/icon.svg", "sizes": "96x96" }]
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "حملات التسويق AIDA",
-      "short_name": "تسويق",
-      "description": "توليد محتوى تسويقي وحساب ROI",
-      "url": "/?action=marketing",
-      "icons": [{ "src": "/icons/icon.svg", "sizes": "96x96" }]
+      "name": "سند قبض وصرف",
+      "short_name": "السندات",
+      "description": "تحرير سند قبض أو صرف بنكي/نقدي",
+      "url": "/?action=voucher",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "واتساب العملاء",
       "short_name": "واتساب",
       "description": "إرسال إشعارات جاهزية النظارات والسماعات",
       "url": "/?action=whatsapp",
-      "icons": [{ "src": "/icons/icon.svg", "sizes": "96x96" }]
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

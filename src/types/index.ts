@@ -259,10 +259,15 @@ export interface ReceiptVoucher {
   type: 'قبض' | 'صرف';
   partyName: string;
   amountYER: number;
-  category: 'مبيعات نظارات' | 'مبيعات سماعات' | 'فحص كمبيوتري' | 'صيانة وقطع غيار' | 'مشتريات وبضائع' | 'إيجار ومصاريف تشغيل';
+  category: string;
   referenceInvoiceId?: string;
   branchName?: string;
+  channelType?: 'till' | 'bank';
   channelDestination?: string;
+  expenseCategoryId?: string;
+  linkedSupplierId?: string;
+  linkedStaffId?: string;
+  postedToExpenses?: boolean;
   receivedBy: string;
   notes: string;
 }

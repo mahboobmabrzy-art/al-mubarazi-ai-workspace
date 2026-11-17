@@ -12,6 +12,7 @@ import {
 import { storageService } from '../../services/storageService';
 import { syncQueueService } from '../../services/syncQueueService';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import { syncRelationalDoc } from '../../services/firestoreSyncService';
 
 interface EndOfDayReportModalProps {
   isOpen: boolean;
@@ -200,6 +201,9 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
     // Save locally to storage
     storageService.addEndOfDayReport(report);
+
+    // Sync to Cloud Firestore relational database
+    syncRelationalDoc('eodReports', report).catch(() => {});
 
     // Queue for Google Sheets Sync
     syncQueueService.enqueue('eod_report', 'create', report);

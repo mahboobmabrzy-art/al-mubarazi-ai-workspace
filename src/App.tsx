@@ -22,10 +22,22 @@ import { ExternalLabOrdersModal } from './components/modals/ExternalLabOrdersMod
 import { AuthLoginModal } from './components/modals/AuthLoginModal';
 import { EndOfDayReportModal } from './components/modals/EndOfDayReportModal';
 import { StaffChatBotModal } from './components/modals/StaffChatBotModal';
+import { DailyExportHubModal } from './components/modals/DailyExportHubModal';
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService } from './services/securityService';
-import { hasValidAccessToken } from './services/googleSheetsService';
+import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
+import {
+  CloudSyncState,
+  auth,
+  startFirestoreRealtimeSync,
+  syncWorkspaceSettingsToFirestore,
+  syncTypedDoc,
+  syncRelationalDoc,
+  deleteCloudDoc,
+  syncInvoiceRelationalBatch,
+  pushAllLocalSnapshotToFirestore
+} from './services/firestoreSyncService';
 import {
   AppNavTab,
   UserRole,
@@ -96,6 +108,9 @@ function usePWAInstall() {
   const [isInstallable, setIsInstallable] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [isIOS] = useState(() =>
+    typeof navigator !== 'undefined' ? /iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase()) : false
+  );
 
   useEffect(() => {
     const checkStandalone = () => {
@@ -161,6 +176,7 @@ function usePWAInstall() {
     isInstallable,
     isInstalled,
     isOnline,
+    isIOS,
     installApp
   };
 }
@@ -212,11 +228,15 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showEndOfDayModal, setShowEndOfDayModal] = useState(false);
   const [showStaffChatModal, setShowStaffChatModal] = useState(false);
+  const [showDailyExportHubModal, setShowDailyExportHubModal] = useState(false);
+  const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('local');
   const [staffChatMessages, setStaffChatMessages] = useState<StaffChatMessage[]>(() =>
     storageService.getStaffChatMessages()
   );
   const [authSession, setAuthSession] = useState<AuthUserSession>(() => storageService.getAuthSession());
   const [receiptModalInitialVoucher, setReceiptModalInitialVoucher] = useState<ReceiptVoucher | null>(null);
+  const [receiptModalInitialType, setReceiptModalInitialType] = useState<'قبض' | 'صرف' | undefined>(undefined);
+  const [receiptModalInitialChannel, setReceiptModalInitialChannel] = useState<'till' | 'bank' | undefined>(undefined);
 
   // Toast Helper
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -236,10 +256,11 @@ export default function App() {
     setActiveCurrency(newActiveCode);
     storageService.saveCurrencySettings(newConfigs);
     storageService.saveActiveCurrency(newActiveCode);
+    syncWorkspaceSettingsToFirestore(centerInfo, newActiveCode, newConfigs, opticalCatalog, printerSettings).catch(() => {});
     showToast(`تم حفظ وتحديث أسعار الصرف واعتماد (${newActiveCode}) كعملة نشطة بنجاح`, 'success');
   };
 
-  const { isInstallable, isInstalled, isOnline, installApp } = usePWAInstall();
+  const { isInstallable, isInstalled, isOnline, isIOS, installApp } = usePWAInstall();
 
   // Dynamic Tabs State & Management (نظام إدارة وإغلاق التبويبات)
   const [openTabs, setOpenTabs] = useState<DynamicTabItem[]>(DEFAULT_OPEN_TABS);
@@ -265,6 +286,188 @@ export default function App() {
       syncQueueService.processQueue();
     }
   }, []);
+
+  // Integrated Relational Cloud Firestore Real-time Sync (when Google authenticated)
+  useEffect(() => {
+    const unsubFirestore = startFirestoreRealtimeSync({
+      onSyncStateChange: (st) => setCloudSyncState(st),
+      onWorkspaceSettings: (ws) => {
+        if (ws.center && ws.center.name) {
+          setCenterInfo((prev) => {
+            const next = { ...prev, ...ws.center } as CenterInfo;
+            storageService.saveCenterInfo(next);
+            return next;
+          });
+        }
+        if (ws.activeCurrency) {
+          setActiveCurrency(ws.activeCurrency);
+          storageService.saveActiveCurrency(ws.activeCurrency);
+        }
+        if (ws.currencies && ws.currencies.length > 0) {
+          setCurrencies(ws.currencies);
+          storageService.saveCurrencySettings(ws.currencies);
+        }
+        if (ws.opticalCatalog) {
+          setOpticalCatalog(ws.opticalCatalog);
+          storageService.saveOpticalCatalog(ws.opticalCatalog);
+        }
+        if (ws.printerSettings) {
+          setPrinterSettings(ws.printerSettings);
+          storageService.savePrinterSettings(ws.printerSettings);
+        }
+      },
+      onCollectionUpdate: (colName, items) => {
+        if (!Array.isArray(items) || items.length === 0) return;
+        switch (colName) {
+          case 'branches':
+            setBranches(items);
+            storageService.saveBranches(items);
+            break;
+          case 'cashTills':
+            setCashTills(items);
+            storageService.saveCashTills(items);
+            break;
+          case 'bankAccounts':
+            setBankAccounts(items);
+            storageService.saveBankAccounts(items);
+            break;
+          case 'invoices':
+            setInvoices(items);
+            storageService.saveInvoices(items);
+            break;
+          case 'receipts':
+            setReceipts(items);
+            storageService.saveReceipts(items);
+            break;
+          case 'expenses':
+            setExpenses(items);
+            storageService.saveExpenses(items);
+            break;
+          case 'suppliers':
+            setSuppliers(items);
+            storageService.saveSuppliers(items);
+            break;
+          case 'supplyInvoices':
+            setSupplyInvoices(items);
+            storageService.saveSupplyInvoices(items);
+            break;
+          case 'customers':
+            setCustomers(items);
+            storageService.saveCustomers(items);
+            break;
+          case 'exams':
+            setExams(items);
+            storageService.saveExams(items);
+            break;
+          case 'products':
+            setProducts(items);
+            storageService.saveProducts(items);
+            break;
+          case 'staff':
+            setStaff(items);
+            storageService.saveStaff(items);
+            break;
+          case 'attendance':
+            setAttendance(items);
+            storageService.saveAttendance(items);
+            break;
+          case 'advances':
+            setAdvances(items);
+            storageService.saveAdvances(items);
+            break;
+          case 'customerGroups':
+            setCustomerGroups(items);
+            storageService.saveCustomerGroups(items);
+            break;
+          case 'expenseCategories':
+            setExpenseCategories(items);
+            storageService.saveExpenseCategories(items);
+            break;
+          case 'labOrders':
+            setLabOrders(items);
+            storageService.saveLabOrders(items);
+            break;
+          case 'insuranceCompanies':
+            setInsuranceCompanies(items);
+            storageService.saveInsuranceCompanies(items);
+            break;
+          case 'insuranceClaims':
+            setInsuranceClaims(items);
+            storageService.saveInsuranceClaims(items);
+            break;
+          case 'maintenance':
+            setTickets(items);
+            storageService.saveMaintenance(items);
+            break;
+          case 'bankDeposits':
+            setBankDeposits(items);
+            storageService.saveBankDeposits(items);
+            break;
+          case 'auditAlerts':
+            setAuditAlerts(items);
+            storageService.saveAuditAlerts(items);
+            break;
+          case 'eodReports':
+            storageService.saveEndOfDayReports(items);
+            break;
+          case 'staffChat':
+            setStaffChatMessages(items);
+            storageService.saveStaffChatMessages(items);
+            break;
+        }
+      }
+    });
+    return () => unsubFirestore();
+  }, []);
+
+  const handleSyncAllToCloud = async () => {
+    try {
+      if (!auth.currentUser) {
+        const res = await googleSignIn(false);
+        if (!res) {
+          showToast('تم إلغاء تسجيل الدخول بحساب Google — البيانات محفوظة محلياً بأمان', 'info');
+          return;
+        }
+      }
+      setCloudSyncState('syncing');
+      const count = await pushAllLocalSnapshotToFirestore({
+        center: centerInfo,
+        activeCurrency,
+        currencies,
+        opticalCatalog,
+        printerSettings,
+        branches,
+        cashTills,
+        bankAccounts,
+        customerGroups,
+        expenseCategories,
+        products,
+        customers,
+        exams,
+        invoices,
+        receipts,
+        expenses,
+        suppliers,
+        supplyInvoices,
+        staff,
+        attendance,
+        advances,
+        maintenance: tickets,
+        labOrders,
+        insuranceCompanies,
+        insuranceClaims,
+        bankDeposits,
+        auditAlerts,
+        eodReports: storageService.getEndOfDayReports(),
+        staffChat: staffChatMessages
+      });
+      setCloudSyncState('synced');
+      showToast(`تمت مزامنة ${count} سجل مع قاعدة البيانات المركزية بنجاح ☁️`, 'success');
+    } catch (err: any) {
+      setCloudSyncState('error');
+      showToast(err?.message || 'تعذرت المزامنة السحابية — يرجى التحقق من الاتصال والصلاحيات', 'error');
+    }
+  };
 
   // Dynamic Global Brand & Document Title Sync (ينعكس فوراً في التبويب وعند التعديل من الإعدادات)
   useEffect(() => {
@@ -632,18 +835,32 @@ export default function App() {
     storageService.saveInvoices(updated);
     syncQueueService.enqueue('invoice', 'create', newInv);
 
+    let updatedTillItem: CashTillItem | undefined;
+    let updatedBankItem: BankAccountItem | undefined;
+    let updatedStaffItem: StaffMember | undefined;
+    let createdVoucherItem: ReceiptVoucher | undefined;
+    let createdClaimItem: InsuranceClaimRecord | undefined;
+
     // Update cash till or bank account balance for financial integrity & till accuracy
     if (newInv.paidYER > 0) {
       if (newInv.paymentChannelType === 'صندوق_نقدي' && newInv.cashTillId) {
-        const updatedTills = cashTills.map((t) =>
-          t.id === newInv.cashTillId ? applyAccountDeltaYER(t, newInv.paidYER) : t
-        );
+        const updatedTills = cashTills.map((t) => {
+          if (t.id === newInv.cashTillId) {
+            updatedTillItem = applyAccountDeltaYER(t, newInv.paidYER);
+            return updatedTillItem;
+          }
+          return t;
+        });
         setCashTills(updatedTills);
         storageService.saveCashTills(updatedTills);
       } else if (newInv.paymentChannelType === 'حساب_مصرفي' && newInv.bankAccountId) {
-        const updatedBanks = bankAccounts.map((b) =>
-          b.id === newInv.bankAccountId ? applyAccountDeltaYER(b, newInv.paidYER) : b
-        );
+        const updatedBanks = bankAccounts.map((b) => {
+          if (b.id === newInv.bankAccountId) {
+            updatedBankItem = applyAccountDeltaYER(b, newInv.paidYER);
+            return updatedBankItem;
+          }
+          return b;
+        });
         setBankAccounts(updatedBanks);
         storageService.saveBankAccounts(updatedBanks);
       }
@@ -653,10 +870,11 @@ export default function App() {
     if (newInv.salesStaffId && newInv.commissionAmountYER && newInv.commissionAmountYER > 0) {
       const updatedStaff = staff.map((s) => {
         if (s.id === newInv.salesStaffId) {
-          return {
+          updatedStaffItem = {
             ...s,
             totalCommissionsEarnedYER: (s.totalCommissionsEarnedYER || 0) + (newInv.commissionAmountYER || 0)
           };
+          return updatedStaffItem;
         }
         return s;
       });
@@ -679,6 +897,7 @@ export default function App() {
         receivedBy: authSession.name || centerInfo.shortName || 'أمين الصندوق',
         notes: `دفعة عن فاتورة ${newInv.invoiceNumber}`
       };
+      createdVoucherItem = newVoucher;
       const updatedVouchers = [newVoucher, ...receipts];
       setReceipts(updatedVouchers);
       storageService.saveReceipts(updatedVouchers);
@@ -715,11 +934,22 @@ export default function App() {
         linkedInvoiceNumber: newInv.invoiceNumber,
         createdAt: new Date().toLocaleString('ar-YE')
       };
+      createdClaimItem = claimRecord;
       const updatedClaims = [claimRecord, ...insuranceClaims];
       setInsuranceClaims(updatedClaims);
       storageService.saveInsuranceClaims(updatedClaims);
       showToast(`تم قيد مطالبة التأمين ${claimRecord.claimNumber} برقم الموافقة ${claimRecord.approvalNumber}`, 'success');
     }
+
+    // Atomic relational cloud batch sync
+    syncInvoiceRelationalBatch({
+      invoice: newInv,
+      updatedTill: updatedTillItem,
+      updatedBank: updatedBankItem,
+      createdClaim: createdClaimItem
+    }).catch(() => {});
+    if (createdVoucherItem) syncTypedDoc('receipts', createdVoucherItem).catch(() => {});
+    if (updatedStaffItem) syncRelationalDoc('staff', updatedStaffItem).catch(() => {});
   };
 
   const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
@@ -727,6 +957,7 @@ export default function App() {
     setReceipts(updated);
     storageService.saveReceipts(updated);
     syncQueueService.enqueue('receipt', 'create', newVoucher);
+    syncTypedDoc('receipts', newVoucher).catch(() => {});
 
     // 1. Direct automated financial link to invoice: if voucher is linked to an invoice, deduct remaining & add paid
     if (newVoucher.referenceInvoiceId) {
@@ -739,14 +970,14 @@ export default function App() {
         const newPaid = targetInv.paidYER + payAmt;
         const newRemaining = Math.max(0, targetInv.totalYER - newPaid);
         const newStatus = newRemaining === 0 ? 'تم الاستلام بالكامل' : targetInv.status;
+        const updatedTargetInv = { ...targetInv, paidYER: newPaid, remainingYER: newRemaining, status: newStatus };
 
         const updatedInvoices = invoices.map((inv) =>
-          inv.id === targetInv.id
-            ? { ...inv, paidYER: newPaid, remainingYER: newRemaining, status: newStatus }
-            : inv
+          inv.id === targetInv.id ? updatedTargetInv : inv
         );
         setInvoices(updatedInvoices);
         storageService.saveInvoices(updatedInvoices);
+        syncTypedDoc('invoices', updatedTargetInv).catch(() => {});
         showToast(
           `تم ربط سند القبض بالفاتورة ${targetInv.invoiceNumber} وخصم ${payAmt.toLocaleString('ar-YE')} ر.ي من المتبقي (المتبقي: ${newRemaining.toLocaleString('ar-YE')} ر.ي)`,
           'success'
@@ -763,26 +994,65 @@ export default function App() {
       (t) => t.name === dest || t.id === dest || dest.includes(t.name)
     );
     if (matchedTill) {
-      const updatedTills = cashTills.map((t) =>
-        t.id === matchedTill.id
-          ? applyAccountDeltaYER(t, multiplier * newVoucher.amountYER, true)
-          : t
-      );
+      const nextTill = applyAccountDeltaYER(matchedTill, multiplier * newVoucher.amountYER, true);
+      const updatedTills = cashTills.map((t) => (t.id === matchedTill.id ? nextTill : t));
       setCashTills(updatedTills);
       storageService.saveCashTills(updatedTills);
+      syncTypedDoc('cashTills', nextTill).catch(() => {});
     } else {
       // Check if channelDestination matches a bank account
       const matchedBank = bankAccounts.find(
         (b) => b.bankName === dest || b.id === dest || dest.includes(b.bankName)
       );
       if (matchedBank) {
-        const updatedBanks = bankAccounts.map((b) =>
-          b.id === matchedBank.id
-            ? applyAccountDeltaYER(b, multiplier * newVoucher.amountYER, true)
-            : b
-        );
+        const nextBank = applyAccountDeltaYER(matchedBank, multiplier * newVoucher.amountYER, true);
+        const updatedBanks = bankAccounts.map((b) => (b.id === matchedBank.id ? nextBank : b));
         setBankAccounts(updatedBanks);
         storageService.saveBankAccounts(updatedBanks);
+        syncTypedDoc('bankAccounts', nextBank).catch(() => {});
+      }
+    }
+
+    // 3. Payment Voucher Side Effects (سندات الصرف المصنفة: خصم رصيد المورد + ترحيل اختياري للمصروفات التشغيلية)
+    if (newVoucher.type === 'صرف') {
+      if (newVoucher.linkedSupplierId) {
+        let updatedSupItem: SupplierItem | undefined;
+        const updatedSuppliers = suppliers.map((sup) => {
+          if (sup.id === newVoucher.linkedSupplierId) {
+            updatedSupItem = {
+              ...sup,
+              balanceDueYER: Math.max(0, (sup.balanceDueYER || 0) - newVoucher.amountYER)
+            };
+            return updatedSupItem;
+          }
+          return sup;
+        });
+        setSuppliers(updatedSuppliers);
+        storageService.saveSuppliers(updatedSuppliers);
+        if (updatedSupItem) syncRelationalDoc('suppliers', updatedSupItem).catch(() => {});
+      }
+
+      if (newVoucher.postedToExpenses) {
+        const matchedBranch = branches.find((b) => b.name === newVoucher.branchName) || branches[0];
+        const newExp: ExpenseItem = {
+          id: `exp-vch-${Date.now()}`,
+          date: newVoucher.date || new Date().toISOString().slice(0, 10),
+          title: `${newVoucher.category} - ${newVoucher.partyName} (سند ${newVoucher.voucherNumber})`,
+          category: newVoucher.category,
+          amountYER: newVoucher.amountYER,
+          branchId: matchedBranch?.id || 'br-main',
+          branchName: newVoucher.branchName || matchedBranch?.name || centerInfo.shortName,
+          paidFromChannel: newVoucher.channelDestination || 'حساب مصرفي',
+          recordedBy: newVoucher.receivedBy || authSession.name || 'المحاسبة',
+          notes: newVoucher.notes
+            ? `مرحل آلياً من سند الصرف ${newVoucher.voucherNumber} | ${newVoucher.notes}`
+            : `مرحل آلياً من سند الصرف ${newVoucher.voucherNumber}`
+        };
+        const updatedExpenses = [newExp, ...expenses];
+        setExpenses(updatedExpenses);
+        storageService.saveExpenses(updatedExpenses);
+        syncQueueService.enqueue('expense', 'create', newExp);
+        syncTypedDoc('expenses', newExp).catch(() => {});
       }
     }
   };
@@ -807,33 +1077,44 @@ export default function App() {
     const newRemaining = Math.max(0, target.totalYER - newPaid);
     const newStatus = newRemaining === 0 ? 'تم الاستلام بالكامل' : target.status;
 
+    const updatedTargetInv = {
+      ...target,
+      paidYER: newPaid,
+      remainingYER: newRemaining,
+      status: newStatus
+    };
+
     // 1. Update Invoice balances
-    const updatedInvoices = invoices.map((inv) =>
-      inv.id === invoiceId
-        ? {
-            ...inv,
-            paidYER: newPaid,
-            remainingYER: newRemaining,
-            status: newStatus
-          }
-        : inv
-    );
+    const updatedInvoices = invoices.map((inv) => (inv.id === invoiceId ? updatedTargetInv : inv));
     setInvoices(updatedInvoices);
     storageService.saveInvoices(updatedInvoices);
+    syncTypedDoc('invoices', updatedTargetInv).catch(() => {});
 
     // 2. Update Cash Till or Bank Account balance
     if (channelType === 'صندوق_كاش' && tillId) {
-      const updatedTills = cashTills.map((t) =>
-        t.id === tillId ? applyAccountDeltaYER(t, payAmt) : t
-      );
+      let nextTill: CashTillItem | undefined;
+      const updatedTills = cashTills.map((t) => {
+        if (t.id === tillId) {
+          nextTill = applyAccountDeltaYER(t, payAmt);
+          return nextTill;
+        }
+        return t;
+      });
       setCashTills(updatedTills);
       storageService.saveCashTills(updatedTills);
+      if (nextTill) syncTypedDoc('cashTills', nextTill).catch(() => {});
     } else if (channelType === 'حساب_مصرفي' && bankId) {
-      const updatedBanks = bankAccounts.map((b) =>
-        b.id === bankId ? applyAccountDeltaYER(b, payAmt) : b
-      );
+      let nextBank: BankAccountItem | undefined;
+      const updatedBanks = bankAccounts.map((b) => {
+        if (b.id === bankId) {
+          nextBank = applyAccountDeltaYER(b, payAmt);
+          return nextBank;
+        }
+        return b;
+      });
       setBankAccounts(updatedBanks);
       storageService.saveBankAccounts(updatedBanks);
+      if (nextBank) syncTypedDoc('bankAccounts', nextBank).catch(() => {});
     }
 
     // 3. Issue formal Receipt Voucher explicitly citing the original invoice number
@@ -857,6 +1138,7 @@ export default function App() {
     setReceipts(updatedVouchers);
     storageService.saveReceipts(updatedVouchers);
     syncQueueService.enqueue('receipt', 'create', newVoucher);
+    syncTypedDoc('receipts', newVoucher).catch(() => {});
 
     // Open receipt modal automatically for immediate printing
     setReceiptModalInitialVoucher(newVoucher);
@@ -868,6 +1150,7 @@ export default function App() {
     const updated = [claim, ...insuranceClaims];
     setInsuranceClaims(updated);
     storageService.saveInsuranceClaims(updated);
+    syncRelationalDoc('insuranceClaims', claim).catch(() => {});
     showToast(`تم تسجيل مطالبة التأمين ${claim.claimNumber} بنجاح`, 'success');
   };
 
@@ -875,6 +1158,7 @@ export default function App() {
     const updated = insuranceClaims.map((c) => (c.id === claim.id ? claim : c));
     setInsuranceClaims(updated);
     storageService.saveInsuranceClaims(updated);
+    syncRelationalDoc('insuranceClaims', claim).catch(() => {});
     showToast(`تم تحديث مطالبة التأمين ${claim.claimNumber} بنجاح`, 'success');
   };
 
@@ -886,6 +1170,7 @@ export default function App() {
     const updated = insuranceClaims.filter((c) => c.id !== id);
     setInsuranceClaims(updated);
     storageService.saveInsuranceClaims(updated);
+    deleteCloudDoc('insuranceClaims', id).catch(() => {});
     showToast('تم حذف مطالبة التأمين بنجاح', 'info');
   };
 
@@ -893,6 +1178,7 @@ export default function App() {
     const updated = [...insuranceCompanies, company];
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
+    syncRelationalDoc('insuranceCompanies', company).catch(() => {});
     showToast(`تمت إضافة شركة التأمين (${company.name}) للدليل`, 'success');
   };
 
@@ -900,6 +1186,7 @@ export default function App() {
     const updated = insuranceCompanies.map((c) => (c.id === company.id ? company : c));
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
+    syncRelationalDoc('insuranceCompanies', company).catch(() => {});
     showToast(`تم تحديث بيانات شركة التأمين (${company.name}) بنجاح`, 'success');
   };
 
@@ -911,6 +1198,7 @@ export default function App() {
     const updated = insuranceCompanies.filter((c) => c.id !== id);
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
+    deleteCloudDoc('insuranceCompanies', id).catch(() => {});
     showToast('تم حذف شركة التأمين من الدليل المركزي بنجاح', 'info');
   };
 
@@ -921,16 +1209,21 @@ export default function App() {
       storageService.saveStaffChatMessages(updated);
       return updated;
     });
+    syncRelationalDoc('staffChat', msg).catch(() => {});
   };
 
   const handleAddStaffChatReply = (messageId: string, reply: StaffChatReply) => {
     setStaffChatMessages((prev) => {
-      const updated = prev.map((m) =>
-        m.id === messageId
-          ? { ...m, replies: [...(m.replies || []), reply] }
-          : m
-      );
+      let modifiedMsg: StaffChatMessage | undefined;
+      const updated = prev.map((m) => {
+        if (m.id === messageId) {
+          modifiedMsg = { ...m, replies: [...(m.replies || []), reply] };
+          return modifiedMsg;
+        }
+        return m;
+      });
       storageService.saveStaffChatMessages(updated);
+      if (modifiedMsg) syncRelationalDoc('staffChat', modifiedMsg).catch(() => {});
       return updated;
     });
   };
@@ -948,6 +1241,7 @@ export default function App() {
     const updated = invoices.filter((i) => i.id !== id);
     setInvoices(updated);
     storageService.saveInvoices(updated);
+    deleteCloudDoc('invoices', id).catch(() => {});
 
     // Record security audit alert for financial transparency & integrity (الأمانة)
     const alert = securityService.createSecurityAuditAlert(
@@ -959,14 +1253,23 @@ export default function App() {
     const updatedAlerts = [alert, ...auditAlerts];
     setAuditAlerts(updatedAlerts);
     storageService.saveAuditAlerts(updatedAlerts);
+    syncRelationalDoc('auditAlerts', alert).catch(() => {});
 
     showToast(`تم حذف الفاتورة ${target.invoiceNumber} وتوثيق العملية في سجل الرقابة والتدقيق`, 'info');
   };
 
   const handleUpdateInvoiceStatus = (id: string, status: InvoiceRecord['status']) => {
-    const updated = invoices.map((inv) => (inv.id === id ? { ...inv, status } : inv));
+    let targetInv: InvoiceRecord | undefined;
+    const updated = invoices.map((inv) => {
+      if (inv.id === id) {
+        targetInv = { ...inv, status };
+        return targetInv;
+      }
+      return inv;
+    });
     setInvoices(updated);
     storageService.saveInvoices(updated);
+    if (targetInv) syncTypedDoc('invoices', targetInv).catch(() => {});
   };
 
   // Customers Handlers
@@ -974,6 +1277,7 @@ export default function App() {
     const updated = [newCust, ...customers];
     setCustomers(updated);
     storageService.saveCustomers(updated);
+    syncRelationalDoc('customers', newCust).catch(() => {});
   };
 
   // Exams Handlers
@@ -981,6 +1285,7 @@ export default function App() {
     const updated = [newExam, ...exams];
     setExams(updated);
     storageService.saveExams(updated);
+    syncRelationalDoc('exams', newExam).catch(() => {});
   };
 
   // Suppliers Handlers
@@ -988,12 +1293,14 @@ export default function App() {
     const updated = [newSup, ...suppliers];
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+    syncRelationalDoc('suppliers', newSup).catch(() => {});
   };
 
   const handleUpdateSupplier = (updatedSup: SupplierItem) => {
     const updated = suppliers.map((s) => (s.id === updatedSup.id ? updatedSup : s));
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+    syncRelationalDoc('suppliers', updatedSup).catch(() => {});
     showToast(`تم تحديث بيانات المورد (${updatedSup.name}) في كافة القوائم`, 'success');
   };
 
@@ -1001,26 +1308,31 @@ export default function App() {
     const updated = suppliers.filter((s) => s.id !== id);
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+    deleteCloudDoc('suppliers', id).catch(() => {});
   };
 
   const handleRecordSupplierPayment = (id: string, amount: number) => {
+    let targetSup: SupplierItem | undefined;
     const updated = suppliers.map((s) => {
       if (s.id === id) {
-        return {
+        targetSup = {
           ...s,
           balanceDueYER: Math.max(0, s.balanceDueYER - amount)
         };
+        return targetSup;
       }
       return s;
     });
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
+    if (targetSup) syncRelationalDoc('suppliers', targetSup).catch(() => {});
   };
 
   const handleAddSupplyInvoice = (invoice: SupplyInvoice) => {
     const updated = [invoice, ...supplyInvoices];
     setSupplyInvoices(updated);
     storageService.saveSupplyInvoices(updated);
+    syncRelationalDoc('supplyInvoices', invoice).catch(() => {});
   };
 
   // External Rx Lab Orders Handlers
@@ -1028,13 +1340,22 @@ export default function App() {
     const updated = [newOrder, ...labOrders];
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
+    syncRelationalDoc('labOrders', newOrder).catch(() => {});
     showToast(`تم إصدار أمر تشغيل المعمل ${newOrder.orderNumber} للعميل ${newOrder.patientName} بنجاح`, 'success');
   };
 
   const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
-    const updated = labOrders.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o));
+    let updatedOrder: ExternalLabOrder | undefined;
+    const updated = labOrders.map((o) => {
+      if (o.id === orderId) {
+        updatedOrder = { ...o, status: newStatus };
+        return updatedOrder;
+      }
+      return o;
+    });
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
+    if (updatedOrder) syncRelationalDoc('labOrders', updatedOrder).catch(() => {});
     showToast(`تم تحديث حالة طلبية المعمل إلى: ${newStatus}`, 'info');
   };
 
@@ -1043,18 +1364,28 @@ export default function App() {
     const updated = [newTicket, ...tickets];
     setTickets(updated);
     storageService.saveMaintenance(updated);
+    syncRelationalDoc('maintenance', newTicket).catch(() => {});
   };
 
   const handleDeleteMaintenance = (id: string) => {
     const updated = tickets.filter((t) => t.id !== id);
     setTickets(updated);
     storageService.saveMaintenance(updated);
+    deleteCloudDoc('maintenance', id).catch(() => {});
   };
 
   const handleUpdateMaintenanceStatus = (id: string, status: MaintenanceTicket['status']) => {
-    const updated = tickets.map((t) => (t.id === id ? { ...t, status } : t));
+    let updatedTicket: MaintenanceTicket | undefined;
+    const updated = tickets.map((t) => {
+      if (t.id === id) {
+        updatedTicket = { ...t, status };
+        return updatedTicket;
+      }
+      return t;
+    });
     setTickets(updated);
     storageService.saveMaintenance(updated);
+    if (updatedTicket) syncRelationalDoc('maintenance', updatedTicket).catch(() => {});
   };
 
   // Expenses Handlers
@@ -1063,6 +1394,7 @@ export default function App() {
     setExpenses(updated);
     storageService.saveExpenses(updated);
     syncQueueService.enqueue('expense', 'create', newExp);
+    syncTypedDoc('expenses', newExp).catch(() => {});
   };
 
   const handleDeleteExpense = (id: string) => {
@@ -1070,6 +1402,7 @@ export default function App() {
     setExpenses(updated);
     storageService.saveExpenses(updated);
     syncQueueService.enqueue('expense', 'delete', { id });
+    deleteCloudDoc('expenses', id).catch(() => {});
   };
 
   // Branches Handlers
@@ -1078,6 +1411,7 @@ export default function App() {
     setBranches(updated);
     storageService.saveBranches(updated);
     syncQueueService.enqueue('branch', 'create', newBranch);
+    syncTypedDoc('branches', newBranch).catch(() => {});
   };
 
   // Mandatory 3-part branch creation linkage: [Branch -> Cash Till + Customer Group + Branch Manager]
@@ -1100,20 +1434,24 @@ export default function App() {
     setBranches(nextBranches);
     storageService.saveBranches(nextBranches);
     syncQueueService.enqueue('branch', 'create', linkedBranch);
+    syncTypedDoc('branches', linkedBranch).catch(() => {});
 
     const nextTills = [...cashTills, payload.cashTill];
     setCashTills(nextTills);
     storageService.saveCashTills(nextTills);
+    syncTypedDoc('cashTills', payload.cashTill).catch(() => {});
 
     const nextGroups = [...customerGroups, payload.customerGroup];
     setCustomerGroups(nextGroups);
     storageService.saveCustomerGroups(nextGroups);
+    syncRelationalDoc('customerGroups', payload.customerGroup).catch(() => {});
 
     const nextStaff = payload.isExistingManager
       ? staff.map((s) => (s.id === payload.managerStaff.id ? payload.managerStaff : s))
       : [...staff, payload.managerStaff];
     setStaff(nextStaff);
     storageService.saveStaff(nextStaff);
+    syncRelationalDoc('staff', payload.managerStaff).catch(() => {});
 
     showToast(
       `تمت إضافة الفرع (${linkedBranch.name}) وربطه إلزامياً بالصندوق والمجموعة ومدير الفرع بنجاح`,
@@ -1126,6 +1464,7 @@ export default function App() {
     setBranches(updated);
     storageService.saveBranches(updated);
     syncQueueService.enqueue('branch', 'update', updatedB);
+    syncTypedDoc('branches', updatedB).catch(() => {});
   };
 
   const handleDeleteBranch = (id: string) => {
@@ -1134,6 +1473,7 @@ export default function App() {
     setBranches(updated);
     storageService.saveBranches(updated);
     syncQueueService.enqueue('branch', 'delete', { id });
+    deleteCloudDoc('branches', id).catch(() => {});
     if (selectedBranchId === id) {
       setSelectedBranchId('all');
       storageService.saveBranchFilter('all');
@@ -1146,6 +1486,7 @@ export default function App() {
     const updated = [...cashTills, newTill];
     setCashTills(updated);
     storageService.saveCashTills(updated);
+    syncTypedDoc('cashTills', newTill).catch(() => {});
     showToast(`تمت إضافة الصندوق (${newTill.name}) وتحديث القوائم المنسدلة`, 'success');
   };
 
@@ -1153,6 +1494,7 @@ export default function App() {
     const updated = cashTills.map((t) => (t.id === updatedT.id ? updatedT : t));
     setCashTills(updated);
     storageService.saveCashTills(updated);
+    syncTypedDoc('cashTills', updatedT).catch(() => {});
     showToast(`تم تحديث بيانات الصندوق (${updatedT.name}) بنجاح`, 'success');
   };
 
@@ -1161,6 +1503,7 @@ export default function App() {
     const updated = cashTills.filter((t) => t.id !== id);
     setCashTills(updated);
     storageService.saveCashTills(updated);
+    deleteCloudDoc('cashTills', id).catch(() => {});
     showToast(`تم حذف الصندوق (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
@@ -1169,6 +1512,7 @@ export default function App() {
     const updated = [...bankAccounts, newAcc];
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
+    syncTypedDoc('bankAccounts', newAcc).catch(() => {});
     showToast(`تمت إضافة الحساب المصرفي (${newAcc.bankName}) بنجاح`, 'success');
   };
 
@@ -1176,6 +1520,7 @@ export default function App() {
     const updated = bankAccounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
+    syncTypedDoc('bankAccounts', updatedAcc).catch(() => {});
     showToast(`تم تحديث بيانات الحساب المصرفي (${updatedAcc.bankName}) بنجاح`, 'success');
   };
 
@@ -1184,6 +1529,7 @@ export default function App() {
     const updated = bankAccounts.filter((b) => b.id !== id);
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
+    deleteCloudDoc('bankAccounts', id).catch(() => {});
     showToast(`تم حذف الحساب المصرفي (${target?.bankName || ''}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
@@ -1192,6 +1538,7 @@ export default function App() {
     const updated = [...products, newProd];
     setProducts(updated);
     storageService.saveProducts(updated);
+    syncRelationalDoc('products', newProd).catch(() => {});
     showToast(`تمت إضافة الصنف (${newProd.name}) إلى قائمة الأصناف بنجاح`, 'success');
   };
 
@@ -1199,6 +1546,7 @@ export default function App() {
     const updated = products.map((p) => (p.id === updatedProd.id ? updatedProd : p));
     setProducts(updated);
     storageService.saveProducts(updated);
+    syncRelationalDoc('products', updatedProd).catch(() => {});
     showToast(`تم تحديث بيانات الصنف (${updatedProd.name}) في كافة القوائم`, 'success');
   };
 
@@ -1207,6 +1555,7 @@ export default function App() {
     const updated = products.filter((p) => p.id !== id);
     setProducts(updated);
     storageService.saveProducts(updated);
+    deleteCloudDoc('products', id).catch(() => {});
     showToast(`تم حذف الصنف (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
@@ -1215,6 +1564,7 @@ export default function App() {
     const updated = [...customerGroups, newGrp];
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
+    syncRelationalDoc('customerGroups', newGrp).catch(() => {});
     showToast(`تمت إضافة تصنيف العملاء (${newGrp.name}) وتحديث القوائم المنسدلة فوراً`, 'success');
   };
 
@@ -1222,6 +1572,7 @@ export default function App() {
     const updated = customerGroups.map((g) => (g.id === updatedGrp.id ? updatedGrp : g));
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
+    syncRelationalDoc('customerGroups', updatedGrp).catch(() => {});
     showToast(`تم تحديث تصنيف العملاء (${updatedGrp.name}) في جميع شاشات النظام`, 'success');
   };
 
@@ -1230,6 +1581,7 @@ export default function App() {
     const updated = customerGroups.filter((g) => g.id !== id);
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
+    deleteCloudDoc('customerGroups', id).catch(() => {});
     showToast(`تم حذف تصنيف العملاء (${target?.name || ''}) وإزالته من كافة القوائم المنسدلة`, 'info');
   };
 
@@ -1238,6 +1590,7 @@ export default function App() {
     const updated = [...expenseCategories, cat];
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
+    syncRelationalDoc('expenseCategories', cat).catch(() => {});
     showToast(`تمت إضافة تصنيف المصروفات (${cat.name}) وتحديث القوائم المنسدلة فوراً`, 'success');
   };
 
@@ -1245,6 +1598,7 @@ export default function App() {
     const updated = expenseCategories.map((c) => (c.id === updatedCat.id ? updatedCat : c));
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
+    syncRelationalDoc('expenseCategories', updatedCat).catch(() => {});
     showToast(`تم تحديث تصنيف المصروفات (${updatedCat.name}) بنجاح`, 'success');
   };
 
@@ -1253,6 +1607,7 @@ export default function App() {
     const updated = expenseCategories.filter((c) => c.id !== id);
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
+    deleteCloudDoc('expenseCategories', id).catch(() => {});
     showToast(`تم حذف تصنيف المصروفات (${target?.name || ''}) وإزالته من القوائم`, 'info');
   };
 
@@ -1272,12 +1627,14 @@ export default function App() {
   const handleUpdateOpticalCatalog = (nextCatalog: OpticalCatalogSettings) => {
     setOpticalCatalog(nextCatalog);
     storageService.saveOpticalCatalog(nextCatalog);
+    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
     showToast('تم تحديث قوائم الأصناف والأنواع والألوان في كافة شاشات المبيعات فوراً', 'success');
   };
 
   const handleUpdatePrinterSettings = (nextPrinter: ThermalPrinterConfig) => {
     setPrinterSettings(nextPrinter);
     storageService.savePrinterSettings(nextPrinter);
+    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, opticalCatalog, nextPrinter).catch(() => {});
     showToast('تم حفظ إعدادات طابعة الكاشير الحرارية محلياً للعمل أوفلاين بدون إنترنت', 'success');
   };
 
@@ -1286,12 +1643,14 @@ export default function App() {
     const updated = [...staff, newStaff];
     setStaff(updated);
     storageService.saveStaff(updated);
+    syncRelationalDoc('staff', newStaff).catch(() => {});
   };
 
   const handleUpdateStaff = (updatedStaff: StaffMember) => {
     const updated = staff.map((s) => (s.id === updatedStaff.id ? updatedStaff : s));
     setStaff(updated);
     storageService.saveStaff(updated);
+    syncRelationalDoc('staff', updatedStaff).catch(() => {});
   };
 
   const handleDeleteStaff = (id: string) => {
@@ -1299,6 +1658,7 @@ export default function App() {
     const updated = staff.filter((s) => s.id !== id);
     setStaff(updated);
     storageService.saveStaff(updated);
+    deleteCloudDoc('staff', id).catch(() => {});
     showToast(`تم حذف الموظف (${target?.name || ''}) من الكادر بنجاح`, 'info');
   };
 
@@ -1307,12 +1667,14 @@ export default function App() {
     const updated = attendance.map((a) => (a.id === rec.id ? rec : a));
     setAttendance(updated);
     storageService.saveAttendance(updated);
+    syncRelationalDoc('attendance', rec).catch(() => {});
   };
 
   const handleAddAttendance = (rec: StaffAttendanceRecord) => {
     const updated = [rec, ...attendance];
     setAttendance(updated);
     storageService.saveAttendance(updated);
+    syncRelationalDoc('attendance', rec).catch(() => {});
   };
 
   // Advances & Personal Drawings Handlers
@@ -1320,29 +1682,36 @@ export default function App() {
     const updatedAdvances = [newAdv, ...advances];
     setAdvances(updatedAdvances);
     storageService.saveAdvances(updatedAdvances);
+    syncRelationalDoc('advances', newAdv).catch(() => {});
 
     // Automatically update staff advance balance
+    let updatedStaffMember: StaffMember | undefined;
     const updatedStaff = staff.map((s) => {
       if (s.id === newAdv.staffId) {
-        return {
+        updatedStaffMember = {
           ...s,
           currentAdvanceBalanceYER: (s.currentAdvanceBalanceYER || 0) + newAdv.amountYER
         };
+        return updatedStaffMember;
       }
       return s;
     });
     setStaff(updatedStaff);
     storageService.saveStaff(updatedStaff);
+    if (updatedStaffMember) syncRelationalDoc('staff', updatedStaffMember).catch(() => {});
 
     // Deduct cash from the chosen branch cash till
+    let updatedTillItem: CashTillItem | undefined;
     const updatedTills = cashTills.map((till) => {
       if (till.id === newAdv.paidFromCashTillId) {
-        return applyAccountDeltaYER(till, -newAdv.amountYER, true);
+        updatedTillItem = applyAccountDeltaYER(till, -newAdv.amountYER, true);
+        return updatedTillItem;
       }
       return till;
     });
     setCashTills(updatedTills);
     storageService.saveCashTills(updatedTills);
+    if (updatedTillItem) syncTypedDoc('cashTills', updatedTillItem).catch(() => {});
   };
 
   const handleDeductAdvanceInstallment = (advanceId: string) => {
@@ -1352,33 +1721,39 @@ export default function App() {
     const remaining = Math.max(0, targetAdv.amountYER - targetAdv.totalDeductedYER);
     const deduction = Math.min(remaining, targetAdv.monthlyDeductionYER);
 
+    let updatedAdvItem: StaffAdvanceRecord | undefined;
     const updatedAdvances = advances.map((a) => {
       if (a.id === advanceId) {
         const newTotalDeducted = a.totalDeductedYER + deduction;
         const isDone = newTotalDeducted >= a.amountYER;
-        return {
+        updatedAdvItem = {
           ...a,
           totalDeductedYER: newTotalDeducted,
           repaymentStatus: isDone ? ('مخصوم بالكامل' as const) : ('قيد الخصم' as const)
         };
+        return updatedAdvItem;
       }
       return a;
     });
     setAdvances(updatedAdvances);
     storageService.saveAdvances(updatedAdvances);
+    if (updatedAdvItem) syncRelationalDoc('advances', updatedAdvItem).catch(() => {});
 
     // Decrease staff advance balance
+    let updatedStaffItem: StaffMember | undefined;
     const updatedStaff = staff.map((s) => {
       if (s.id === targetAdv.staffId) {
-        return {
+        updatedStaffItem = {
           ...s,
           currentAdvanceBalanceYER: Math.max(0, (s.currentAdvanceBalanceYER || 0) - deduction)
         };
+        return updatedStaffItem;
       }
       return s;
     });
     setStaff(updatedStaff);
     storageService.saveStaff(updatedStaff);
+    if (updatedStaffItem) syncRelationalDoc('staff', updatedStaffItem).catch(() => {});
 
     showToast(`تم خصم قسط ${deduction.toLocaleString()} ر.ي من حساب ${targetAdv.staffName} بنجاح`, 'success');
   };
@@ -1389,31 +1764,37 @@ export default function App() {
 
     const remaining = Math.max(0, targetAdv.amountYER - targetAdv.totalDeductedYER);
 
+    let updatedAdvItem: StaffAdvanceRecord | undefined;
     const updatedAdvances = advances.map((a) => {
       if (a.id === advanceId) {
-        return {
+        updatedAdvItem = {
           ...a,
           totalDeductedYER: a.amountYER,
           repaymentStatus: 'مسدد نقداً' as const
         };
+        return updatedAdvItem;
       }
       return a;
     });
     setAdvances(updatedAdvances);
     storageService.saveAdvances(updatedAdvances);
+    if (updatedAdvItem) syncRelationalDoc('advances', updatedAdvItem).catch(() => {});
 
     // Clear staff advance balance
+    let updatedStaffItem: StaffMember | undefined;
     const updatedStaff = staff.map((s) => {
       if (s.id === targetAdv.staffId) {
-        return {
+        updatedStaffItem = {
           ...s,
           currentAdvanceBalanceYER: Math.max(0, (s.currentAdvanceBalanceYER || 0) - remaining)
         };
+        return updatedStaffItem;
       }
       return s;
     });
     setStaff(updatedStaff);
     storageService.saveStaff(updatedStaff);
+    if (updatedStaffItem) syncRelationalDoc('staff', updatedStaffItem).catch(() => {});
 
     showToast(`تم سداد سلفة ${targetAdv.staffName} بالكامل نقداً`, 'success');
   };
@@ -1423,6 +1804,7 @@ export default function App() {
     const updated = [dep, ...bankDeposits];
     setBankDeposits(updated);
     storageService.saveBankDeposits(updated);
+    syncRelationalDoc('bankDeposits', dep).catch(() => {});
   };
 
   const handleConfirmDeposit = (id: string) => {
@@ -1430,28 +1812,35 @@ export default function App() {
     if (!target) return;
 
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const updatedDeposits = bankDeposits.map((d) =>
-      d.id === id
-        ? {
-            ...d,
-            status: 'مؤكد ومطابق' as const,
-            confirmedBy: authSession.name || `${centerInfo.shortName} (المحاسب المالي)`,
-            confirmedAt: now
-          }
-        : d
-    );
+    let updatedDepItem: BankDepositConfirmation | undefined;
+    const updatedDeposits = bankDeposits.map((d) => {
+      if (d.id === id) {
+        updatedDepItem = {
+          ...d,
+          status: 'مؤكد ومطابق' as const,
+          confirmedBy: authSession.name || `${centerInfo.shortName} (المحاسب المالي)`,
+          confirmedAt: now
+        };
+        return updatedDepItem;
+      }
+      return d;
+    });
     setBankDeposits(updatedDeposits);
     storageService.saveBankDeposits(updatedDeposits);
+    if (updatedDepItem) syncRelationalDoc('bankDeposits', updatedDepItem).catch(() => {});
 
     // Increase target bank account balance
+    let updatedBankAcc: BankAccountItem | undefined;
     const updatedAccounts = bankAccounts.map((acc) => {
       if (acc.id === target.bankAccountId) {
-        return applyAccountDeltaYER(acc, target.amountYER);
+        updatedBankAcc = applyAccountDeltaYER(acc, target.amountYER);
+        return updatedBankAcc;
       }
       return acc;
     });
     setBankAccounts(updatedAccounts);
     storageService.saveBankAccounts(updatedAccounts);
+    if (updatedBankAcc) syncTypedDoc('bankAccounts', updatedBankAcc).catch(() => {});
 
     // Resolve associated unconfirmed bank transfer alert if exists
     const updatedAlerts = auditAlerts.map((a) =>
@@ -1459,15 +1848,26 @@ export default function App() {
     );
     setAuditAlerts(updatedAlerts);
     storageService.saveAuditAlerts(updatedAlerts);
+    updatedAlerts
+      .filter((a) => a.referenceId === target.referenceNumber)
+      .forEach((a) => syncRelationalDoc('auditAlerts', a).catch(() => {}));
 
     showToast(`تم تأكيد ومطابقة الإيداع المصرفي بمبلغ ${target.amountYER.toLocaleString()} ر.ي`, 'success');
   };
 
   // Audit Alerts Handlers
   const handleResolveAlert = (id: string) => {
-    const updated = auditAlerts.map((a) => (a.id === id ? { ...a, isResolved: true } : a));
+    let resolvedAlert: AuditAlert | undefined;
+    const updated = auditAlerts.map((a) => {
+      if (a.id === id) {
+        resolvedAlert = { ...a, isResolved: true };
+        return resolvedAlert;
+      }
+      return a;
+    });
     setAuditAlerts(updated);
     storageService.saveAuditAlerts(updated);
+    if (resolvedAlert) syncRelationalDoc('auditAlerts', resolvedAlert).catch(() => {});
     showToast('تمت تسوية التنبيه الرقابي بنجاح', 'info');
   };
 
@@ -1475,6 +1875,7 @@ export default function App() {
     const updated = [alert, ...auditAlerts];
     setAuditAlerts(updated);
     storageService.saveAuditAlerts(updated);
+    syncRelationalDoc('auditAlerts', alert).catch(() => {});
   };
 
   const handleRegisterTillVariance = (tillName: string, expected: number, actual: number, note: string) => {
@@ -1494,6 +1895,7 @@ export default function App() {
   const handleUpdateCenterInfo = (info: CenterInfo) => {
     setCenterInfo(info);
     storageService.saveCenterInfo(info);
+    syncWorkspaceSettingsToFirestore(info, activeCurrency, currencies, opticalCatalog, printerSettings).catch(() => {});
   };
 
   // Reset to Defaults
@@ -1556,9 +1958,9 @@ export default function App() {
     }
   };
 
-  // Horizontal Swipe Navigation across the 5 core tabs
-  const CORE_SWIPE_TABS: AppNavTab[] = ['sales', 'suppliers', 'expenses', 'dashboard', 'settings'];
-  const touchSwipeRef = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
+  // Horizontal Swipe Navigation across the 5 core tabs (matching exact Header order)
+  const CORE_SWIPE_TABS: AppNavTab[] = ['sales', 'expenses', 'suppliers', 'dashboard', 'settings'];
+  const touchSwipeRef = useRef<{ x: number; y: number; time: number; blocked: boolean } | null>(null);
 
   const handleViewportTouchStart = (e: React.TouchEvent<HTMLElement>) => {
     if (e.touches.length !== 1) return;
@@ -1572,16 +1974,18 @@ export default function App() {
       showLabOrdersModal ||
       showAuthModal ||
       showEndOfDayModal ||
-      showStaffChatModal;
+      showStaffChatModal ||
+      showDailyExportHubModal;
 
     const target = e.target as HTMLElement | null;
     const isInteractiveZone = Boolean(
-      target?.closest('.overflow-x-auto, input, textarea, select, [data-no-swipe="true"]')
+      target?.closest('.horizontal-scroll-bar, .overflow-x-auto, input, textarea, select, [data-no-swipe="true"]')
     );
 
     touchSwipeRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
+      time: Date.now(),
       blocked: anyModalOpen || isInteractiveZone
     };
   };
@@ -1593,7 +1997,13 @@ export default function App() {
 
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) < 75 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    const elapsed = Date.now() - start.time;
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+
+    const isResponsiveFlick = elapsed < 360 && absDx >= 32 && absDx > absDy * 1.1;
+    const isClearSwipe = absDx >= 45 && absDx > absDy * 1.25;
+    if (!isResponsiveFlick && !isClearSwipe) return;
 
     const idx = CORE_SWIPE_TABS.indexOf(currentTab);
     if (idx === -1) return;
@@ -1603,6 +2013,10 @@ export default function App() {
     if (nextIdx >= 0 && nextIdx < CORE_SWIPE_TABS.length) {
       openTab(CORE_SWIPE_TABS[nextIdx]);
     }
+  };
+
+  const handleViewportTouchCancel = () => {
+    touchSwipeRef.current = null;
   };
 
   const primaryAction = getPrimaryActionConfig();
@@ -1663,6 +2077,8 @@ export default function App() {
           currentUserRole={currentUserRole}
           isOnline={isOnline}
           isInstallable={isInstallable}
+          isInstalled={isInstalled}
+          cloudSyncState={cloudSyncState}
           onOpenPWAInstall={() => setShowPWAInstallModal(true)}
           onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
           onPrimaryAction={primaryAction?.handler}
@@ -1676,6 +2092,7 @@ export default function App() {
           onOpenCurrencyModal={() => setShowCurrencyModal(true)}
           pendingSyncCount={pendingSyncCount}
           onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
+          onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
           labOrdersOverdueCount={overdueLabOrdersCount}
           onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
           onQuickLock={handleQuickLockSession}
@@ -1685,90 +2102,55 @@ export default function App() {
           onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
           onOpenStaffChat={() => setShowStaffChatModal(true)}
           staffChatCount={staffChatMessages.length}
+          onSelectTab={(tab) => openTab(tab)}
+          isReceiptModalOpen={showReceiptModal}
+          onOpenBankVoucher={() => {
+            setReceiptModalInitialVoucher(null);
+            setReceiptModalInitialType('صرف');
+            setReceiptModalInitialChannel('bank');
+            setShowReceiptModal(true);
+          }}
         />
 
-        {/* View Content Viewport with 140px Bottom Touch Padding and Horizontal Swipe Navigation */}
+        {/* View Content Viewport with Clean Bottom Padding and Responsive Horizontal Swipe Navigation */}
         <main
           onTouchStart={handleViewportTouchStart}
           onTouchEnd={handleViewportTouchEnd}
-          className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-[140px] touch-pan-y"
-          style={{ paddingBottom: '140px', touchAction: 'pan-y pinch-zoom' }}
+          onTouchCancel={handleViewportTouchCancel}
+          className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-24 touch-pan-y"
+          style={{ paddingBottom: '96px', touchAction: 'pan-y pinch-zoom' }}
         >
-          {/* Strict 5-Icon Core Navigation Bar (الهيكل الخماسي الدقيق للواجهة الرئيسية) */}
-          <div className="bg-slate-900/95 border border-slate-800 rounded-3xl p-1.5 shadow-xl select-none space-y-1.5">
-            <div className="grid grid-cols-5 gap-1 sm:gap-2">
-              {[
-                { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
-                { id: 'suppliers', label: 'الموردون والمشتريات', shortLabel: 'الموردون', icon: '🚚' },
-                { id: 'expenses', label: 'المصروفات', shortLabel: 'المصروفات', icon: '💸' },
-                { id: 'dashboard', label: 'لوحة التحكم', shortLabel: 'اللوحة', icon: '📊' },
-                { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
-              ].map((item) => {
-                const isActive = currentTab === item.id && !showReceiptModal;
-                const isLockedForSales =
-                  currentUserRole === 'sales' &&
-                  !securityService.canAccessTab(currentUserRole, item.id as AppNavTab);
-                return (
-                  <button
-                    key={item.id}
-                    id={`nav-${item.id}`}
-                    type="button"
-                    onClick={() => openTab(item.id as TabKey)}
-                    className={`min-h-[50px] py-2 px-1 sm:px-3 rounded-2xl font-bold transition flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 cursor-pointer active:scale-95 text-center ${
-                      isActive
-                        ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-lg shadow-sky-600/30 ring-2 ring-sky-300/40'
-                        : isLockedForSales
-                        ? 'bg-slate-950/40 text-slate-500 border border-slate-800/50 opacity-60 hover:opacity-85'
-                        : 'bg-slate-950/70 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
-                    }`}
-                    title={isLockedForSales ? 'مقيد بصلاحية المدير / المحاسب 🔒' : item.label}
-                  >
-                    <span className="text-base sm:text-lg shrink-0">
-                      {isLockedForSales ? '🔒' : item.icon}
-                    </span>
-                    <span className="text-[11px] sm:text-xs truncate hidden sm:inline">
-                      {item.label}
-                    </span>
-                    <span className="text-[10px] truncate sm:hidden">
-                      {item.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {currentUserRole === 'sales' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-2xl bg-amber-950/30 border border-amber-500/25 text-[11px]">
-                <div className="flex items-center gap-1.5 text-amber-300 font-bold">
-                  <span>👤</span>
-                  <span>وضع كاشير الفرع ({authSession.branchName}) — مقتصر على المبيعات وسندات القبض</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowReceiptModal(true)}
-                    className="px-2.5 py-1 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 font-bold cursor-pointer active:scale-95"
-                  >
-                    💵 سند قبض للفرع
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowEndOfDayModal(true)}
-                    className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/30 font-bold cursor-pointer active:scale-95"
-                  >
-                    🌙 إغلاق الدوام
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowAuthModal(true)}
-                    className="px-2.5 py-1 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/30 font-bold cursor-pointer active:scale-95"
-                  >
-                    🔐 تبديل الحساب
-                  </button>
-                </div>
+          {currentUserRole === 'sales' && (
+            <div className="bg-slate-900/95 border border-amber-500/25 rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5 text-amber-300 font-bold">
+                <span>👤</span>
+                <span>وضع كاشير الفرع ({authSession.branchName}) — مقتصر على المبيعات وسندات القبض</span>
               </div>
-            )}
-          </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowReceiptModal(true)}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 font-bold cursor-pointer active:scale-95"
+                >
+                  💵 سند قبض للفرع
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEndOfDayModal(true)}
+                  className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/30 font-bold cursor-pointer active:scale-95"
+                >
+                  🌙 إغلاق الدوام
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAuthModal(true)}
+                  className="px-2.5 py-1 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/30 font-bold cursor-pointer active:scale-95"
+                >
+                  🔐 تبديل الحساب
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Compact Centralized Notifications Strip (مختصر، وتنظيمها الكامل في لوحة التحكم) */}
           {totalActiveAlertsCount > 0 && currentTab !== 'dashboard' && (
@@ -1822,6 +2204,7 @@ export default function App() {
               onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
               onOpenStaffChat={() => setShowStaffChatModal(true)}
               onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+              onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
               onResolveAlert={handleResolveAlert}
               onConfirmDeposit={handleConfirmDeposit}
               onShowToast={showToast}
@@ -1993,6 +2376,12 @@ export default function App() {
               onRegisterTillVariance={handleRegisterTillVariance}
               onShowToast={showToast}
               onNavigateToSettings={() => openTab('settings')}
+              onOpenBankPaymentVoucher={() => {
+                setReceiptModalInitialVoucher(null);
+                setReceiptModalInitialType('صرف');
+                setReceiptModalInitialChannel('bank');
+                setShowReceiptModal(true);
+              }}
             />
           )}
 
@@ -2109,6 +2498,7 @@ export default function App() {
         onInstall={installApp}
         isInstallable={isInstallable}
         isInstalled={isInstalled}
+        isIOS={isIOS}
       />
 
       {/* Multi-Currency & Exchange Rates Manager Modal */}
@@ -2120,22 +2510,26 @@ export default function App() {
         onUpdateCurrencies={(newConfigs) => {
           setCurrencies(newConfigs);
           storageService.saveCurrencySettings(newConfigs);
+          syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, newConfigs, opticalCatalog, printerSettings).catch(() => {});
           showToast('تم تحديث أسعار الصرف بنجاح', 'success');
         }}
         onSelectActiveCurrency={(code) => {
           setActiveCurrency(code);
           storageService.saveActiveCurrency(code);
+          syncWorkspaceSettingsToFirestore(centerInfo, code, currencies, opticalCatalog, printerSettings).catch(() => {});
           showToast(`تم تعيين العملة النشطة إلى (${code}) بنجاح`, 'success');
         }}
         onShowToast={showToast}
       />
 
-      {/* Receipt Vouchers (سند قبض) Modal */}
+      {/* Receipt & Payment Vouchers (سند قبض / سند صرف مصنف) Modal */}
       <ReceiptVoucherModal
         isOpen={showReceiptModal}
         onClose={() => {
           setShowReceiptModal(false);
           setReceiptModalInitialVoucher(null);
+          setReceiptModalInitialType(undefined);
+          setReceiptModalInitialChannel(undefined);
         }}
         receipts={receipts}
         invoices={invoices}
@@ -2148,7 +2542,19 @@ export default function App() {
         initialVoucher={receiptModalInitialVoucher}
         currentUserRole={currentUserRole}
         lockedBranchId={selectedBranchId}
+        expenseCategories={expenseCategories}
+        suppliers={suppliers}
+        staff={staff}
+        initialVoucherType={receiptModalInitialType}
+        initialChannelType={receiptModalInitialChannel}
         onAddReceipt={handleAddReceipt}
+        onNavigateToSettings={() => {
+          setShowReceiptModal(false);
+          setReceiptModalInitialVoucher(null);
+          setReceiptModalInitialType(undefined);
+          setReceiptModalInitialChannel(undefined);
+          openTab('settings');
+        }}
         onShowToast={showToast}
       />
 
@@ -2223,6 +2629,43 @@ export default function App() {
         tickets={tickets}
         onShowToast={showToast}
       />
+
+      {/* 1-Click Daily Branch Export Hub (Excel + Google Sheets + WhatsApp + Cloud Sync) */}
+      <DailyExportHubModal
+        isOpen={showDailyExportHubModal}
+        onClose={() => setShowDailyExportHubModal(false)}
+        center={centerInfo}
+        branches={branches}
+        selectedBranchId={selectedBranchId}
+        currentUserRole={currentUserRole}
+        invoices={invoices}
+        receipts={receipts}
+        expenses={expenses}
+        supplyInvoices={supplyInvoices}
+        advances={advances}
+        attendance={attendance}
+        cashTills={cashTills}
+        bankAccounts={bankAccounts}
+        alertsSummary={{
+          totalAlerts: totalActiveAlertsCount,
+          overdueDebts: overdueDebtCount,
+          pendingDeposits: unconfirmedDepositsCount,
+          overdueLabOrders: overdueLabOrdersCount,
+          pendingClaims: pendingClaimsCount
+        }}
+        cloudSyncState={cloudSyncState}
+        onSyncAllToCloud={handleSyncAllToCloud}
+        onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
+        onShowToast={showToast}
+      />
+
+      {/* Offline Banner (وضع العمل بدون إنترنت PWA - بعيداً عن أزرار الكاميرا والتحكم) */}
+      {!isOnline && (
+        <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/95 border border-amber-500/40 text-amber-200 text-[11px] font-bold shadow-lg backdrop-blur-md">
+          <span>📴</span>
+          <span>وضع عدم الاتصال — حفظ محلي</span>
+        </div>
+      )}
 
       {/* Toast Notification Banner */}
       <Toast toast={toast} onClose={() => setToast(null)} />

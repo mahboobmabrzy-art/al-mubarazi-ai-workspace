@@ -1,0 +1,542 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Security Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'mahboobmabrzy@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mahboobmabrzy@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmailList(arr) {
+      return arr is list && arr.size() <= 25 && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 160));
+    }
+
+    // Pillar 1: Master Gate check against parent workspace document
+    function isWorkspaceAuthorized(workspaceId) {
+      return isVerifiedUser() && (
+        isAdmin() ||
+        (
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          (
+            get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid ||
+            (
+              get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberEmails is list &&
+              get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberEmails.size() <= 25 &&
+              request.auth.token.email in get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberEmails
+            )
+          )
+        )
+      );
+    }
+
+    // Pillar 8: Zero-lookup list query enforcement
+    function canListWorkspaceDoc() {
+      return isVerifiedAdminEmail() || (
+        isVerifiedUser() && (
+          existing().ownerUid == request.auth.uid ||
+          (
+            existing().allowedEmails is list &&
+            existing().allowedEmails.size() <= 25 &&
+            request.auth.token.email in existing().allowedEmails
+          )
+        )
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2)
+    // ---------------------------------------------------------
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'ownerEmail', 'name', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerEmail', 'name', 'shortName', 'phone', 'whatsapp',
+          'city', 'address', 'activeCurrency', 'memberEmails', 'currenciesJson',
+          'opticalCatalogJson', 'printerSettingsJson', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('shortName' in data) || (data.shortName is string && data.shortName.size() <= 60)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 40)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+        (!('activeCurrency' in data) || data.activeCurrency in ['YER', 'SAR', 'USD']) &&
+        (!('memberEmails' in data) || isValidEmailList(data.memberEmails)) &&
+        (!('currenciesJson' in data) || (data.currenciesJson is string && data.currenciesJson.size() <= 4000)) &&
+        (!('opticalCatalogJson' in data) || (data.opticalCatalogJson is string && data.opticalCatalogJson.size() <= 8000)) &&
+        (!('printerSettingsJson' in data) || (data.printerSettingsJson is string && data.printerSettingsJson.size() <= 4000)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'name', 'code', 'city', 'address', 'phone',
+          'isMain', 'defaultCashTillId', 'defaultCustomerGroupId', 'managerStaffId',
+          'managerName', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 40)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('isMain' in data) || data.isMain is bool) &&
+        (!('defaultCashTillId' in data) || (data.defaultCashTillId is string && data.defaultCashTillId.size() <= 128)) &&
+        (!('defaultCustomerGroupId' in data) || (data.defaultCustomerGroupId is string && data.defaultCustomerGroupId.size() <= 128)) &&
+        (!('managerStaffId' in data) || (data.managerStaffId is string && data.managerStaffId.size() <= 128)) &&
+        (!('managerName' in data) || (data.managerName is string && data.managerName.size() <= 120)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidCashTill(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'branchId', 'balanceYER', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'name', 'branchId', 'branchName',
+          'balanceYER', 'currency', 'currencyBalance', 'custodianName',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 128 &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        data.balanceYER is number &&
+        (!('currency' in data) || data.currency in ['YER', 'SAR', 'USD']) &&
+        (!('currencyBalance' in data) || data.currencyBalance is number) &&
+        (!('custodianName' in data) || (data.custodianName is string && data.custodianName.size() <= 120)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidBankAccount(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'bankName', 'balanceYER', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'bankName', 'accountNumber', 'accountHolder',
+          'balanceYER', 'currency', 'currencyBalance', 'branchId',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 120 &&
+        (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 80)) &&
+        (!('accountHolder' in data) || (data.accountHolder is string && data.accountHolder.size() <= 120)) &&
+        data.balanceYER is number &&
+        (!('currency' in data) || data.currency in ['YER', 'SAR', 'USD']) &&
+        (!('currencyBalance' in data) || data.currencyBalance is number) &&
+        (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'invoiceNumber', 'customerName', 'branchId', 'totalYER', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'invoiceNumber', 'customerId', 'customerName',
+          'customerPhone', 'branchId', 'branchName', 'totalYER', 'paidYER', 'remainingYER',
+          'paymentTerm', 'status', 'createdAt', 'payload', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64 &&
+        (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128)) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 40)) &&
+        data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 128 &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        data.totalYER is number && data.totalYER >= 0 &&
+        (!('paidYER' in data) || (data.paidYER is number && data.paidYER >= 0)) &&
+        (!('remainingYER' in data) || (data.remainingYER is number && data.remainingYER >= 0)) &&
+        (!('paymentTerm' in data) || (data.paymentTerm is string && data.paymentTerm.size() <= 60)) &&
+        (!('status' in data) || (data.status is string && data.status.size() <= 60)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60)) &&
+        (!('payload' in data) || data.payload is map) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidReceiptVoucher(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'voucherNumber', 'type', 'amountYER', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'voucherNumber', 'date', 'type', 'partyName',
+          'amountYER', 'category', 'referenceInvoiceId', 'linkedSupplierId', 'linkedStaffId',
+          'branchName', 'channelDestination', 'payload', 'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.voucherNumber is string && data.voucherNumber.size() >= 1 && data.voucherNumber.size() <= 64 &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 40)) &&
+        data.type in ['قبض', 'صرف'] &&
+        (!('partyName' in data) || (data.partyName is string && data.partyName.size() <= 120)) &&
+        data.amountYER is number && data.amountYER >= 0 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 120)) &&
+        (!('referenceInvoiceId' in data) || (data.referenceInvoiceId is string && data.referenceInvoiceId.size() <= 128)) &&
+        (!('linkedSupplierId' in data) || (data.linkedSupplierId is string && data.linkedSupplierId.size() <= 128)) &&
+        (!('linkedStaffId' in data) || (data.linkedStaffId is string && data.linkedStaffId.size() <= 128)) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        (!('channelDestination' in data) || (data.channelDestination is string && data.channelDestination.size() <= 120)) &&
+        (!('payload' in data) || data.payload is map) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'date', 'title', 'category', 'amountYER', 'branchId', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'date', 'title', 'category', 'amountYER',
+          'branchId', 'branchName', 'paidFromChannel', 'recordedBy', 'notes',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 120 &&
+        data.amountYER is number && data.amountYER >= 0 &&
+        data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 128 &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        (!('paidFromChannel' in data) || (data.paidFromChannel is string && data.paidFromChannel.size() <= 120)) &&
+        (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidRelationalRecord(data, expectedType) {
+      return data.keys().hasAll(['id', 'ownerUid', 'entityType', 'payload', 'serverCreatedAt', 'serverUpdatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'allowedEmails', 'entityType', 'branchId', 'payload',
+          'serverCreatedAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        (!('allowedEmails' in data) || isValidEmailList(data.allowedEmails)) &&
+        data.entityType == expectedType &&
+        (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+        data.payload is map &&
+        data.serverCreatedAt is timestamp &&
+        data.serverUpdatedAt is timestamp;
+    }
+
+    // Connectivity check document (read-only)
+    match /test/connection {
+      allow get: if isVerifiedUser();
+    }
+
+    // Admin lookup collection (read-only for client check)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isVerifiedUser() && request.auth.uid == adminUid;
+    }
+
+    // ---------------------------------------------------------
+    // Root Enterprise Workspace & Subcollections
+    // ---------------------------------------------------------
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && isWorkspaceAuthorized(workspaceId);
+      allow list: if isVerifiedAdminEmail() || (
+        isVerifiedUser() && (
+          existing().ownerUid == request.auth.uid ||
+          (existing().memberEmails is list && existing().memberEmails.size() <= 25 && request.auth.token.email in existing().memberEmails)
+        )
+      );
+      allow create: if isValidId(workspaceId) &&
+        isVerifiedUser() &&
+        isValidWorkspace(incoming()) &&
+        incoming().id == workspaceId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().serverCreatedAt == request.time &&
+        incoming().serverUpdatedAt == request.time &&
+        (isAdmin() || incoming().ownerEmail == request.auth.token.email);
+      allow update: if isValidId(workspaceId) &&
+        isVerifiedUser() &&
+        isValidWorkspace(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        incoming().serverUpdatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isWorkspaceAuthorized(workspaceId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'shortName', 'phone', 'whatsapp', 'city', 'address',
+              'activeCurrency', 'currenciesJson', 'opticalCatalogJson',
+              'printerSettingsJson', 'serverUpdatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(workspaceId) && isAdmin();
+
+      // 1. Branches
+      match /branches/{branchId} {
+        allow get: if isValidId(workspaceId) && isValidId(branchId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(branchId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidBranch(incoming()) &&
+          incoming().id == branchId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(branchId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidBranch(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'code', 'city', 'address', 'phone', 'isMain',
+              'defaultCashTillId', 'defaultCustomerGroupId', 'managerStaffId',
+              'managerName', 'serverUpdatedAt'
+            ])
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(branchId) && isAdmin();
+      }
+
+      // 2. Cash Tills
+      match /cashTills/{tillId} {
+        allow get: if isValidId(workspaceId) && isValidId(tillId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(tillId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidCashTill(incoming()) &&
+          incoming().id == tillId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(tillId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidCashTill(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'balanceYER', 'currencyBalance', 'custodianName', 'serverUpdatedAt'
+            ])
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(tillId) && isAdmin();
+      }
+
+      // 3. Bank Accounts
+      match /bankAccounts/{bankId} {
+        allow get: if isValidId(workspaceId) && isValidId(bankId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(bankId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidBankAccount(incoming()) &&
+          incoming().id == bankId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(bankId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidBankAccount(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'balanceYER', 'currencyBalance', 'serverUpdatedAt'
+            ])
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(bankId) && isAdmin();
+      }
+
+      // 4. Sales Invoices
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(invoiceId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidInvoice(incoming()) &&
+          incoming().id == invoiceId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(invoiceId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidInvoice(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().status != 'تم التسليم بالكامل' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'paidYER', 'remainingYER', 'status', 'payload', 'serverUpdatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(invoiceId) && isAdmin();
+      }
+
+      // 5. Receipt & Classified Payment Vouchers
+      match /receipts/{receiptId} {
+        allow get: if isValidId(workspaceId) && isValidId(receiptId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(receiptId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidReceiptVoucher(incoming()) &&
+          incoming().id == receiptId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(receiptId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidReceiptVoucher(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'serverUpdatedAt'])
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(receiptId) && isAdmin();
+      }
+
+      // 6. Operational Expenses
+      match /expenses/{expenseId} {
+        allow get: if isValidId(workspaceId) && isValidId(expenseId) && isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) && canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) && isValidId(expenseId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidExpense(incoming()) &&
+          incoming().id == expenseId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) && isValidId(expenseId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidExpense(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'notes', 'serverUpdatedAt'])
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(expenseId) && isAdmin();
+      }
+
+      // 7..24 Relational Collections
+      match /{collectionName}/{recordId} {
+        allow get: if isValidId(workspaceId) &&
+          collectionName in [
+            'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
+            'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
+            'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+          ] &&
+          isValidId(recordId) &&
+          isWorkspaceAuthorized(workspaceId);
+        allow list: if isValidId(workspaceId) &&
+          collectionName in [
+            'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
+            'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
+            'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+          ] &&
+          canListWorkspaceDoc();
+        allow create: if isValidId(workspaceId) &&
+          collectionName in [
+            'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
+            'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
+            'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+          ] &&
+          isValidId(recordId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidRelationalRecord(incoming(), collectionName) &&
+          incoming().id == recordId &&
+          (incoming().ownerUid == request.auth.uid || isAdmin()) &&
+          incoming().serverCreatedAt == request.time &&
+          incoming().serverUpdatedAt == request.time;
+        allow update: if isValidId(workspaceId) &&
+          collectionName in [
+            'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
+            'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
+            'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+          ] &&
+          isValidId(recordId) &&
+          isWorkspaceAuthorized(workspaceId) &&
+          isValidRelationalRecord(incoming(), collectionName) &&
+          incoming().id == existing().id &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().entityType == existing().entityType &&
+          incoming().serverCreatedAt == existing().serverCreatedAt &&
+          incoming().serverUpdatedAt == request.time &&
+          (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'branchId', 'serverUpdatedAt'])
+          );
+        allow delete: if isValidId(workspaceId) &&
+          collectionName in [
+            'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
+            'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
+            'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+          ] &&
+          isValidId(recordId) &&
+          isAdmin();
+      }
+    }
+  }
+}

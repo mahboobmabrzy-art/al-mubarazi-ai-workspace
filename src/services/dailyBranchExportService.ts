@@ -1,0 +1,496 @@
+import * as XLSX from 'xlsx';
+import {
+  InvoiceRecord,
+  ReceiptVoucher,
+  ExpenseItem,
+  BranchItem,
+  CashTillItem,
+  BankAccountItem,
+  SupplyInvoice,
+  StaffAdvanceRecord,
+  StaffAttendanceRecord,
+  CenterInfo
+} from '../types';
+import { appendRowToSheet, getAccessToken } from './googleSheetsService';
+
+export interface DailyBranchMovementDataset {
+  date: string;
+  branchId: string;
+  branchName: string;
+  invoices: InvoiceRecord[];
+  receipts: ReceiptVoucher[];
+  expenses: ExpenseItem[];
+  supplyInvoices: SupplyInvoice[];
+  advances: StaffAdvanceRecord[];
+  attendance: StaffAttendanceRecord[];
+  cashTills: CashTillItem[];
+  bankAccounts: BankAccountItem[];
+  summary: {
+    totalSalesYER: number;
+    cashSalesYER: number;
+    creditRemainingYER: number;
+    insuranceSalesYER: number;
+    receiptsInYER: number;
+    vouchersOutYER: number;
+    expensesYER: number;
+    supplyPaidYER: number;
+    advancesYER: number;
+    totalInflowsYER: number;
+    totalOutflowsYER: number;
+    netCashFlowYER: number;
+    totalTillsBalanceYER: number;
+    totalBanksBalanceYER: number;
+  };
+  unifiedMovements: Array<{
+    date: string;
+    type: string;
+    refNumber: string;
+    party: string;
+    branch: string;
+    channel: string;
+    inflowYER: number;
+    outflowYER: number;
+    notes: string;
+  }>;
+}
+
+export function buildDailyBranchDataset(params: {
+  date: string; // YYYY-MM-DD or 'all'
+  branchId: string; // 'all' or branch.id
+  branches: BranchItem[];
+  invoices: InvoiceRecord[];
+  receipts: ReceiptVoucher[];
+  expenses: ExpenseItem[];
+  supplyInvoices: SupplyInvoice[];
+  advances: StaffAdvanceRecord[];
+  attendance: StaffAttendanceRecord[];
+  cashTills: CashTillItem[];
+  bankAccounts: BankAccountItem[];
+}): DailyBranchMovementDataset {
+  const { date, branchId, branches } = params;
+  const targetBranch = branches.find((b) => b.id === branchId);
+  const branchName = branchId === 'all' ? 'كافة فروع صنعاء' : targetBranch?.name || 'الفرع المختار';
+
+  const matchesBranchByNameOrId = (itemBranchId?: string, itemBranchName?: string) => {
+    if (branchId === 'all') return true;
+    if (itemBranchId && itemBranchId === branchId) return true;
+    if (targetBranch && itemBranchName && itemBranchName === targetBranch.name) return true;
+    return false;
+  };
+
+  const matchesDate = (rawDate?: string) => {
+    if (!date || date === 'all') return true;
+    return String(rawDate || '').slice(0, 10) === date;
+  };
+
+  const invoices = params.invoices.filter(
+    (inv) => matchesBranchByNameOrId(inv.branchId, inv.branchName) && matchesDate(inv.createdAt)
+  );
+  const receipts = params.receipts.filter(
+    (rec) => matchesBranchByNameOrId(undefined, rec.branchName) && matchesDate(rec.date)
+  );
+  const expenses = params.expenses.filter(
+    (exp) => matchesBranchByNameOrId(exp.branchId, exp.branchName) && matchesDate(exp.date)
+  );
+  const supplyInvoices = params.supplyInvoices.filter(
+    (sup) => matchesBranchByNameOrId(undefined, sup.branchName) && matchesDate(sup.date)
+  );
+  const advances = params.advances.filter((adv) => matchesDate(adv.date));
+  const attendance = params.attendance.filter(
+    (att) => matchesBranchByNameOrId(att.branchId, att.branchName) && matchesDate(att.date)
+  );
+  const cashTills = params.cashTills.filter((t) => matchesBranchByNameOrId(t.branchId, t.branchName));
+  const bankAccounts = params.bankAccounts.filter((b) =>
+    branchId === 'all' ? true : !b.branchName || (targetBranch ? b.branchName === targetBranch.name : true)
+  );
+
+  const totalSalesYER = invoices.reduce((s, i) => s + (i.totalYER || 0), 0);
+  const cashSalesYER = invoices.reduce((s, i) => s + (i.paidYER || 0), 0);
+  const creditRemainingYER = invoices.reduce((s, i) => s + (i.remainingYER || 0), 0);
+  const insuranceSalesYER = invoices
+    .filter((i) => i.isInsuranceOrder)
+    .reduce((s, i) => s + (i.totalYER || 0), 0);
+
+  const receiptsInYER = receipts
+    .filter((r) => r.type === 'قبض')
+    .reduce((s, r) => s + (r.amountYER || 0), 0);
+  const vouchersOutYER = receipts
+    .filter((r) => r.type === 'صرف')
+    .reduce((s, r) => s + (r.amountYER || 0), 0);
+
+  const expensesYER = expenses.reduce((s, e) => s + (e.amountYER || 0), 0);
+  const supplyPaidYER = supplyInvoices.reduce((s, sup) => s + (sup.paidAmountYER || 0), 0);
+  const advancesYER = advances.reduce((s, a) => s + (a.amountYER || 0), 0);
+
+  // Avoid double counting vouchers already auto-posted to expenses
+  const nonPostedVouchersOutYER = receipts
+    .filter((r) => r.type === 'صرف' && !r.postedToExpenses)
+    .reduce((s, r) => s + (r.amountYER || 0), 0);
+
+  const totalInflowsYER = cashSalesYER + receiptsInYER;
+  const totalOutflowsYER = expensesYER + nonPostedVouchersOutYER + supplyPaidYER + advancesYER;
+  const netCashFlowYER = totalInflowsYER - totalOutflowsYER;
+
+  const totalTillsBalanceYER = cashTills.reduce((s, t) => s + (t.currentBalanceYER || 0), 0);
+  const totalBanksBalanceYER = bankAccounts.reduce((s, b) => s + (b.currentBalanceYER || 0), 0);
+
+  const unifiedMovements: DailyBranchMovementDataset['unifiedMovements'] = [];
+
+  invoices.forEach((inv) => {
+    if ((inv.paidYER || 0) > 0) {
+      unifiedMovements.push({
+        date: inv.createdAt,
+        type: 'تحصيل فاتورة مبيعات',
+        refNumber: inv.invoiceNumber,
+        party: inv.customerName,
+        branch: inv.branchName || branchName,
+        channel: inv.bankAccountName || inv.cashTillName || 'صندوق الفرع',
+        inflowYER: inv.paidYER,
+        outflowYER: 0,
+        notes: `${inv.paymentTerm} (${inv.status})`
+      });
+    }
+  });
+
+  receipts.forEach((rec) => {
+    unifiedMovements.push({
+      date: rec.date,
+      type: rec.type === 'قبض' ? 'سند قبض' : `سند صرف (${rec.category})`,
+      refNumber: rec.voucherNumber,
+      party: rec.partyName,
+      branch: rec.branchName || branchName,
+      channel: rec.channelDestination || 'صندوق الفرع',
+      inflowYER: rec.type === 'قبض' ? rec.amountYER : 0,
+      outflowYER: rec.type === 'صرف' ? rec.amountYER : 0,
+      notes: rec.notes || rec.category
+    });
+  });
+
+  expenses.forEach((exp) => {
+    unifiedMovements.push({
+      date: exp.date,
+      type: `مصروف: ${exp.category}`,
+      refNumber: exp.id,
+      party: exp.recordedBy,
+      branch: exp.branchName || branchName,
+      channel: exp.paidFromChannel,
+      inflowYER: 0,
+      outflowYER: exp.amountYER,
+      notes: exp.title
+    });
+  });
+
+  supplyInvoices.forEach((sup) => {
+    if ((sup.paidAmountYER || 0) > 0) {
+      unifiedMovements.push({
+        date: sup.date,
+        type: 'دفعة مشتريات مورد',
+        refNumber: sup.invoiceNumber,
+        party: sup.supplierName,
+        branch: sup.branchName || branchName,
+        channel: sup.tillOrBankName || 'الصندوق/البنك',
+        inflowYER: 0,
+        outflowYER: sup.paidAmountYER,
+        notes: sup.itemsDescription
+      });
+    }
+  });
+
+  advances.forEach((adv) => {
+    unifiedMovements.push({
+      date: adv.date,
+      type: adv.type,
+      refNumber: adv.id,
+      party: adv.staffName,
+      branch: branchName,
+      channel: adv.paidFromCashTillName,
+      inflowYER: 0,
+      outflowYER: adv.amountYER,
+      notes: adv.notes || adv.repaymentStatus
+    });
+  });
+
+  unifiedMovements.sort((a, b) => b.date.localeCompare(a.date));
+
+  return {
+    date: date || 'all',
+    branchId,
+    branchName,
+    invoices,
+    receipts,
+    expenses,
+    supplyInvoices,
+    advances,
+    attendance,
+    cashTills,
+    bankAccounts,
+    summary: {
+      totalSalesYER,
+      cashSalesYER,
+      creditRemainingYER,
+      insuranceSalesYER,
+      receiptsInYER,
+      vouchersOutYER,
+      expensesYER,
+      supplyPaidYER,
+      advancesYER,
+      totalInflowsYER,
+      totalOutflowsYER,
+      netCashFlowYER,
+      totalTillsBalanceYER,
+      totalBanksBalanceYER
+    },
+    unifiedMovements
+  };
+}
+
+function makeSheet(rows: Record<string, string | number>[], emptyCols: string[]) {
+  const data =
+    rows.length > 0
+      ? rows
+      : [
+          emptyCols.reduce((acc, col) => {
+            acc[col] = '-';
+            return acc;
+          }, {} as Record<string, string | number>)
+        ];
+  const ws = XLSX.utils.json_to_sheet(data);
+  ws['!cols'] = Object.keys(data[0]).map((key) => ({ wch: Math.max(16, key.length + 6) }));
+  return ws;
+}
+
+/**
+ * تصدير حركة اليوم الكاملة للفرع بضغطة زر إلى ملف Excel متعدد الأوراق (.xlsx)
+ */
+export function exportDailyBranchToExcel(
+  dataset: DailyBranchMovementDataset,
+  center: CenterInfo
+): string {
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+
+  const dateLabel = dataset.date === 'all' ? 'كافة_الفترات' : dataset.date;
+
+  // 1. Summary Sheet
+  const summaryRows = [
+    { 'البيان المحاسبي': 'اسم المركز', 'القيمة': center.name || 'صدى للبصريات والسمعيات', 'ملاحظات': center.city || 'صنعاء' },
+    { 'البيان المحاسبي': 'الفرع', 'القيمة': dataset.branchName, 'ملاحظات': `التاريخ: ${dateLabel}` },
+    { 'البيان المحاسبي': 'إجمالي المبيعات (فواتير)', 'القيمة': dataset.summary.totalSalesYER, 'ملاحظات': `${dataset.invoices.length} فاتورة` },
+    { 'البيان المحاسبي': 'المبالغ المحصلة من الفواتير', 'القيمة': dataset.summary.cashSalesYER, 'ملاحظات': 'نقداً وبنكياً' },
+    { 'البيان المحاسبي': 'المتبقي الآجل والذمم', 'القيمة': dataset.summary.creditRemainingYER, 'ملاحظات': 'ذمم عملاء وتأمين' },
+    { 'البيان المحاسبي': 'مبيعات التأمين الطبي', 'القيمة': dataset.summary.insuranceSalesYER, 'ملاحظات': 'شامل تحمل المريض والمطالبة' },
+    { 'البيان المحاسبي': 'سندات القبض المحصلة', 'القيمة': dataset.summary.receiptsInYER, 'ملاحظات': `${dataset.receipts.filter((r) => r.type === 'قبض').length} سند قبض` },
+    { 'البيان المحاسبي': 'المصروفات التشغيلية', 'القيمة': dataset.summary.expensesYER, 'ملاحظات': `${dataset.expenses.length} مصروف` },
+    { 'البيان المحاسبي': 'سندات الصرف (النقدية والبنكية)', 'القيمة': dataset.summary.vouchersOutYER, 'ملاحظات': `${dataset.receipts.filter((r) => r.type === 'صرف').length} سند صرف` },
+    { 'البيان المحاسبي': 'مدفوعات الموردين والمشتريات', 'القيمة': dataset.summary.supplyPaidYER, 'ملاحظات': `${dataset.supplyInvoices.length} فاتورة توريد` },
+    { 'البيان المحاسبي': 'سلف الموظفين', 'القيمة': dataset.summary.advancesYER, 'ملاحظات': `${dataset.advances.length} سلفة` },
+    { 'البيان المحاسبي': 'إجمالي التدفقات الداخلة (الإيرادات)', 'القيمة': dataset.summary.totalInflowsYER, 'ملاحظات': 'مبيعات محصلة + سندات قبض' },
+    { 'البيان المحاسبي': 'إجمالي التدفقات الخارجة', 'القيمة': dataset.summary.totalOutflowsYER, 'ملاحظات': 'مصروفات + صرف + موردين + سلف' },
+    { 'البيان المحاسبي': 'صافي الحركة النقدية للفرع', 'القيمة': dataset.summary.netCashFlowYER, 'ملاحظات': 'الداخل ناقص الخارج' },
+    { 'البيان المحاسبي': 'رصيد الصناديق النقدية الحالي', 'القيمة': dataset.summary.totalTillsBalanceYER, 'ملاحظات': `${dataset.cashTills.length} صناديق` },
+    { 'البيان المحاسبي': 'رصيد الحسابات المصرفية الحالي', 'القيمة': dataset.summary.totalBanksBalanceYER, 'ملاحظات': `${dataset.bankAccounts.length} حسابات` }
+  ];
+  XLSX.utils.book_append_sheet(wb, makeSheet(summaryRows, ['البيان المحاسبي', 'القيمة', 'ملاحظات']), 'ملخص_حركة_اليوم');
+
+  // 2. Sales Invoices Sheet
+  const invoiceRows = dataset.invoices.map((inv) => ({
+    'رقم الفاتورة': inv.invoiceNumber,
+    'التاريخ': inv.createdAt,
+    'الفرع': inv.branchName || dataset.branchName,
+    'العميل': inv.customerName,
+    'الجوال': inv.customerPhone || '-',
+    'الأصناف': inv.items.map((it) => `${it.productName} (${it.quantity})`).join(' | '),
+    'طريقة السداد': inv.paymentTerm,
+    'الإجمالي (ر.ي)': inv.totalYER,
+    'الواصل (ر.ي)': inv.paidYER,
+    'المتبقي (ر.ي)': inv.remainingYER,
+    'القناة المالية': inv.bankAccountName || inv.cashTillName || 'صندوق الفرع',
+    'الحالة': inv.status
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(invoiceRows, ['رقم الفاتورة', 'التاريخ', 'العميل', 'الإجمالي (ر.ي)', 'الواصل (ر.ي)', 'المتبقي (ر.ي)']),
+    'المبيعات_والفواتير'
+  );
+
+  // 3. Receipts & Vouchers Sheet
+  const voucherRows = dataset.receipts.map((rec) => ({
+    'رقم السند': rec.voucherNumber,
+    'التاريخ': rec.date,
+    'النوع': rec.type,
+    'التصنيف': rec.category,
+    'الطرف': rec.partyName,
+    'المبلغ (ر.ي)': rec.amountYER,
+    'القناة المالية': rec.channelDestination || 'صندوق الفرع',
+    'الفرع': rec.branchName || dataset.branchName,
+    'المستلم / المحرر': rec.receivedBy,
+    'ملاحظات': rec.notes || ''
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(voucherRows, ['رقم السند', 'التاريخ', 'النوع', 'التصنيف', 'الطرف', 'المبلغ (ر.ي)']),
+    'الإيرادات_والسندات'
+  );
+
+  // 4. Expenses Sheet
+  const expenseRows = dataset.expenses.map((exp) => ({
+    'المرجع': exp.id,
+    'التاريخ': exp.date,
+    'الفرع': exp.branchName || dataset.branchName,
+    'بند المصروف': exp.category,
+    'البيان': exp.title,
+    'المبلغ (ر.ي)': exp.amountYER,
+    'قناة الصرف': exp.paidFromChannel,
+    'المسجل': exp.recordedBy,
+    'ملاحظات': exp.notes || ''
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(expenseRows, ['المرجع', 'التاريخ', 'بند المصروف', 'البيان', 'المبلغ (ر.ي)']),
+    'المصروفات_التشغيلية'
+  );
+
+  // 5. Unified Cash & Bank Movements Sheet
+  const movementRows = dataset.unifiedMovements.map((m) => ({
+    'التاريخ والوقت': m.date,
+    'نوع الحركة': m.type,
+    'المرجع': m.refNumber,
+    'الطرف / المستفيد': m.party,
+    'الفرع': m.branch,
+    'الصندوق / الحساب البنكي': m.channel,
+    'وارد / مقبوضات (ر.ي)': m.inflowYER,
+    'صادر / مدفوعات (ر.ي)': m.outflowYER,
+    'البيان': m.notes
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(movementRows, ['التاريخ والوقت', 'نوع الحركة', 'المرجع', 'وارد / مقبوضات (ر.ي)', 'صادر / مدفوعات (ر.ي)']),
+    'الحركات_النقدية_والبنكية'
+  );
+
+  // 6. Suppliers, Advances & Attendance Sheet
+  const opsRows: Record<string, string | number>[] = [
+    ...dataset.supplyInvoices.map((s) => ({
+      'القسم': 'مشتريات وموردون',
+      'التاريخ': s.date,
+      'الاسم / الطرف': s.supplierName,
+      'التفاصيل': s.itemsDescription,
+      'الإجمالي / المبلغ (ر.ي)': s.totalAmountYER,
+      'المدفوع (ر.ي)': s.paidAmountYER,
+      'المتبقي (ر.ي)': s.remainingAmountYER
+    })),
+    ...dataset.advances.map((a) => ({
+      'القسم': 'سلف الموظفين',
+      'التاريخ': a.date,
+      'الاسم / الطرف': a.staffName,
+      'التفاصيل': `${a.type} (${a.repaymentStatus})`,
+      'الإجمالي / المبلغ (ر.ي)': a.amountYER,
+      'المدفوع (ر.ي)': a.amountYER,
+      'المتبقي (ر.ي)': Math.max(0, a.amountYER - a.totalDeductedYER)
+    })),
+    ...dataset.attendance.map((att) => ({
+      'القسم': 'الحضور والانصراف',
+      'التاريخ': att.date,
+      'الاسم / الطرف': att.staffName,
+      'التفاصيل': `${att.status} (${att.checkInTime || '-'} → ${att.checkOutTime || '-'})`,
+      'الإجمالي / المبلغ (ر.ي)': 0,
+      'المدفوع (ر.ي)': 0,
+      'المتبقي (ر.ي)': 0
+    }))
+  ];
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(opsRows, ['القسم', 'التاريخ', 'الاسم / الطرف', 'التفاصيل', 'الإجمالي / المبلغ (ر.ي)']),
+    'الموردون_والسلف_والحضور'
+  );
+
+  const safeBranch = dataset.branchName.replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, '_');
+  const filename = `Sada_Daily_${safeBranch}_${dateLabel}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+
+/**
+ * التصدير المباشر لحركة اليوم الكاملة للفرع إلى جدول Google Sheets المعتمد
+ */
+export async function exportDailyBranchToGoogleSheets(
+  dataset: DailyBranchMovementDataset,
+  center: CenterInfo
+): Promise<{ syncedRows: number; message: string }> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('يرجى ربط جلسة Google أولاً من نافذة مزامنة Google Sheets');
+  }
+
+  let syncedRows = 0;
+
+  // 1. Daily Summary Row
+  await appendRowToSheet('حركة_اليوم_ملخص', [
+    dataset.date,
+    dataset.branchName,
+    center.shortName || 'صدى للبصريات',
+    dataset.summary.totalSalesYER,
+    dataset.summary.cashSalesYER,
+    dataset.summary.creditRemainingYER,
+    dataset.summary.receiptsInYER,
+    dataset.summary.expensesYER,
+    dataset.summary.vouchersOutYER,
+    dataset.summary.netCashFlowYER,
+    dataset.summary.totalTillsBalanceYER,
+    dataset.summary.totalBanksBalanceYER,
+    new Date().toLocaleString('ar-YE')
+  ]);
+  syncedRows++;
+
+  // 2. Daily Invoices
+  for (const inv of dataset.invoices) {
+    await appendRowToSheet('الفواتير', [
+      inv.invoiceNumber,
+      inv.createdAt,
+      inv.customerName,
+      inv.customerPhone || '',
+      inv.branchName || dataset.branchName,
+      inv.paymentTerm,
+      inv.totalYER,
+      inv.paidYER,
+      inv.remainingYER,
+      inv.status,
+      'حركة اليوم للفرع'
+    ]);
+    syncedRows++;
+  }
+
+  // 3. Daily Receipts & Vouchers
+  for (const rec of dataset.receipts) {
+    await appendRowToSheet('سندات_القبض', [
+      rec.voucherNumber,
+      rec.date,
+      `${rec.type} - ${rec.partyName}`,
+      rec.amountYER,
+      rec.branchName || dataset.branchName,
+      rec.channelDestination || 'الصندوق',
+      rec.receivedBy,
+      `${rec.category}${rec.notes ? ' | ' + rec.notes : ''}`
+    ]);
+    syncedRows++;
+  }
+
+  // 4. Daily Expenses
+  for (const exp of dataset.expenses) {
+    await appendRowToSheet('المصروفات', [
+      exp.id,
+      exp.date,
+      exp.title,
+      exp.amountYER,
+      exp.category,
+      exp.branchName || dataset.branchName,
+      exp.notes || ''
+    ]);
+    syncedRows++;
+  }
+
+  return {
+    syncedRows,
+    message: `تم ترحيل حركة اليوم الكاملة لفرع (${dataset.branchName}) بواقع ${syncedRows} سجل مباشر إلى Google Sheets`
+  };
+}

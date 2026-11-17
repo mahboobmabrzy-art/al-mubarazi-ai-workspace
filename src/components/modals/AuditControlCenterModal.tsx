@@ -31,6 +31,7 @@ import {
   LabOrderStatus,
   InsuranceClaimRecord
 } from '../../types';
+import { whatsappTemplates, openWhatsAppSafe } from '../../services/whatsappService';
 
 interface AuditControlCenterModalProps {
   isOpen: boolean;
@@ -131,8 +132,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
 
 نحرص على تسليمكم في الموعد بأعلى درجات الدقة. للاستفسار: ${center.phone}`;
 
-    const encoded = encodeURIComponent(msg);
-    window.open(`https://wa.me/${targetPhone}?text=${encoded}`, '_blank');
+    openWhatsAppSafe(targetPhone, msg);
     onShowToast(`تم فتح واتساب للتواصل مع العميل: ${order.patientName}`, 'info');
   };
 
@@ -157,9 +157,27 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
 
 نقدر دوماً تعاونكم وثقتكم بنا. لأي استفسار أو تحويل بنكي/كريمي يرجى التواصل معنا على الرقم ${center.whatsapp || center.phone}.`;
 
-    const encoded = encodeURIComponent(msg);
-    window.open(`https://wa.me/${targetPhone}?text=${encoded}`, '_blank');
+    openWhatsAppSafe(targetPhone, msg);
     onShowToast(`تم تجهيز رسالة التذكير بالواتساب للعميل: ${inv.customerName}`, 'info');
+  };
+
+  const handleShareAlertsDigestWhatsApp = () => {
+    const msg = whatsappTemplates.adminAlertsDigest({
+      center,
+      branchName: 'كافة الفروع',
+      totalAlerts:
+        liveOverdueInvoices.length +
+        liveUnconfirmedDeposits.length +
+        liveOverdueLabOrders.length +
+        livePendingInsuranceClaims.length +
+        alerts.filter((a) => !a.isResolved).length,
+      overdueDebts: liveOverdueInvoices.length,
+      pendingDeposits: liveUnconfirmedDeposits.length,
+      overdueLabOrders: liveOverdueLabOrders.length,
+      pendingClaims: livePendingInsuranceClaims.length
+    });
+    openWhatsAppSafe(center.whatsapp || center.phone, msg);
+    onShowToast('تم إرسال ملخص التنبيهات والإشعارات الإدارية عبر واتساب', 'success');
   };
 
   const getSeverityBadge = (severity: AuditAlert['severity']) => {
@@ -183,6 +201,20 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
       maxWidth="lg"
     >
       <div className="space-y-4 text-right">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 border border-emerald-500/25 rounded-2xl px-3.5 py-2.5">
+          <span className="text-xs font-bold text-slate-200">
+            📲 إرسال ملخص التنبيهات والإشعارات الإدارية مباشرة عبر الواتساب:
+          </span>
+          <button
+            type="button"
+            onClick={handleShareAlertsDigestWhatsApp}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+          >
+            <span>📲</span>
+            <span>مشاركة ملخص التنبيهات واتساب</span>
+          </button>
+        </div>
+
         {/* Top KPI Audit Grid - Comprehensive Smart Alerts (التنبيهات الذكية الفورية) */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
           {/* 1. Overdue Debt */}

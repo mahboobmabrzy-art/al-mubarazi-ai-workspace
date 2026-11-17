@@ -32,21 +32,46 @@
     -webkit-overflow-scrolling: touch !important;
   }
 
-  /* Preserve vertical pan & pinch zoom across buttons, sections, and viewports */
-  button,
-  [role="button"],
-  select,
-  a,
+  /* Preserve vertical pan & pinch zoom across viewports while keeping buttons/links responsive */
   main,
   section,
   .tab-content {
     touch-action: pan-y pinch-zoom;
   }
 
-  /* Horizontal scroll strips/tables permit both horizontal & vertical panning */
+  button,
+  [role="button"],
+  select,
+  a {
+    touch-action: manipulation;
+  }
+
+  /* Horizontal scroll strips/tables & all children inside them permit smooth horizontal + vertical panning */
+  .horizontal-scroll-bar,
+  .horizontal-scroll-bar *,
+  .overflow-x-auto,
+  .overflow-x-auto * {
+    touch-action: pan-x pan-y pinch-zoom !important;
+  }
+
+  .horizontal-scroll-bar,
   .overflow-x-auto {
-    touch-action: pan-x pan-y pinch-zoom;
+    scroll-behavior: smooth;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .touch-pan-x {
+    touch-action: pan-x pan-y pinch-zoom !important;
   }
 
   /* Prevent any hidden or inactive overlay/drawer from intercepting touch events */

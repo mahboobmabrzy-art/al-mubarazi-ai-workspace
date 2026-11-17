@@ -279,5 +279,113 @@ ${installmentAmountText}
 
 شاكرين وممتنين لتعاونكم وثقتكم الدائمة بنا 🌸
 📞 هاتف: ${center.phone} | واتساب تأكيد السداد: ${waDisplay}`;
+  },
+
+  dailyBranchReportShare(params: {
+    branchName: string;
+    date: string;
+    center: CenterInfo;
+    totalSalesYER: number;
+    cashSalesYER: number;
+    creditRemainingYER: number;
+    receiptsInYER: number;
+    expensesYER: number;
+    vouchersOutYER: number;
+    netCashFlowYER: number;
+    tillsBalanceYER: number;
+    banksBalanceYER: number;
+    invoicesCount: number;
+  }): string {
+    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    return `📊 *تقرير حركة اليوم الكاملة للفرع - ${centerLabel}*
+📍 *الفرع:* ${params.branchName}
+📅 *التاريخ:* ${params.date === 'all' ? 'كافة الفترات' : params.date}
+
+━━━━━━━━━━━━━━━━━
+🧾 *المبيعات والإيرادات:*
+• إجمالي المبيعات (${params.invoicesCount} فاتورة): *${params.totalSalesYER.toLocaleString()} ر.ي*
+• المتحصلات النقدية والبنكية: *${params.cashSalesYER.toLocaleString()} ر.ي*
+• المتبقي الآجل والذمم: ${params.creditRemainingYER.toLocaleString()} ر.ي
+• سندات القبض المحصلة: ${params.receiptsInYER.toLocaleString()} ر.ي
+
+━━━━━━━━━━━━━━━━━
+💸 *المصروفات والصرف:*
+• المصروفات التشغيلية: ${params.expensesYER.toLocaleString()} ر.ي
+• سندات الصرف: ${params.vouchersOutYER.toLocaleString()} ر.ي
+
+━━━━━━━━━━━━━━━━━
+💰 *ملخص السيولة والأرصدة:*
+• صافي الحركة النقدية لليوم: *${params.netCashFlowYER.toLocaleString()} ر.ي*
+• إجمالي رصيد الصناديق: ${params.tillsBalanceYER.toLocaleString()} ر.ي
+• إجمالي رصيد البنوك: ${params.banksBalanceYER.toLocaleString()} ر.ي
+
+✅ صادر من النظام المحاسبي المركزي - ${centerLabel}`;
+  },
+
+  adminAlertsDigest(params: {
+    center: CenterInfo;
+    branchName: string;
+    totalAlerts: number;
+    overdueDebts: number;
+    pendingDeposits: number;
+    overdueLabOrders: number;
+    pendingClaims: number;
+  }): string {
+    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    return `🔔 *تنبيهات الرقابة والمتابعة الإدارية - ${centerLabel}*
+📍 *النطاق:* ${params.branchName}
+📅 *التاريخ:* ${new Date().toLocaleDateString('ar-YE')}
+
+• إجمالي التنبيهات النشطة: *${params.totalAlerts}*
+• ذمم وفواتير آجلة مستحقة: ${params.overdueDebts}
+• إيداعات بنكية بانتظار المطابقة: ${params.pendingDeposits}
+• طلبيات معامل عدسات متأخرة: ${params.overdueLabOrders}
+• مطالبات تأمين بانتظار الرفع: ${params.pendingClaims}
+
+يرجى المراجعة والاعتماد عبر لوحة التحكم المركزية.`;
+  },
+
+  voucherShare(params: {
+    voucherNumber: string;
+    date: string;
+    type: 'قبض' | 'صرف';
+    partyName: string;
+    amountYER: number;
+    category: string;
+    channelDestination?: string;
+    branchName?: string;
+    notes?: string;
+    center: CenterInfo;
+  }): string {
+    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    return `${params.type === 'قبض' ? '💵' : '🏦'} *سند ${params.type} إلكتروني - ${centerLabel}*
+🔢 *رقم السند:* ${params.voucherNumber}
+📅 *التاريخ:* ${params.date}
+📍 *الفرع:* ${params.branchName || 'المركز الرئيسي'}
+👤 *الطرف:* ${params.partyName}
+🏷️ *التصنيف / البند:* ${params.category}
+💳 *القناة المالية:* ${params.channelDestination || 'صندوق الفرع'}
+💰 *المبلغ:* *${params.amountYER.toLocaleString()} ر.ي*${params.notes ? `\n📝 *ملاحظات:* ${params.notes}` : ''}
+
+📞 ${params.center.phone} | ${centerLabel}`;
   }
 };
+
+/**
+ * فتح رابط الواتساب بطريقة آمنة متوافقة مع قيود الإطارات (بدون window.open)
+ */
+export function openWhatsAppSafe(phone: string, message: string): string {
+  const url = buildWhatsAppLink(phone, message);
+  if (typeof document !== 'undefined') {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  }
+  return url;
+}
+

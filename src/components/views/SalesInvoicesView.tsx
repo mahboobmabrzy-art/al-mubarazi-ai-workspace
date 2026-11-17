@@ -882,12 +882,15 @@ ${itemsText}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center gap-2 overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0 w-full sm:w-auto"
+            style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          >
             {quickSalesFilter !== 'all' && (
               <button
                 type="button"
                 onClick={() => setQuickSalesFilter('all')}
-                className="text-xs text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 transition cursor-pointer"
+                className="text-xs text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 transition cursor-pointer shrink-0 whitespace-nowrap"
               >
                 إلغاء التصفية (عرض الكل)
               </button>
