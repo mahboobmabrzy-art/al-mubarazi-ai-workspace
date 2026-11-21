@@ -104,11 +104,26 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [urgency, setUrgency] = useState<'عادي' | 'عاجل ومستعجل'>('عادي');
   const [warrantyStatus, setWarrantyStatus] = useState<'تحت الضمان المجاني' | 'خارج الضمان (مدفوع)'>('خارج الضمان (مدفوع)');
 
+  // Standard daily petty operational expense categories (for cashier/sales & operations)
+  const DAILY_PETTY_CATEGORIES = [
+    'سلف شخصية',
+    'كهرباء ومياه المقر',
+    'صيانة ونثريات يومية',
+    'مشتريات يومية من الموردين',
+    'بنود نثرية أخرى'
+  ];
+  const mergedExpenseCategories = Array.from(
+    new Set([
+      ...expenseCategories.map((c) => c.name),
+      ...DAILY_PETTY_CATEGORIES
+    ])
+  );
+
   // New Expense Form State with editable date and centralized category binding
   const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quickExpDate, setQuickExpDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [expTitle, setExpTitle] = useState('');
-  const [expCategory, setExpCategory] = useState<string>(expenseCategories[0]?.name || 'إيجار ومرافق المقر');
+  const [expCategory, setExpCategory] = useState<string>(mergedExpenseCategories[0] || 'إيجار ومرافق المقر');
   const [expAmount, setExpAmount] = useState<number>(5000);
   const [expBranchId, setExpBranchId] = useState(branches[0]?.id || '');
   const [isCustomExpBranch, setIsCustomExpBranch] = useState(false);
@@ -238,20 +253,22 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
   return (
     <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
-      {/* Dual Tab Switcher & Quick Counters */}
+      {/* Dual Tab Switcher & Quick Counters (Sales restricted strictly to Daily Operational Expenses) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className="grid grid-cols-2 gap-2 text-xs font-bold w-full sm:w-auto">
-          <button
-            onClick={() => setActiveSubTab('workshop')}
-            className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
-              activeSubTab === 'workshop'
-                ? 'bg-amber-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white bg-slate-950/60'
-            }`}
-          >
-            <Wrench className="w-4 h-4" />
-            <span>ورشة الصيانة والتجهيز ({tickets.length})</span>
-          </button>
+        <div className={`grid ${currentUserRole === 'sales' ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs font-bold w-full sm:w-auto`}>
+          {currentUserRole !== 'sales' && (
+            <button
+              onClick={() => setActiveSubTab('workshop')}
+              className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
+                activeSubTab === 'workshop'
+                  ? 'bg-amber-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white bg-slate-950/60'
+              }`}
+            >
+              <Wrench className="w-4 h-4" />
+              <span>ورشة الصيانة والتجهيز ({tickets.length})</span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveSubTab('expenses')}
@@ -262,7 +279,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             }`}
           >
             <DollarSign className="w-4 h-4" />
-            <span>المصروفات التشغيلية ({expenses.length})</span>
+            <span>
+              {currentUserRole === 'sales'
+                ? `المصروفات النثرية اليومية (${expenses.length})`
+                : `المصروفات التشغيلية (${expenses.length})`}
+            </span>
           </button>
         </div>
 
@@ -330,32 +351,36 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     )}
                   </div>
 
-                  {/* Status update buttons */}
-                  <div className="flex items-center gap-1 overflow-x-auto">
-                    {(
-                      [
-                        'قيد الفحص بالورشة',
-                        'بانتظار قطع الغيار',
-                        'تمت الصيانة وجاهز للتسليم',
-                        'تم التسليم للعميل'
-                      ] as const
-                    ).map((st) => (
-                      <button
-                        key={st}
-                        onClick={() => {
-                          onUpdateTicketStatus(t.id, st);
-                          onShowToast(`تم تحديث حالة الصيانة ${t.ticketNumber} إلى: ${st}`, 'success');
-                        }}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border whitespace-nowrap ${
-                          t.status === st
-                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
-                            : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
-                        }`}
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
+                  {/* Status update buttons (Admin & Technician only) */}
+                  {(currentUserRole === 'admin' || currentUserRole === 'technician') ? (
+                    <div className="flex items-center gap-1 overflow-x-auto">
+                      {(
+                        [
+                          'قيد الفحص بالورشة',
+                          'بانتظار قطع الغيار',
+                          'تمت الصيانة وجاهز للتسليم',
+                          'تم التسليم للعميل'
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          key={st}
+                          onClick={() => {
+                            onUpdateTicketStatus(t.id, st);
+                            onShowToast(`تم تحديث حالة الصيانة ${t.ticketNumber} إلى: ${st}`, 'success');
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border whitespace-nowrap ${
+                            t.status === st
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                              : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <Badge variant="amber">{t.status}</Badge>
+                  )}
                 </div>
 
                 {/* Details */}
@@ -394,23 +419,25 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
-                        const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
-                        const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
+                    {currentUserRole !== 'sales' && (
+                      <button
+                        onClick={() => {
+                          const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
+                          const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
+                          const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
 بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} لدى ${center.name} (${ticketBranchName}):
 الحالة الحالية: *${t.status}*
 التكلفة: ${t.costEstimateYER.toLocaleString()} ر.ي | المتبقي: ${remaining.toLocaleString()} ر.ي
 لأي استفسار: ${center.phone} أو واتساب ${center.whatsapp || center.phone}.`;
-                        const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
-                        window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
-                      }}
-                      className="py-1 px-2.5 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>إشعار واتساب</span>
-                    </button>
+                          const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
+                          window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
+                        }}
+                        className="py-1 px-2.5 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>إشعار واتساب</span>
+                      </button>
+                    )}
 
                     {currentUserRole === 'admin' && (
                       <button
@@ -480,22 +507,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     onChange={(e) => setQuickExpCategory(e.target.value)}
                     className="w-full min-h-[46px] p-2.5 px-3 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer"
                   >
-                    {expenseCategories.length > 0 ? (
-                      expenseCategories.map((c) => (
-                        <option key={c.id} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))
-                    ) : (
-                      <>
-                        <option value="إيجار ومرافق المقر">🏢 إيجار ومرافق المقر</option>
-                        <option value="صيانة ومعدات الورشة">🔧 صيانة ومعدات الورشة</option>
-                        <option value="قص وتركيب عدسات بالورشة">👓 قص وتركيب عدسات بالورشة</option>
-                        <option value="رواتب وأجور ونثريات">👥 رواتب وأجور ونثريات</option>
-                        <option value="ضيافة وتسويق">☕ ضيافة وتسويق</option>
-                        <option value="نثريات ومشتريات يومية">🛒 نثريات ومشتريات يومية</option>
-                      </>
-                    )}
+                    {mergedExpenseCategories.map((catName) => (
+                      <option key={catName} value={catName}>
+                        {catName}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -537,15 +553,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1 sm:pb-0">
               {[
                 { id: 'all', label: 'كافة المصروفات' },
-                ...(expenseCategories.length > 0
-                  ? expenseCategories.map((c) => ({ id: c.name, label: c.name }))
-                  : [
-                      { id: 'إيجار ومرافق المقر', label: 'إيجار ومرافق' },
-                      { id: 'صيانة ومعدات الورشة', label: 'صيانة الورشة' },
-                      { id: 'قص وتركيب عدسات بالورشة', label: 'قص عدسات' },
-                      { id: 'رواتب وأجور ونثريات', label: 'رواتب ونثريات' },
-                      { id: 'ضيافة وتسويق', label: 'ضيافة وتسويق' }
-                    ])
+                ...mergedExpenseCategories.map((name) => ({ id: name, label: name }))
               ].map((c) => (
                 <button
                   key={c.id}
@@ -851,20 +859,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 onChange={(e) => setExpCategory(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
               >
-                {expenseCategories.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
+                {mergedExpenseCategories.map((catName) => (
+                  <option key={catName} value={catName}>
+                    {catName}
                   </option>
                 ))}
-                {expenseCategories.length === 0 && (
-                  <>
-                    <option value="قص وتركيب عدسات بالورشة">قص وتركيب عدسات بالورشة</option>
-                    <option value="صيانة ومعدات الورشة">صيانة ومعدات الورشة</option>
-                    <option value="إيجار ومرافق المقر">إيجار ومرافق المقر</option>
-                    <option value="ضيافة وتسويق">ضيافة وتسويق</option>
-                    <option value="نثريات ومستهلكات">نثريات ومستهلكات</option>
-                  </>
-                )}
               </select>
             </div>
 

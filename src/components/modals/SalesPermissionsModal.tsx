@@ -39,7 +39,7 @@ export const DEFAULT_SALES_PERMISSIONS: SalesStaffPermissions = {
   canViewOnlyAssignedInvoices: true,
   canIssueReceiptVouchers: true,
   canPrintThermalVoucher: true,
-  canShareVoucherWhatsapp: true,
+  canShareVoucherWhatsapp: false,
   canRecordDailyIncome: true,
   canRecordDailyExpenses: true,
   canCloseCashShift: false
@@ -328,27 +328,27 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
                 </div>
               </label>
 
-              {/* Perm 3: إرسال السند عبر الواتساب */}
-              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 hover:border-slate-700 transition cursor-pointer select-none">
+              {/* Perm 3: إشعارات الواتساب (محظورة على موظف المبيعات بموجب سياسة المركز) */}
+              <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-950/60 border border-rose-500/30 opacity-85 select-none">
                 <input
                   type="checkbox"
-                  checked={perms.canShareVoucherWhatsapp}
-                  disabled={!isManager}
-                  onChange={() => handleToggle('canShareVoucherWhatsapp')}
-                  className="mt-1 w-4 h-4 rounded text-teal-600 focus:ring-teal-500 bg-slate-900 border-slate-700 cursor-pointer"
+                  checked={false}
+                  disabled
+                  readOnly
+                  className="mt-1 w-4 h-4 rounded bg-slate-900 border-slate-700 cursor-not-allowed"
                 />
                 <div className="flex-1">
                   <div className="font-bold text-white text-xs sm:text-sm flex items-center justify-between">
-                    <span>مشاركة السند رسمياً عبر الواتساب ({liveCenter.whatsapp || liveCenter.phone})</span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full ${perms.canShareVoucherWhatsapp ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
-                      {perms.canShareVoucherWhatsapp ? 'مفعل' : 'معطل'}
+                    <span>🚫 إرسال إشعارات وتقارير الواتساب ({liveCenter.whatsapp || liveCenter.phone})</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold">
+                      ممنوع على المبيعات
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    توليد رسالة السند الجاهزة برقم السند وقيمة الدفعة وإرسالها فوراً لرقم العميل.
+                    تم إيقاف كافة إشعارات الواتساب التلقائية واليدوية لموظف المبيعات حصراً حسب سياسة الصلاحيات الصارمة.
                   </p>
                 </div>
-              </label>
+              </div>
             </div>
           )}
 

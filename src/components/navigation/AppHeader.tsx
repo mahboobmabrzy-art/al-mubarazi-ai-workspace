@@ -222,27 +222,29 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         {/* Always-visible right-edge quick status + Primary CTA */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenDailyExportHub}
-            title={
-              cloudSyncState === 'synced'
-                ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
-                : 'انقر لإدارة التصدير والمزامنة السحابية'
-            }
-            className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold flex items-center gap-1 transition shrink-0 cursor-pointer ${
-              cloudSyncState === 'synced'
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
-                ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                : 'bg-slate-950 border-slate-800 text-slate-300'
-            }`}
-          >
-            <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '💾'}</span>
-            <span className="hidden sm:inline">
-              {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
-            </span>
-          </button>
+          {currentUserRole !== 'sales' && (
+            <button
+              type="button"
+              onClick={onOpenDailyExportHub}
+              title={
+                cloudSyncState === 'synced'
+                  ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
+                  : 'انقر لإدارة التصدير والمزامنة السحابية'
+              }
+              className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold flex items-center gap-1 transition shrink-0 cursor-pointer ${
+                cloudSyncState === 'synced'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
+                  ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                  : 'bg-slate-950 border-slate-800 text-slate-300'
+              }`}
+            >
+              <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '💾'}</span>
+              <span className="hidden sm:inline">
+                {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
+              </span>
+            </button>
+          )}
 
           <div
             title={isOnline ? 'النظام متصل بالإنترنت' : 'وضع غير متصل (أوفلاين)'}
@@ -369,15 +371,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               type="button"
               onClick={onOpenBankVoucher}
               className="h-9 px-2.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/35 text-indigo-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
-              title="إصدار سند قبض أو سند صرف بنكي مصنف"
+              title={currentUserRole === 'sales' ? 'إصدار سند قبض للفرع' : 'إصدار سند قبض أو سند صرف بنكي مصنف'}
             >
-              <span>🏦</span>
-              <span>سند صرف/قبض</span>
+              <span>{currentUserRole === 'sales' ? '💵' : '🏦'}</span>
+              <span>{currentUserRole === 'sales' ? 'سند قبض' : 'سند صرف/قبض'}</span>
             </button>
           )}
 
-        {/* 1-Click Daily Branch Export & WhatsApp Hub */}
-        {onOpenDailyExportHub && (
+        {/* 1-Click Daily Branch Export & WhatsApp Hub (Hidden for sales role) */}
+        {onOpenDailyExportHub && currentUserRole !== 'sales' && (
           <button
             type="button"
             onClick={onOpenDailyExportHub}

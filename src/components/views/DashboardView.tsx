@@ -110,6 +110,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [branchOpsPeriod, setBranchOpsPeriod] = useState<'today' | 'month' | 'all'>('today');
   const [notifFilter, setNotifFilter] = useState<'all' | 'financial' | 'workshop' | 'insurance'>('all');
   const [reportBranchScope, setReportBranchScope] = useState<string>('selected');
+  const [auditUserFilter, setAuditUserFilter] = useState<string>('all');
+  const [auditCategoryFilter, setAuditCategoryFilter] = useState<'all' | 'price_change' | 'invoice_delete' | 'other'>('all');
+  const [showAllAuditLogs, setShowAllAuditLogs] = useState(false);
 
   // Filter data by selected branch if specified
   const filteredInvoices = selectedBranchId === 'all'
@@ -476,6 +479,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     unresolvedAuditList.length +
     overdueLabsList.length +
     pendingClaimsList.length;
+
+  // Recent Operations Transparency Log (Price Changes, Invoice Deletions, User Filtering)
+  const activityLogs = useMemo(() => {
+    const getRoleLabel = (role?: UserRole) => {
+      switch (role) {
+        case 'admin':
+          return 'مدير عام / محاسب';
+        case 'branch_manager':
+          return 'مدير فرع';
+        case 'sales':
+          return 'موظف مبيعات';
+        case 'technician':
+          return 'فني ورشة';
+        default:
+          return 'النظام';
+      }
+    };
+
+    const inferCategory = (a: AuditAlert): 'price_change' | 'invoice_delete' | 'other' => {
+      if (a.actionCategory === 'price_change' || a.actionCategory === 'exchange_rate') {
+        return 'price_change';
+      }
+      if (a.actionCategory === 'invoice_delete' || (a.type === 'record_deleted' && a.title.includes('فاتورة'))) {
+        return 'invoice_delete';
+      }
+      if (a.title.includes('سعر') || a.title.includes('خصم') || a.title.includes('صرف')) {
+        return 'price_change';
+      }
+      if (a.title.includes('حذف فاتورة')) {
+        return 'invoice_delete';
+      }
+      return 'other';
+    };
+
+    return auditAlerts
+      .map((a) => {
+        const actor = a.actorName?.trim() || (a.type === 'security_event' || a.type === 'record_deleted' ? 'المدير العام / المستخدم' : 'النظام الآلي');
+        const categoryGroup = inferCategory(a);
+        const sortTime = a.timestamp || a.date || '';
+        return {
+          ...a,
+          resolvedActor: actor,
+          resolvedRoleLabel: getRoleLabel(a.actorRole),
+          categoryGroup,
+          sortTime
+        };
+      })
+      .sort((a, b) => (b.sortTime > a.sortTime ? 1 : b.sortTime < a.sortTime ? -1 : 0));
+  }, [auditAlerts]);
+
+  const auditUserOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    activityLogs.forEach((item) => {
+      counts.set(item.resolvedActor, (counts.get(item.resolvedActor) || 0) + 1);
+    });
+    staff.forEach((s) => {
+      if (s.name && !counts.has(s.name)) {
+        counts.set(s.name, 0);
+      }
+    });
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [activityLogs, staff]);
+
+  const filteredActivityLogs = useMemo(() => {
+    return activityLogs.filter((item) => {
+      const matchUser = auditUserFilter === 'all' || item.resolvedActor === auditUserFilter;
+      const matchCat = auditCategoryFilter === 'all' || item.categoryGroup === auditCategoryFilter;
+      return matchUser && matchCat;
+    });
+  }, [activityLogs, auditUserFilter, auditCategoryFilter]);
+
+  const visibleActivityLogs = showAllAuditLogs
+    ? filteredActivityLogs
+    : filteredActivityLogs.slice(0, 8);
+
+  const priceChangesCount = activityLogs.filter((i) => i.categoryGroup === 'price_change').length;
+  const invoiceDeletesCount = activityLogs.filter((i) => i.categoryGroup === 'invoice_delete').length;
 
   return (
     <div className="space-y-6">
@@ -1459,6 +1539,223 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Recent Operations Log (Price Changes & Invoice Deletions with User Filter) */}
+      <div className="bg-slate-900/95 border border-sky-500/30 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div className="flex items-start gap-2.5">
+            <span className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-lg shrink-0">
+              🛡️
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="font-black text-white text-sm sm:text-base">
+                  سجل العمليات الأخيرة والشفافية الرقابية
+                </h4>
+                <span className="px-2 py-0.5 rounded-full bg-sky-600/25 border border-sky-500/40 text-sky-300 font-mono text-[10px] font-bold">
+                  {filteredActivityLogs.length} عملية
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                متابعة تعديلات الأسعار، حذف الفواتير، والعمليات الحساسة مع إمكانية الفلترة حسب المستخدم المنفّذ
+              </p>
+            </div>
+          </div>
+
+          {/* User Filter Dropdown */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="audit-user-filter" className="text-[11px] font-bold text-slate-300 whitespace-nowrap">
+              👤 المستخدم:
+            </label>
+            <select
+              id="audit-user-filter"
+              value={auditUserFilter}
+              onChange={(e) => setAuditUserFilter(e.target.value)}
+              className="min-h-[40px] bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer outline-none max-w-full sm:max-w-[260px]"
+            >
+              <option value="all">جميع المستخدمين ({activityLogs.length})</option>
+              {auditUserOptions.map((u) => (
+                <option key={u.name} value={u.name}>
+                  {u.name} ({u.count})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Category Filter Buttons */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            {[
+              { id: 'all', label: `📋 الكل (${activityLogs.length})` },
+              { id: 'price_change', label: `💲 تغيير الأسعار (${priceChangesCount})` },
+              { id: 'invoice_delete', label: `🗑️ حذف الفواتير (${invoiceDeletesCount})` },
+              {
+                id: 'other',
+                label: `🛡️ عمليات أخرى (${Math.max(0, activityLogs.length - priceChangesCount - invoiceDeletesCount)})`
+              }
+            ].map((btn) => (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() =>
+                  setAuditCategoryFilter(btn.id as 'all' | 'price_change' | 'invoice_delete' | 'other')
+                }
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl border transition cursor-pointer active:scale-95 ${
+                  auditCategoryFilter === btn.id
+                    ? 'bg-sky-600 text-white border-sky-400 shadow'
+                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+
+          {auditUserFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setAuditUserFilter('all')}
+              className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+            >
+              إلغاء فلتر المستخدم ✖️
+            </button>
+          )}
+        </div>
+
+        {/* Activity Feed */}
+        {visibleActivityLogs.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-slate-950/80 border border-slate-800 text-center text-xs text-slate-400">
+            🔍 لا توجد عمليات مسجلة مطابقة للفلتر المختار حالياً.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {visibleActivityLogs.map((log) => {
+              const iconEmoji =
+                log.actionCategory === 'invoice_delete' || log.categoryGroup === 'invoice_delete'
+                  ? '🗑️'
+                  : log.actionCategory === 'exchange_rate'
+                  ? '💱'
+                  : log.categoryGroup === 'price_change'
+                  ? '💲'
+                  : log.actionCategory === 'invoice_edit'
+                  ? '✏️'
+                  : log.actionCategory === 'expense_delete'
+                  ? '🧾'
+                  : '🛡️';
+
+              const borderClass =
+                log.severity === 'critical' || log.categoryGroup === 'invoice_delete'
+                  ? 'border-rose-500/35 bg-rose-950/15'
+                  : log.categoryGroup === 'price_change' || log.severity === 'warning'
+                  ? 'border-amber-500/35 bg-amber-950/10'
+                  : 'border-slate-800 bg-slate-950/85';
+
+              const displayTime = log.timestamp
+                ? new Date(log.timestamp).toLocaleString('ar-YE', {
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
+                : log.date;
+
+              return (
+                <div
+                  key={log.id}
+                  className={`p-3 rounded-2xl border ${borderClass} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-base shrink-0">
+                      {iconEmoji}
+                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-white">{log.title}</span>
+                        <Badge
+                          variant={
+                            log.severity === 'critical'
+                              ? 'rose'
+                              : log.severity === 'warning'
+                              ? 'amber'
+                              : 'sky'
+                          }
+                        >
+                          {log.categoryGroup === 'invoice_delete'
+                            ? 'حذف فاتورة'
+                            : log.categoryGroup === 'price_change'
+                            ? 'تغيير سعر'
+                            : 'عملية رقابية'}
+                        </Badge>
+                      </div>
+
+                      <p className="text-[11px] text-slate-300 leading-relaxed">{log.description}</p>
+
+                      {(log.previousValue || log.newValue) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono pt-0.5">
+                          {log.previousValue && (
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-rose-300">
+                              السابق: {log.previousValue}
+                            </span>
+                          )}
+                          {log.newValue && (
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-900 border border-emerald-500/30 text-emerald-300">
+                              الجديد: {log.newValue}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex sm:flex-col items-start sm:items-end justify-between gap-1 shrink-0 text-[10px] text-slate-400 border-t sm:border-t-0 border-slate-800/70 pt-2 sm:pt-0">
+                    <span className="font-bold text-sky-300 flex items-center gap-1">
+                      <span>👤</span>
+                      <span>{log.resolvedActor}</span>
+                      {log.actorRole && (
+                        <span className="text-slate-400 font-normal">({log.resolvedRoleLabel})</span>
+                      )}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-slate-400">
+                      {log.branchName && <span>🏢 {log.branchName.split('-')[0]}</span>}
+                      <span>🕒 {displayTime}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Footer Expand / Full Audit Modal Trigger */}
+        {(filteredActivityLogs.length > 8 || onOpenAuditModal) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
+            {filteredActivityLogs.length > 8 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllAuditLogs(!showAllAuditLogs)}
+                className="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sky-300 font-bold cursor-pointer"
+              >
+                {showAllAuditLogs
+                  ? 'عرض أحدث 8 عمليات فقط 🔼'
+                  : `عرض جميع العمليات (${filteredActivityLogs.length}) 🔽`}
+              </button>
+            ) : (
+              <span />
+            )}
+            {onOpenAuditModal && (
+              <button
+                type="button"
+                onClick={onOpenAuditModal}
+                className="px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/35 text-sky-200 font-bold cursor-pointer"
+              >
+                فتح سجل الرقابة الكامل ←
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Recent Invoices Table / Feed */}

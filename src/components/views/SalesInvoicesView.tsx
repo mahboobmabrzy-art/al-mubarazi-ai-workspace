@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import {
   FileText,
   Plus,
@@ -31,11 +31,27 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
-import { InvoiceOCRModal, ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
-import { WhatsAppShareModal, WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
-import { InstallmentsReminderCenterModal } from '../modals/InstallmentsReminderCenterModal';
-import { BarcodeCameraScannerModal } from '../modals/BarcodeCameraScannerModal';
-import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
+import type { ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
+import type { WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
+
+const WhatsAppShareModal = lazy(() =>
+  import('../modals/WhatsAppShareModal').then((m) => ({ default: m.WhatsAppShareModal }))
+);
+const InstallmentsReminderCenterModal = lazy(() =>
+  import('../modals/InstallmentsReminderCenterModal').then((m) => ({
+    default: m.InstallmentsReminderCenterModal
+  }))
+);
+const BarcodeCameraScannerModal = lazy(() =>
+  import('../modals/BarcodeCameraScannerModal').then((m) => ({
+    default: m.BarcodeCameraScannerModal
+  }))
+);
+const ExportAccountingDataModal = lazy(() =>
+  import('../modals/ExportAccountingDataModal').then((m) => ({
+    default: m.ExportAccountingDataModal
+  }))
+);
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   InvoiceRecord,
@@ -487,6 +503,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     ))
   );
 
+  // Payment routing & RBAC guards:
+  // Cash Till / Bank / Cashier collection fields appear ONLY for Cash (نقداً) or Installments (أقساط / دفعات) on non-insurance customers.
+  const isCreditTerm = paymentTerm === 'أجل';
+  const requiresImmediatePaymentChannel = !isSelectedGroupInsurance && !isCreditTerm;
+  const canSendWhatsApp = currentUserRole !== 'sales';
+  const canEditOrDeleteInvoices = currentUserRole === 'admin';
+
   // Compute live staff commission (in YER)
   const selectedStaffMember = staff.find((s) => s.id === salesStaffId);
   const calculatedCommission =
@@ -676,6 +699,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       optIpd.trim()
     );
 
+    const collectImmediateChannel = requiresImmediatePaymentChannel && invPaid > 0;
+    const effectivePaidYER = isSelectedGroupInsurance ? invPaid : isCreditTerm ? 0 : invPaid;
+    const effectiveRemainingYER = isSelectedGroupInsurance ? invRemaining : isCreditTerm ? invTotal : invRemaining;
+
     const newInvoice: InvoiceRecord = {
       id: `inv-${Date.now()}`,
       invoiceNumber: invoiceNum,
@@ -714,16 +741,16 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       discountType: 'amount',
       discountValueInput: 0,
       totalYER: invTotal,
-      paidYER: invPaid,
-      remainingYER: invRemaining,
+      paidYER: effectivePaidYER,
+      remainingYER: effectiveRemainingYER,
       paymentTerm: isSelectedGroupInsurance ? 'آجل' : paymentTerm,
       dueDate: (!isSelectedGroupInsurance && paymentTerm !== 'نقداً') ? dueDate : undefined,
-      paymentChannelType,
-      cashTillId: paymentChannelType === 'صندوق_نقدي' ? till?.id : undefined,
-      cashTillName: paymentChannelType === 'صندوق_نقدي' ? till?.name : undefined,
-      bankAccountId: paymentChannelType === 'حساب_مصرفي' ? bank?.id : undefined,
-      bankAccountName: paymentChannelType === 'حساب_مصرفي' ? bank?.bankName : undefined,
-      paymentMethod: paymentChannelType === 'حساب_مصرفي' ? 'كريمي/حوالة' : 'نقداً',
+      paymentChannelType: requiresImmediatePaymentChannel ? paymentChannelType : 'صندوق_نقدي',
+      cashTillId: collectImmediateChannel && paymentChannelType === 'صندوق_نقدي' ? till?.id : undefined,
+      cashTillName: collectImmediateChannel && paymentChannelType === 'صندوق_نقدي' ? till?.name : undefined,
+      bankAccountId: collectImmediateChannel && paymentChannelType === 'حساب_مصرفي' ? bank?.id : undefined,
+      bankAccountName: collectImmediateChannel && paymentChannelType === 'حساب_مصرفي' ? bank?.bankName : undefined,
+      paymentMethod: collectImmediateChannel && paymentChannelType === 'حساب_مصرفي' ? 'كريمي/حوالة' : 'نقداً',
       status: isSelectedGroupInsurance ? 'جاهز للتسليم' : 'قيد التجهيز في الورشة',
       notes: isSelectedGroupInsurance
         ? `فاتورة تأمين صحي (${finalGroupName}) - موافقة: ${approvalNumber} - كود: ${insuranceCode}${notes ? ' - ' + notes : ''}`
@@ -793,15 +820,15 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
     onAddInvoice(newInvoice);
 
-    // If paid via bank, automatically register a bank deposit for audit and reconciliation
-    if (paymentChannelType === 'حساب_مصرفي' && (isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaidYER > 0) && onAddBankDeposit && bank) {
+    // If paid via bank on immediate cash/installment invoice, register a bank deposit for audit
+    if (requiresImmediatePaymentChannel && paymentChannelType === 'حساب_مصرفي' && currentPaidYER > 0 && onAddBankDeposit && bank) {
       const depositConfirmation: BankDepositConfirmation = {
         id: `dep-${Date.now()}`,
         date: now.toISOString().slice(0, 16).replace('T', ' '),
         bankAccountId: bank.id,
         bankName: bank.bankName,
         referenceNumber: bankReferenceNumber || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-        amountYER: isSelectedGroupInsurance ? insuranceCopayAmount : currentPaidYER,
+        amountYER: currentPaidYER,
         depositorName: customerName.trim(),
         invoiceId: newInvoice.id,
         invoiceNumber: invoiceNum,
@@ -811,8 +838,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       onAddBankDeposit(depositConfirmation);
     }
 
-    // Automatic WhatsApp Notification if enabled and customer phone is provided
-    if (autoSendWhatsApp && customerPhone.trim()) {
+    // Automatic WhatsApp Notification (Strictly forbidden for sales role)
+    if (canSendWhatsApp && autoSendWhatsApp && customerPhone.trim()) {
       handleSendWhatsAppNotification(newInvoice);
     }
 
@@ -822,9 +849,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       onShowToast(`تم إصدار وتصدير الفاتورة ${invoiceNum} وتجهيز الكاشير للعملية التالية بنجاح!`, 'success');
     } else {
       onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} بنجاح!`, 'success');
-      setJustIssuedInvoice(newInvoice);
-      setWhatsAppModalInvoice(newInvoice);
-      setWhatsAppInitialTemplate('new_invoice');
+      if (canSendWhatsApp) {
+        setJustIssuedInvoice(newInvoice);
+        setWhatsAppModalInvoice(newInvoice);
+        setWhatsAppInitialTemplate('new_invoice');
+      }
     }
 
     // Immediately close modal & reset form for the next customer
@@ -909,21 +938,23 @@ ${itemsText}
               </button>
             )}
 
-            {/* WhatsApp Installments Due Center Button */}
-            <button
-              onClick={() => setShowInstallmentsCenterModal(true)}
-              className="py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
-              title="متابعة أقساط العملاء المستحقة وإرسال تذكيرات واتساب فورية"
-            >
-              <Clock className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">تذكيرات الأقساط</span>
-              <span className="sm:hidden">الأقساط</span>
-              {dueInstallmentsCount > 0 && (
-                <span className="w-5 h-5 rounded-full bg-rose-500 text-white font-mono text-[10px] flex items-center justify-center font-bold animate-pulse">
-                  {dueInstallmentsCount}
-                </span>
-              )}
-            </button>
+            {/* WhatsApp Installments Due Center Button (Hidden for sales role) */}
+            {canSendWhatsApp && (
+              <button
+                onClick={() => setShowInstallmentsCenterModal(true)}
+                className="py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                title="متابعة أقساط العملاء المستحقة وإرسال تذكيرات واتساب فورية"
+              >
+                <Clock className="w-4 h-4 text-amber-400" />
+                <span className="hidden sm:inline">تذكيرات الأقساط</span>
+                <span className="sm:hidden">الأقساط</span>
+                {dueInstallmentsCount > 0 && (
+                  <span className="w-5 h-5 rounded-full bg-rose-500 text-white font-mono text-[10px] flex items-center justify-center font-bold animate-pulse">
+                    {dueInstallmentsCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* End of Day Shift Close Button */}
             {onOpenEndOfDayModal && (
@@ -1079,8 +1110,8 @@ ${itemsText}
         </div>
       </div>
 
-      {/* Auto-Notification Alert Banner upon New Invoice Creation */}
-      {justIssuedInvoice && (
+      {/* Auto-Notification Alert Banner upon New Invoice Creation (Hidden for sales role) */}
+      {canSendWhatsApp && justIssuedInvoice && (
         <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-500/40 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fade-in">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30 shrink-0">
@@ -1174,38 +1205,56 @@ ${itemsText}
                 </div>
 
                 <div className="flex items-center gap-2 self-start sm:self-auto">
-                  {/* Status Progress Button Dropdown */}
-                  <div className="flex items-center gap-1">
-                    {(['قيد التجهيز في الورشة', 'جاهز للتسليم', 'تم الاستلام بالكامل'] as const).map(
-                      (st) => (
-                        <button
-                          key={st}
-                          onClick={() => {
-                            onUpdateInvoiceStatus(inv.id, st);
-                            onShowToast(`تم تحديث حالة الفاتورة ${inv.invoiceNumber} إلى: ${st}`, 'success');
-                          }}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
-                            inv.status === st
-                              ? st === 'جاهز للتسليم'
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-                                : st === 'تم الاستلام بالكامل'
-                                ? 'bg-blue-500/20 text-blue-300 border-blue-500/40 shadow-sm'
-                                : 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
-                              : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
-                          }`}
-                        >
-                          {st === 'قيد التجهيز في الورشة'
-                            ? '⏳ بالورشة'
-                            : st === 'جاهز للتسليم'
-                            ? '📦 جاهز'
-                            : '✅ مستلم'}
-                        </button>
-                      )
-                    )}
-                  </div>
+                  {/* Status Progress Button Dropdown (Editable ONLY by Admin; read-only badge for Sales/Staff) */}
+                  {canEditOrDeleteInvoices ? (
+                    <div className="flex items-center gap-1">
+                      {(['قيد التجهيز في الورشة', 'جاهز للتسليم', 'تم الاستلام بالكامل'] as const).map(
+                        (st) => (
+                          <button
+                            key={st}
+                            onClick={() => {
+                              onUpdateInvoiceStatus(inv.id, st);
+                              onShowToast(`تم تحديث حالة الفاتورة ${inv.invoiceNumber} إلى: ${st}`, 'success');
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+                              inv.status === st
+                                ? st === 'جاهز للتسليم'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
+                                  : st === 'تم الاستلام بالكامل'
+                                  ? 'bg-blue-500/20 text-blue-300 border-blue-500/40 shadow-sm'
+                                  : 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                                : 'bg-slate-950 text-slate-500 border-slate-800 hover:text-slate-300'
+                            }`}
+                          >
+                            {st === 'قيد التجهيز في الورشة'
+                              ? '⏳ بالورشة'
+                              : st === 'جاهز للتسليم'
+                              ? '📦 جاهز'
+                              : '✅ مستلم'}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  ) : (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                        inv.status === 'جاهز للتسليم'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : inv.status === 'تم الاستلام بالكامل'
+                          ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
+                          : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      }`}
+                    >
+                      {inv.status === 'قيد التجهيز في الورشة'
+                        ? '⏳ بالورشة'
+                        : inv.status === 'جاهز للتسليم'
+                        ? '📦 جاهز للتسليم'
+                        : '✅ مستلم بالكامل'}
+                    </span>
+                  )}
 
-                  {/* Delete button (for admin / manager) */}
-                  {currentUserRole === 'admin' && (
+                  {/* Delete button (Strictly Admin Only) */}
+                  {canEditOrDeleteInvoices && (
                     <button
                       onClick={() => setInvoiceToDelete(inv)}
                       className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition cursor-pointer"
@@ -1339,47 +1388,49 @@ ${itemsText}
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  {/* Exact requested button: مشاركة عبر واتساب */}
-                  <button
-                    onClick={() => {
-                      setWhatsAppModalInvoice(inv);
-                      setWhatsAppInitialTemplate('new_invoice');
-                    }}
-                    className="py-1.5 px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-sm shadow-emerald-950"
-                    title="مشاركة الفاتورة وإرسال إشعار رسمي عبر واتساب"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>مشاركة عبر واتساب</span>
-                  </button>
-
-                  {/* Instant WhatsApp Send Button */}
-                  <button
-                    onClick={() => handleSendWhatsAppNotification(inv)}
-                    className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950/40"
-                    title="فتح محادثة واتساب العميل وإرسال إشعار الفاتورة فوراً بلمسة واحدة"
-                  >
-                    <span>📲 إرسال فوري</span>
-                  </button>
-
-                  {/* Installment Due Reminder Button if customer has pending installments or credit */}
-                  {inv.remainingYER > 0 &&
-                    (inv.paymentTerm === 'دفعات مجدولة' ||
-                      inv.paymentTerm === 'أقساط' ||
-                      inv.paymentTerm === 'أجل' ||
-                      inv.paymentTerm === 'آجل' ||
-                      !!inv.dueDate) && (
+                  {/* WhatsApp Actions (Strictly Hidden for sales role) */}
+                  {canSendWhatsApp && (
+                    <>
                       <button
                         onClick={() => {
                           setWhatsAppModalInvoice(inv);
-                          setWhatsAppInitialTemplate('due_reminder');
+                          setWhatsAppInitialTemplate('new_invoice');
                         }}
-                        className="py-1.5 px-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                        title="إرسال تذكير بموعد استحقاق القسط أو الرصيد المتبقي عبر واتساب"
+                        className="py-1.5 px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-sm shadow-emerald-950"
+                        title="مشاركة الفاتورة وإرسال إشعار رسمي عبر واتساب"
                       >
-                        <Clock className="w-3.5 h-3.5 text-amber-400" />
-                        <span>تذكير بالقسط</span>
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>مشاركة عبر واتساب</span>
                       </button>
-                    )}
+
+                      <button
+                        onClick={() => handleSendWhatsAppNotification(inv)}
+                        className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950/40"
+                        title="فتح محادثة واتساب العميل وإرسال إشعار الفاتورة فوراً بلمسة واحدة"
+                      >
+                        <span>📲 إرسال فوري</span>
+                      </button>
+
+                      {inv.remainingYER > 0 &&
+                        (inv.paymentTerm === 'دفعات مجدولة' ||
+                          inv.paymentTerm === 'أقساط' ||
+                          inv.paymentTerm === 'أجل' ||
+                          inv.paymentTerm === 'آجل' ||
+                          !!inv.dueDate) && (
+                          <button
+                            onClick={() => {
+                              setWhatsAppModalInvoice(inv);
+                              setWhatsAppInitialTemplate('due_reminder');
+                            }}
+                            className="py-1.5 px-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                            title="إرسال تذكير بموعد استحقاق القسط أو الرصيد المتبقي عبر واتساب"
+                          >
+                            <Clock className="w-3.5 h-3.5 text-amber-400" />
+                            <span>تذكير بالقسط</span>
+                          </button>
+                        )}
+                    </>
+                  )}
 
                   {/* Direct Installment Delivery with Original Invoice Reference */}
                   {inv.remainingYER > 0 && onPayInstallment && (
@@ -1548,30 +1599,34 @@ ${itemsText}
               )}
             </div>
 
-            {/* 2. الصندوق & 3. مجموعة العملاء (مقيدة بحسب الفرع حصراً) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">2. صندوق الفرع المالي المخصص:</label>
-                <select
-                  value={selectedCashTillId}
-                  onChange={(e) => setSelectedCashTillId(e.target.value)}
-                  className="w-full bg-slate-900 border border-teal-500/30 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer font-bold focus:border-teal-400"
-                >
-                  {availableBranchTills.length === 0 ? (
-                    <option value="">لا يوجد صندوق مخصص لهذا الفرع</option>
-                  ) : (
-                    availableBranchTills.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.currentBalanceYER.toLocaleString()} ر.ي) - {t.custodianName}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+            {/* 2. الصندوق & 3. مجموعة العملاء (يظهر الصندوق حصرياً في النقدي والأقساط لغير التأمين) */}
+            <div className={`grid grid-cols-1 ${requiresImmediatePaymentChannel ? 'sm:grid-cols-2' : ''} gap-2 text-xs`}>
+              {requiresImmediatePaymentChannel && (
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">2. صندوق الفرع المالي المخصص:</label>
+                  <select
+                    value={selectedCashTillId}
+                    onChange={(e) => setSelectedCashTillId(e.target.value)}
+                    className="w-full bg-slate-900 border border-teal-500/30 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer font-bold focus:border-teal-400"
+                  >
+                    {availableBranchTills.length === 0 ? (
+                      <option value="">لا يوجد صندوق مخصص لهذا الفرع</option>
+                    ) : (
+                      availableBranchTills.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.currentBalanceYER.toLocaleString()} ر.ي) - {t.custodianName}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300 font-bold text-xs">3. مجموعة عملاء الفرع:</label>
+                  <label className="text-slate-300 font-bold text-xs">
+                    {requiresImmediatePaymentChannel ? '3. مجموعة عملاء الفرع:' : '2. مجموعة عملاء الفرع (ترحيل تأمين / آجل بدون صندوق):'}
+                  </label>
                   {isSelectedGroupInsurance && (
                     <span className="text-[10px] bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
                       <span>🛡️</span>
@@ -2214,19 +2269,29 @@ ${itemsText}
                   />
                 </div>
 
-                {/* حقل المبلغ الواصل */}
+                {/* حقل المبلغ الواصل (يُقفل على 0 في الآجل) */}
                 <div>
                   <label className="block text-emerald-400 font-bold mb-1 text-[11px]">
                     4. المبلغ الواصل ({activeCurrencySymbol}):
                   </label>
-                  <NumericInput
-                    min={0}
-                    allowDecimal={invoiceCurrency !== 'YER'}
-                    value={paidAmount}
-                    onValueChange={(val) => setPaidAmount(Math.max(0, val))}
-                    placeholder="0"
-                    className="w-full bg-slate-900 border border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-xs focus:outline-none focus:border-emerald-400"
-                  />
+                  {isCreditTerm ? (
+                    <input
+                      type="text"
+                      readOnly
+                      disabled
+                      value={`0 ${activeCurrencySymbol} (آجل)`}
+                      className="w-full bg-slate-900/70 border border-amber-500/40 rounded-xl px-3 py-2 text-amber-300 font-mono font-bold text-xs text-center cursor-not-allowed"
+                    />
+                  ) : (
+                    <NumericInput
+                      min={0}
+                      allowDecimal={invoiceCurrency !== 'YER'}
+                      value={paidAmount}
+                      onValueChange={(val) => setPaidAmount(Math.max(0, val))}
+                      placeholder="0"
+                      className="w-full bg-slate-900 border border-emerald-500/50 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-xs focus:outline-none focus:border-emerald-400"
+                    />
+                  )}
                 </div>
 
                 {/* حقل المبلغ المتبقي (للعرض فقط) */}
@@ -2280,15 +2345,24 @@ ${itemsText}
             </div>
           )}
 
-      {/* Payment Destination (المورد المالي: صندوق الفرع أو حساب مصرفي) */}
-      {(isSelectedGroupInsurance ? insuranceCopayAmount > 0 : currentPaidYER > 0) && (
+      {/* Payment Destination (المورد المالي: صندوق الفرع أو حساب مصرفي — يظهر حصرياً للنقدي والأقساط دون التأمين والآجل) */}
+      {!requiresImmediatePaymentChannel ? (
+        <div className="p-3 bg-slate-950/70 border border-amber-500/30 rounded-2xl text-xs flex items-center gap-2 text-amber-200">
+          <span>📌</span>
+          <span>
+            {isSelectedGroupInsurance
+              ? 'معاملة تأمين صحي معتمدة: تُرحَّل المطالبة لحساب شركة التأمين دون الحاجة لاختيار صندوق نقدي أو تحويل بنكي فوري.'
+              : 'معاملة بيع بالآجل (الدفتر): تُقيد في ذمة العميل الآجلة دون الحاجة لاختيار صندوق نقدي أو تحويل بنكي فوري.'}
+          </span>
+        </div>
+      ) : (
         <div className="p-3 bg-slate-950/70 border border-teal-500/30 rounded-2xl space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
             <label className="text-teal-300 font-bold flex items-center gap-1.5">
               <Wallet className="w-3.5 h-3.5 text-teal-400" />
-              {isSelectedGroupInsurance
-                ? `المورد المالي لإيداع مبلغ التحمل الواصل (${insuranceCopayAmount.toLocaleString()} ر.ي):`
-                : `المورد المالي لإيداع المبلغ الواصل (${currentPaid.toLocaleString()} ${activeCurrencySymbol}):`}
+              <span>
+                {`المورد المالي لإيداع المبلغ الواصل (${currentPaid.toLocaleString()} ${activeCurrencySymbol}):`}
+              </span>
             </label>
           </div>
 
@@ -2436,23 +2510,25 @@ ${itemsText}
             />
           </div>
 
-          {/* Automatic WhatsApp Notification Toggle */}
-          <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-2xl flex items-center justify-between gap-2 shadow-sm">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-300">
-              <input
-                type="checkbox"
-                checked={autoSendWhatsApp}
-                onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
-                className="w-4 h-4 rounded text-emerald-600 accent-emerald-500 cursor-pointer"
-              />
-              <span>📲 إرسال إشعار الفاتورة للواتساب تلقائياً فور الحفظ</span>
-            </label>
-            {customerPhone && (
-              <span className="text-[10px] text-emerald-400 font-mono bg-emerald-900/50 px-2 py-0.5 rounded-full shrink-0">
-                {customerPhone}
-              </span>
-            )}
-          </div>
+          {/* Automatic WhatsApp Notification Toggle (Strictly hidden for sales role) */}
+          {canSendWhatsApp && (
+            <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-2xl flex items-center justify-between gap-2 shadow-sm">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-300">
+                <input
+                  type="checkbox"
+                  checked={autoSendWhatsApp}
+                  onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
+                  className="w-4 h-4 rounded text-emerald-600 accent-emerald-500 cursor-pointer"
+                />
+                <span>📲 إرسال إشعار الفاتورة للواتساب تلقائياً فور الحفظ</span>
+              </label>
+              {customerPhone && (
+                <span className="text-[10px] text-emerald-400 font-mono bg-emerald-900/50 px-2 py-0.5 rounded-full shrink-0">
+                  {customerPhone}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Modal Actions */}
           <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
@@ -2879,28 +2955,35 @@ ${itemsText}
         onClose={() => setInvoiceToDelete(null)}
       />
 
-      {/* WhatsApp Share & Custom Notification Modal */}
-      <WhatsAppShareModal
-        isOpen={!!whatsAppModalInvoice}
-        onClose={() => setWhatsAppModalInvoice(null)}
-        invoice={whatsAppModalInvoice}
-        center={center}
-        initialTemplate={whatsAppInitialTemplate}
-        onShowToast={onShowToast}
-      />
+      {/* WhatsApp Share & Installments Modals (Strictly hidden for sales role) */}
+      {canSendWhatsApp && (!!whatsAppModalInvoice || showInstallmentsCenterModal) && (
+        <Suspense fallback={null}>
+          {!!whatsAppModalInvoice && (
+            <WhatsAppShareModal
+              isOpen={!!whatsAppModalInvoice}
+              onClose={() => setWhatsAppModalInvoice(null)}
+              invoice={whatsAppModalInvoice}
+              center={center}
+              initialTemplate={whatsAppInitialTemplate}
+              onShowToast={onShowToast}
+            />
+          )}
 
-      {/* WhatsApp Installments Due Reminder Center Modal */}
-      <InstallmentsReminderCenterModal
-        isOpen={showInstallmentsCenterModal}
-        onClose={() => setShowInstallmentsCenterModal(false)}
-        invoices={invoices}
-        center={center}
-        onOpenWhatsAppShare={(inv, templateType) => {
-          setWhatsAppModalInvoice(inv);
-          setWhatsAppInitialTemplate(templateType || 'due_reminder');
-        }}
-        onShowToast={onShowToast}
-      />
+          {showInstallmentsCenterModal && (
+            <InstallmentsReminderCenterModal
+              isOpen={showInstallmentsCenterModal}
+              onClose={() => setShowInstallmentsCenterModal(false)}
+              invoices={invoices}
+              center={center}
+              onOpenWhatsAppShare={(inv, templateType) => {
+                setWhatsAppModalInvoice(inv);
+                setWhatsAppInitialTemplate(templateType || 'due_reminder');
+              }}
+              onShowToast={onShowToast}
+            />
+          )}
+        </Suspense>
+      )}
 
       {/* Touch-Optimized Installment Delivery Modal (توصيل قسط مع توثيق الفاتورة الأصلية) */}
       {selectedInvoiceForInstallment && (
@@ -3119,26 +3202,34 @@ ${itemsText}
       )}
 
       {/* Mobile Camera Barcode Scanner Modal */}
-      <BarcodeCameraScannerModal
-        isOpen={showBarcodeScannerModal}
-        onClose={() => setShowBarcodeScannerModal(false)}
-        products={products}
-        onProductScanned={handleBarcodeProductScanned}
-        onShowToast={onShowToast}
-      />
+      {showBarcodeScannerModal && (
+        <Suspense fallback={null}>
+          <BarcodeCameraScannerModal
+            isOpen={showBarcodeScannerModal}
+            onClose={() => setShowBarcodeScannerModal(false)}
+            products={products}
+            onProductScanned={handleBarcodeProductScanned}
+            onShowToast={onShowToast}
+          />
+        </Suspense>
+      )}
 
       {/* Export Accounting Data Modal (Excel / CSV) */}
-      <ExportAccountingDataModal
-        isOpen={showExportAccountingModal}
-        onClose={() => setShowExportAccountingModal(false)}
-        invoices={invoices}
-        expenses={expenses}
-        branches={branches}
-        currentBranchId={selectedBranchId}
-        currentUserRole={currentUserRole}
-        initialExportType="invoices"
-        onShowToast={onShowToast}
-      />
+      {showExportAccountingModal && (
+        <Suspense fallback={null}>
+          <ExportAccountingDataModal
+            isOpen={showExportAccountingModal}
+            onClose={() => setShowExportAccountingModal(false)}
+            invoices={invoices}
+            expenses={expenses}
+            branches={branches}
+            currentBranchId={selectedBranchId}
+            currentUserRole={currentUserRole}
+            initialExportType="invoices"
+            onShowToast={onShowToast}
+          />
+        </Suspense>
+      )}
 
       {/* Mobile Floating Action Buttons (FAB) for Instant 1-Thumb Barcode Scanning & Sales Invoice Creation */}
       <div className="fixed bottom-6 left-5 z-40 sm:hidden flex items-center gap-2">

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" style="background-color:#020617;color:#f8fafc;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="صدى للبصريات" />
-    
+
     <title>صدى للبصريات والسمعيات - النظام المؤسسي VIP</title>
     <meta name="description" content="النظام المحاسبي المركزي الموحد - صدى للبصريات والسمعيات (صنعاء - الزبيري / حدة / شميلة). مبيعات، سندات قبض، مشتريات، مصروفات وسُلف، إدارة فروع متعددة وعملات مع دعم الأوفلاين والطباعة المباشرة." />
     <meta property="og:title" content="صدى للبصريات والسمعيات - النظام المؤسسي VIP" />
@@ -23,13 +23,255 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
-    <!-- Google Fonts for High-Quality Arabic Typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Non-Blocking Arabic Fonts -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+    </noscript>
+
+    <style>
+      html, body {
+        background-color: #020617;
+        color: #f8fafc;
+        margin: 0;
+        padding: 0;
+      }
+      #sada-boot-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        min-height: 100vh;
+        width: 100%;
+        background: #020617;
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        text-align: center;
+      }
+      .sada-boot-card {
+        max-width: 500px;
+        width: 100%;
+        background: #0f172a;
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 24px;
+        padding: 24px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      }
+      .sada-spinner {
+        width: 40px;
+        height: 40px;
+        margin: 0 auto 14px;
+        border: 3px solid rgba(56, 189, 248, 0.2);
+        border-top-color: #38bdf8;
+        border-radius: 50%;
+        animation: sada-spin 0.8s linear infinite;
+      }
+      @keyframes sada-spin {
+        to { transform: rotate(360deg); }
+      }
+      .sada-error-pre {
+        background: #020617;
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        color: #fca5a5;
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        text-align: left;
+        direction: ltr;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 200px;
+        overflow-y: auto;
+        margin: 12px 0;
+      }
+      .sada-btn {
+        width: 100%;
+        padding: 12px 16px;
+        border-radius: 14px;
+        border: none;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        margin-top: 8px;
+      }
+      .sada-btn-retry { background: #0284c7; color: #fff; }
+      .sada-btn-clear { background: #1e293b; color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+    </style>
+
+    <script>
+      (function () {
+        var BOOT_TIMEOUT_MS = 15000;
+        window.__SADA_BOOTED__ = false;
+        window.__SADA_BOOT_STAGE__ = 'html-parsed';
+        window.__SADA_LAST_ERROR__ = null;
+
+        function escapeHtml(str) {
+          return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        }
+
+        // Silently purge any stale Service Workers and CacheStorage entries without forcing a startup reload loop
+        (async function purgeStaleServiceWorkers() {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              if (regs && regs.length > 0) {
+                await Promise.all(regs.map(function (r) { return r.unregister().catch(function () { return false; }); }));
+              }
+            }
+            if ('caches' in window) {
+              var keys = await window.caches.keys();
+              if (keys && keys.length > 0) {
+                await Promise.all(keys.map(function (k) { return window.caches.delete(k).catch(function () { return false; }); }));
+              }
+            }
+          } catch (e) {}
+        })();
+
+        window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }
+            if ('caches' in window) {
+              var keys = await window.caches.keys();
+              await Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+            }
+          } catch (e) {}
+          var u = new URL(window.location.href);
+          u.searchParams.set('_cb', String(Date.now()));
+          window.location.replace(u.toString());
+        };
+
+        function showBootError(title, reasonText, errorDetail) {
+          if (window.__SADA_BOOTED__) return;
+          if (errorDetail) {
+            window.__SADA_LAST_ERROR__ = errorDetail;
+          }
+          var overlay = document.getElementById('sada-boot-overlay');
+          if (!overlay) return;
+          overlay.style.display = 'flex';
+          var effectiveDetail = errorDetail || window.__SADA_LAST_ERROR__ || '';
+          var detailHtml = effectiveDetail
+            ? '<pre class="sada-error-pre">' + escapeHtml(effectiveDetail) + '</pre>'
+            : '';
+          overlay.innerHTML =
+            '<div class="sada-boot-card">' +
+              '<div style="font-size:38px;margin-bottom:8px;">⚠️</div>' +
+              '<h1 style="font-size:17px;margin:0 0 8px;color:#fff;">' + escapeHtml(title || 'تعذر تشغيل الواجهة') + '</h1>' +
+              '<p style="font-size:12.5px;color:#cbd5e1;line-height:1.65;margin:0 0 10px;">' + escapeHtml(reasonText || 'حدث خطأ أثناء تحميل أو تشغيل النظام. بياناتك المحاسبية المحلية محفوظة بأمان.') + '</p>' +
+              detailHtml +
+              '<button type="button" class="sada-btn sada-btn-retry" onclick="window.location.reload()">🔄 إعادة المحاولة</button>' +
+              '<button type="button" class="sada-btn sada-btn-clear" onclick="window.__SADA_CLEAR_CACHE_AND_RELOAD__()">🧹 تفريغ الكاش وإعادة التشغيل</button>' +
+            '</div>';
+        }
+
+        window.__SADA_SHOW_BOOT_ERROR__ = showBootError;
+
+        window.__SADA_REPORT_ENTRY_ERROR__ = function (src) {
+          showBootError(
+            'تعذر تحميل نقطة دخول التطبيق',
+            'فشل تحميل الملف الرئيسي لتشغيل واجهة النظام من الخادم:',
+            'Entry module failed to load: ' + (src || '/src/main.tsx') + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown')
+          );
+        };
+
+        var bootTimer = setTimeout(function () {
+          if (!window.__SADA_BOOTED__) {
+            var stageInfo = window.__SADA_BOOT_STAGE__ || 'unknown';
+            var lastErr = window.__SADA_LAST_ERROR__;
+            if (lastErr) {
+              showBootError(
+                'حدث خطأ أثناء تشغيل الواجهة',
+                'تم رصد الخطأ التالي أثناء انتظار اكتمال تشغيل النظام:',
+                lastErr + '\nStage: ' + stageInfo
+              );
+            } else {
+              showBootError(
+                'استغرق تحميل الواجهة وقتاً أطول من المعتاد',
+                'لم يكتمل تشغيل واجهة React خلال 15 ثانية. يرجى إعادة المحاولة أو تفريغ الكاش المؤقت.',
+                'Boot timeout after ' + (BOOT_TIMEOUT_MS / 1000) + 's waiting for React mount\nStage: ' + stageInfo + '\nOnline: ' + navigator.onLine
+              );
+            }
+          }
+        }, BOOT_TIMEOUT_MS);
+
+        window.__SADA_MARK_BOOTED__ = function () {
+          window.__SADA_BOOTED__ = true;
+          window.__SADA_BOOT_STAGE__ = 'app-mounted';
+          clearTimeout(bootTimer);
+          var overlay = document.getElementById('sada-boot-overlay');
+          if (overlay) {
+            overlay.style.display = 'none';
+            if (overlay.parentNode) {
+              overlay.parentNode.removeChild(overlay);
+            }
+          }
+        };
+
+        // Catch both resource load errors AND pre-mount JavaScript runtime errors so screen is never blank
+        window.addEventListener('error', function (ev) {
+          if (window.__SADA_BOOTED__) return;
+          var target = ev && ev.target;
+          var src = target && (target.src || target.href || '');
+          if (src && (src.indexOf('fonts.googleapis.com') !== -1 || src.indexOf('fonts.gstatic.com') !== -1)) {
+            return;
+          }
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            var resErr = 'Resource failed (' + target.tagName + '): ' + (src || 'unknown') + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown');
+            showBootError(
+              'تعذر تحميل أحد ملفات النظام',
+              'فشل تحميل مورد برمجي من الخادم أو الكاش.',
+              resErr
+            );
+            return;
+          }
+          var errObj = ev && ev.error;
+          var errName = errObj && errObj.name ? errObj.name + ': ' : '';
+          var errMsg = (errObj && (errObj.stack || errObj.message)) || (ev && ev.message) || 'Unknown script error';
+          var loc = ev && ev.filename ? ('\nAt: ' + ev.filename + ':' + ev.lineno + ':' + ev.colno) : '';
+          showBootError(
+            'حدث خطأ برمجي أثناء تشغيل النظام',
+            'تم التقاط الخطأ الفعلي قبل عرض الشاشة:',
+            errName + errMsg + loc + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown')
+          );
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__SADA_BOOTED__) return;
+          var reason = ev && ev.reason;
+          var detail = reason && (reason.stack || reason.message) ? (reason.stack || reason.message) : String(reason || 'Unhandled promise rejection');
+          showBootError(
+            'تعذر إكمال تهيئة النظام',
+            'حدث خطأ غير متوقع أثناء التحميل الأولي:',
+            detail + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown')
+          );
+        });
+      })();
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500 selection:text-white">
+  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500 selection:text-white" style="background-color:#020617;color:#f8fafc;">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="sada-boot-overlay">
+      <div class="sada-boot-card">
+        <div class="sada-spinner"></div>
+        <h1 style="font-size:17px;margin:0 0 6px;color:#fff;">صدى للبصريات والسمعيات</h1>
+        <p style="font-size:12.5px;color:#94a3b8;margin:0;">جاري فتح النظام والبيانات المحلية...</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx" onerror="window.__SADA_REPORT_ENTRY_ERROR__ && window.__SADA_REPORT_ENTRY_ERROR__(this.src)"></script>
   </body>
 </html>

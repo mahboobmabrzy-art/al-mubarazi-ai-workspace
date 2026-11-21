@@ -298,12 +298,12 @@ export const storageService = {
   },
 
   getBranches(): BranchItem[] {
-    const item = localStorage.getItem(STORAGE_KEYS.BRANCHES);
-    if (item === null) {
-      safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
-      return INITIAL_BRANCHES;
-    }
     try {
+      const item = localStorage.getItem(STORAGE_KEYS.BRANCHES);
+      if (item === null) {
+        safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
+        return INITIAL_BRANCHES;
+      }
       return JSON.parse(item) as BranchItem[];
     } catch {
       return INITIAL_BRANCHES;
@@ -328,12 +328,12 @@ export const storageService = {
   },
 
   getCustomerGroups(): CustomerGroupItem[] {
-    const item = localStorage.getItem(STORAGE_KEYS.CUSTOMER_GROUPS);
-    if (item === null) {
-      safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
-      return INITIAL_CUSTOMER_GROUPS;
-    }
     try {
+      const item = localStorage.getItem(STORAGE_KEYS.CUSTOMER_GROUPS);
+      if (item === null) {
+        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
+        return INITIAL_CUSTOMER_GROUPS;
+      }
       const parsed = JSON.parse(item) as CustomerGroupItem[];
       if (!parsed.some((g) => g.name.includes('المتخصصه'))) {
         const updated = [
@@ -360,12 +360,12 @@ export const storageService = {
   },
 
   getExpenseCategories(): ExpenseCategoryItem[] {
-    const item = localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES);
-    if (item === null) {
-      safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
-      return INITIAL_EXPENSE_CATEGORIES;
-    }
     try {
+      const item = localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES);
+      if (item === null) {
+        safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
+        return INITIAL_EXPENSE_CATEGORIES;
+      }
       return JSON.parse(item) as ExpenseCategoryItem[];
     } catch {
       return INITIAL_EXPENSE_CATEGORIES;
@@ -460,12 +460,12 @@ export const storageService = {
   },
 
   getInsuranceCompanies(): InsuranceCompanyItem[] {
-    const item = localStorage.getItem(STORAGE_KEYS.INSURANCE_COMPANIES);
-    if (item === null) {
-      safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
-      return INITIAL_INSURANCE_COMPANIES;
-    }
     try {
+      const item = localStorage.getItem(STORAGE_KEYS.INSURANCE_COMPANIES);
+      if (item === null) {
+        safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
+        return INITIAL_INSURANCE_COMPANIES;
+      }
       return JSON.parse(item) as InsuranceCompanyItem[];
     } catch {
       return INITIAL_INSURANCE_COMPANIES;

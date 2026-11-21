@@ -1,28 +1,95 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { isNetworkOrTimeoutError, notifyNetworkIssue } from './services/networkResilienceService';
 import './index.css';
 
-// Register VitePWA Service Worker (supports offline caching & auto-updates)
-registerSW({
-  immediate: true,
-  onOfflineReady() {
-    console.log('Sada Optics PWA ready for offline use.');
-  },
-  onNeedRefresh() {
-    console.log('New Sada Optics PWA version available, updating automatically.');
+declare global {
+  interface Window {
+    __SADA_BOOTED__?: boolean;
+    __SADA_BOOT_STAGE__?: string;
+    __SADA_LAST_ERROR__?: string | null;
+    __SADA_MARK_BOOTED__?: () => void;
+    __SADA_CLEAR_CACHE_AND_RELOAD__?: () => Promise<void>;
+    __SADA_SHOW_BOOT_ERROR__?: (title: string, reasonText: string, errorDetail?: string) => void;
+    __SADA_REPORT_ENTRY_ERROR__?: (src?: string) => void;
   }
-});
+}
+
+// Track entry module execution and clean up lingering Service Workers silently
+if (typeof window !== 'undefined') {
+  window.__SADA_BOOT_STAGE__ = 'main-executing';
+  try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
+        .catch(() => {});
+    }
+    if ('caches' in window) {
+      window.caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false))))
+        .catch(() => {});
+    }
+  } catch {}
+
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    notifyNetworkIssue({
+      source: 'chunk',
+      title: 'تعذر تحميل ملف فرعي من الشبكة',
+      message: 'حدث انقطاع مؤقت أثناء تحميل جزء من الواجهة. يمكنك إعادة المحاولة أو تفريغ الكاش دون فقدان بياناتك.'
+    });
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    if (window.__SADA_BOOTED__ && isNetworkOrTimeoutError(event.reason)) {
+      event.preventDefault();
+      notifyNetworkIssue({
+        source: 'network',
+        title: 'بطء أو تعذر في الاتصال بالشبكة',
+        message: 'النظام يعمل بالبيانات المحلية المحفوظة بأمان. يمكنك إعادة المحاولة عند استقرار الإنترنت.'
+      });
+    }
+  });
+}
 
 const rootElement = document.getElementById('root');
-if (rootElement) {
-  createRoot(rootElement).render(
-    <React.StrictMode>
-      <ErrorBoundary>
-        <App />
-      </ErrorBoundary>
-    </React.StrictMode>
-  );
+if (!rootElement) {
+  if (typeof window !== 'undefined' && typeof window.__SADA_SHOW_BOOT_ERROR__ === 'function') {
+    window.__SADA_SHOW_BOOT_ERROR__(
+      'تعذر العثور على حاوية التطبيق',
+      'العنصر الجذري (#root) غير موجود في الصفحة.',
+      'Missing #root container in document'
+    );
+  }
+} else {
+  try {
+    if (typeof window !== 'undefined') {
+      window.__SADA_BOOT_STAGE__ = 'root-rendering';
+    }
+    createRoot(rootElement).render(
+      <React.StrictMode>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </React.StrictMode>
+    );
+    if (typeof window !== 'undefined') {
+      window.__SADA_BOOT_STAGE__ = 'render-scheduled';
+    }
+  } catch (err: any) {
+    const detail = err?.stack || err?.message || String(err);
+    if (typeof window !== 'undefined' && typeof window.__SADA_SHOW_BOOT_ERROR__ === 'function') {
+      window.__SADA_SHOW_BOOT_ERROR__(
+        'تعذر تهيئة واجهة النظام',
+        'حدث خطأ أثناء تشغيل التطبيق. النص البرمجي للخطأ:',
+        detail
+      );
+    } else {
+      rootElement.innerHTML = `<div dir="rtl" style="min-height:100vh;background:#020617;color:#f8fafc;padding:24px;font-family:sans-serif;"><div style="max-width:520px;margin:40px auto;background:#0f172a;border:1px solid #ef4444;border-radius:16px;padding:20px;"><h2 style="margin:0 0 8px;">⚠️ خطأ في تشغيل النظام</h2><pre style="white-space:pre-wrap;direction:ltr;text-align:left;color:#fca5a5;font-size:12px;">${String(detail)}</pre><button onclick="window.location.reload()" style="margin-top:12px;padding:10px 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-weight:bold;cursor:pointer;">إعادة المحاولة</button></div></div>`;
+    }
+  }
 }

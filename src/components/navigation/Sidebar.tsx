@@ -77,7 +77,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'المصروفات',
       englishKey: 'Expenses',
       icon: <Wrench className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'technician']
+      roles: ['admin', 'branch_manager', 'sales', 'technician']
     },
     {
       id: 'dashboard',
@@ -317,16 +317,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Phone className="w-3 h-3 text-sky-400" />
                   <span className="font-mono text-[10px]">{center.phone}</span>
                 </a>
-                <a
-                  href={`https://wa.me/${(center.whatsapp || '967770375650').replace(/[^0-9]/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 hover:text-emerald-400 transition"
-                  title="واتساب المركز"
-                >
-                  <MessageCircle className="w-3 h-3 text-emerald-400" />
-                  <span className="font-mono text-[10px]">{center.whatsapp || '967770375650'}</span>
-                </a>
+                {currentUserRole !== 'sales' && (
+                  <a
+                    href={`https://wa.me/${(center.whatsapp || '967770375650').replace(/[^0-9]/g, '')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 hover:text-emerald-400 transition"
+                    title="واتساب المركز"
+                  >
+                    <MessageCircle className="w-3 h-3 text-emerald-400" />
+                    <span className="font-mono text-[10px]">{center.whatsapp || '967770375650'}</span>
+                  </a>
+                )}
               </div>
             </div>
           ) : (

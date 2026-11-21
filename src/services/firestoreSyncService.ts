@@ -14,6 +14,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { withPromiseTimeout, isNetworkOrTimeoutError } from './networkResilienceService';
 import {
   CenterInfo,
   CurrencyConfig,
@@ -139,13 +140,18 @@ let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<boolean> {
   if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await withPromiseTimeout(
+      getDocFromServer(doc(db, 'test', 'connection')),
+      4000,
+      'انتهت مهلة التحقق من اتصال Firestore'
+    );
     connectionTested = true;
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration (client is offline).');
+      console.warn('Firestore client is currently offline — continuing with local data.');
     }
     return connectionTested;
   }
@@ -686,6 +692,21 @@ export interface WorkspaceListenersCallbacks {
   }) => void;
   onCollectionUpdate: (collectionName: string, items: any[]) => void;
   onSyncStateChange: (state: CloudSyncState) => void;
+  onNetworkError?: (message: string) => void;
+}
+
+function isTransientFirestoreNetworkError(error: unknown): boolean {
+  const code = String((error as any)?.code || '').toLowerCase();
+  if (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'aborted' ||
+    code === 'cancelled' ||
+    code === 'resource-exhausted'
+  ) {
+    return true;
+  }
+  return isNetworkOrTimeoutError(error);
 }
 
 export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallbacks): () => void {
@@ -700,15 +721,36 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
     unsubscribers = [];
   };
 
-  const unsubAuth = onAuthStateChanged(auth, async (user) => {
+  const handleListenerError = (error: unknown, op: OperationType, path: string) => {
+    callbacks.onSyncStateChange('error');
+    if (isTransientFirestoreNetworkError(error)) {
+      callbacks.onNetworkError?.(
+        'تعذر الوصول للخادم السحابي بسبب ضعف أو تقييد الشبكة — يستمر العمل بالبيانات المحلية بأمان'
+      );
+      return;
+    }
+    try {
+      handleFirestoreError(error, op, path);
+    } catch {
+      callbacks.onNetworkError?.('تعذرت مزامنة بعض البيانات السحابية — يرجى المحاولة لاحقاً');
+    }
+  };
+
+  const unsubAuth = onAuthStateChanged(auth, (user) => {
     cleanupSubs();
     if (!user || !user.emailVerified) {
       callbacks.onSyncStateChange('local');
       return;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      callbacks.onSyncStateChange('local');
+      return;
+    }
+
     callbacks.onSyncStateChange('connecting');
-    await testFirestoreConnection();
+    // Non-blocking connection verification in background so listeners & UI never stall
+    void testFirestoreConnection();
 
     const basePath = `workspaces/${WORKSPACE_ID}`;
 
@@ -740,8 +782,7 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
           callbacks.onSyncStateChange('synced');
         },
         (error) => {
-          callbacks.onSyncStateChange('error');
-          handleFirestoreError(error, OperationType.GET, basePath);
+          handleListenerError(error, OperationType.GET, basePath);
         }
       )
     );
@@ -796,8 +837,7 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
             callbacks.onSyncStateChange('synced');
           },
           (error) => {
-            callbacks.onSyncStateChange('error');
-            handleFirestoreError(error, OperationType.LIST, colPath);
+            handleListenerError(error, OperationType.LIST, colPath);
           }
         )
       );
@@ -838,8 +878,7 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
             }
           },
           (error) => {
-            callbacks.onSyncStateChange('error');
-            handleFirestoreError(error, OperationType.LIST, colPath);
+            handleListenerError(error, OperationType.LIST, colPath);
           }
         )
       );

@@ -79,7 +79,8 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   onNavigateToSettings,
   onShowToast
 }) => {
-  const isCashierRestricted = currentUserRole === 'sales' && lockedBranchId !== 'all';
+  const isSalesRole = currentUserRole === 'sales';
+  const isCashierRestricted = isSalesRole && lockedBranchId !== 'all';
   const allowedBranches = isCashierRestricted
     ? branches.filter((b) => b.id === lockedBranchId)
     : branches;
@@ -102,7 +103,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   }, [initialVoucher, isOpen]);
 
   // Form State for New Receipt / Payment Voucher
-  const [voucherType, setVoucherType] = useState<'قبض' | 'صرف'>(initialVoucherType || 'قبض');
+  const [voucherType, setVoucherType] = useState<'قبض' | 'صرف'>(isSalesRole ? 'قبض' : (initialVoucherType || 'قبض'));
   const [voucherDate, setVoucherDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [partyName, setPartyName] = useState('');
   const [amount, setAmount] = useState<number>(0);
@@ -123,17 +124,21 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
-    if (isCashierRestricted) {
+    if (isSalesRole) {
       setVoucherType('قبض');
-      setSelectedBranchId(lockedBranchId);
-      const branchTill = cashTills.find((t) => t.branchId === lockedBranchId);
-      if (branchTill) setSelectedTillId(branchTill.id);
+      setVoucherCategory('مبيعات نظارات');
+      setListTypeFilter('قبض');
+      if (isCashierRestricted) {
+        setSelectedBranchId(lockedBranchId);
+        const branchTill = cashTills.find((t) => t.branchId === lockedBranchId);
+        if (branchTill) setSelectedTillId(branchTill.id);
+      }
     } else if (initialVoucherType) {
       setVoucherType(initialVoucherType);
       setVoucherCategory(initialVoucherType === 'صرف' ? 'إيجارات فرع' : 'مبيعات نظارات');
       if (initialChannelType) setChannelType(initialChannelType);
     }
-  }, [isCashierRestricted, lockedBranchId, cashTills, isOpen, initialVoucherType, initialChannelType]);
+  }, [isSalesRole, isCashierRestricted, lockedBranchId, cashTills, isOpen, initialVoucherType, initialChannelType]);
 
   // Merge core bank/cash disbursement classifications + Settings expense categories (without duplicates)
   const settingsExpenseCategoryNames = useMemo(() => {
@@ -329,15 +334,18 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               <div>
                 <label className="text-[11px] text-slate-400 font-bold block mb-1">نوع السند:</label>
                 <select
-                  value={voucherType}
-                  disabled={isCashierRestricted}
-                  onChange={(e) => handleVoucherTypeChange(e.target.value as 'قبض' | 'صرف')}
+                  value={isSalesRole ? 'قبض' : voucherType}
+                  disabled={isSalesRole}
+                  onChange={(e) => {
+                    if (isSalesRole) return;
+                    handleVoucherTypeChange(e.target.value as 'قبض' | 'صرف');
+                  }}
                   className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold ${
-                    isCashierRestricted ? 'opacity-80 cursor-not-allowed' : ''
+                    isSalesRole ? 'opacity-80 cursor-not-allowed' : ''
                   }`}
                 >
                   <option value="قبض">💵 سند قبض (استلام نقدية/تحويل)</option>
-                  {!isCashierRestricted && <option value="صرف">💸 سند صرف (صرف بنكي / نقدي مصنّف)</option>}
+                  {!isSalesRole && <option value="صرف">💸 سند صرف (صرف بنكي / نقدي مصنّف)</option>}
                 </select>
               </div>
 
@@ -744,12 +752,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
           <div className="space-y-3">
             {/* Horizontal-Scrollable Filter Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none touch-pan-x pb-1">
-              {[
-                { id: 'all', label: `🌐 الكل (${receipts.length})` },
-                { id: 'قبض', label: `💵 سندات القبض (${receiptCount})` },
-                { id: 'صرف', label: `💸 سندات الصرف (${paymentCount})` },
-                { id: 'bank_disbursement', label: `🏦 الصرف البنكي المصنّف (${bankDisbursementCount})` }
-              ].map((flt) => (
+              {(isSalesRole
+                ? [{ id: 'قبض', label: `💵 سندات القبض (${receiptCount})` }]
+                : [
+                    { id: 'all', label: `🌐 الكل (${receipts.length})` },
+                    { id: 'قبض', label: `💵 سندات القبض (${receiptCount})` },
+                    { id: 'صرف', label: `💸 سندات الصرف (${paymentCount})` },
+                    { id: 'bank_disbursement', label: `🏦 الصرف البنكي المصنّف (${bankDisbursementCount})` }
+                  ]
+              ).map((flt) => (
                 <button
                   key={flt.id}
                   type="button"
@@ -828,29 +839,31 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                         </td>
                         <td className="p-2.5 text-center">
                           <div className="flex items-center justify-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const msg = whatsappTemplates.voucherShare({
-                                  voucherNumber: rcv.voucherNumber,
-                                  date: rcv.date,
-                                  type: rcv.type,
-                                  partyName: rcv.partyName,
-                                  amountYER: rcv.amountYER,
-                                  category: rcv.category,
-                                  channelDestination: rcv.channelDestination,
-                                  branchName: rcv.branchName,
-                                  notes: rcv.notes,
-                                  center
-                                });
-                                openWhatsAppSafe(center.whatsapp || center.phone, msg);
-                                onShowToast('تم فتح واتساب لمشاركة السند بنجاح', 'success');
-                              }}
-                              className="p-1.5 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/25 transition cursor-pointer text-xs"
-                              title="📲 مشاركة السند عبر واتساب"
-                            >
-                              📲
-                            </button>
+                            {!isSalesRole && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const msg = whatsappTemplates.voucherShare({
+                                    voucherNumber: rcv.voucherNumber,
+                                    date: rcv.date,
+                                    type: rcv.type,
+                                    partyName: rcv.partyName,
+                                    amountYER: rcv.amountYER,
+                                    category: rcv.category,
+                                    channelDestination: rcv.channelDestination,
+                                    branchName: rcv.branchName,
+                                    notes: rcv.notes,
+                                    center
+                                  });
+                                  openWhatsAppSafe(center.whatsapp || center.phone, msg);
+                                  onShowToast('تم فتح واتساب لمشاركة السند بنجاح', 'success');
+                                }}
+                                className="p-1.5 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/25 transition cursor-pointer text-xs"
+                                title="📲 مشاركة السند عبر واتساب"
+                              >
+                                📲
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleExportVoucherToSheets(rcv)}
@@ -982,29 +995,31 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const msg = whatsappTemplates.voucherShare({
-                        voucherNumber: printableVoucher.voucherNumber,
-                        date: printableVoucher.date,
-                        type: printableVoucher.type,
-                        partyName: printableVoucher.partyName,
-                        amountYER: printableVoucher.amountYER,
-                        category: printableVoucher.category,
-                        channelDestination: printableVoucher.channelDestination,
-                        branchName: printableVoucher.branchName,
-                        notes: printableVoucher.notes,
-                        center
-                      });
-                      openWhatsAppSafe(center.whatsapp || center.phone, msg);
-                      onShowToast('تم فتح واتساب لمشاركة السند', 'success');
-                    }}
-                    className="py-1.5 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/35 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>📲</span>
-                    <span>واتساب</span>
-                  </button>
+                  {!isSalesRole && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const msg = whatsappTemplates.voucherShare({
+                          voucherNumber: printableVoucher.voucherNumber,
+                          date: printableVoucher.date,
+                          type: printableVoucher.type,
+                          partyName: printableVoucher.partyName,
+                          amountYER: printableVoucher.amountYER,
+                          category: printableVoucher.category,
+                          channelDestination: printableVoucher.channelDestination,
+                          branchName: printableVoucher.branchName,
+                          notes: printableVoucher.notes,
+                          center
+                        });
+                        openWhatsAppSafe(center.whatsapp || center.phone, msg);
+                        onShowToast('تم فتح واتساب لمشاركة السند', 'success');
+                      }}
+                      className="py-1.5 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/35 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>📲</span>
+                      <span>واتساب</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleExportVoucherToSheets(printableVoucher)}

@@ -544,14 +544,16 @@ _تم الاعتماد والترحيل بنجاح_`;
                 تم حفظ التقرير في قاعدة البيانات المحلية وجدولته للمزامنة مع Google Sheets ورقة [إغلاق_نهاية_الدوام].
               </p>
               <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleShareWhatsApp}
-                  className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-                >
-                  <span>💬</span>
-                  <span>إرسال تقرير الإغلاق إلى واتساب الإدارة</span>
-                </button>
+                {currentSession.role !== 'sales' && (
+                  <button
+                    type="button"
+                    onClick={handleShareWhatsApp}
+                    className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
+                  >
+                    <span>💬</span>
+                    <span>إرسال تقرير الإغلاق إلى واتساب الإدارة</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handlePrintSlip}
@@ -576,7 +578,7 @@ _تم الاعتماد والترحيل بنجاح_`;
               <span>🌙</span>
               <span>{isSubmitting ? 'جاري الترحيل...' : 'إغلاق وترحيل نهاية الدوام ومزامنة Google Sheets'}</span>
             </button>
-          ) : (
+          ) : currentSession.role !== 'sales' ? (
             <button
               type="button"
               onClick={handleShareWhatsApp}
@@ -584,6 +586,15 @@ _تم الاعتماد والترحيل بنجاح_`;
             >
               <span>💬</span>
               <span>مشاركة ملخص الإغلاق عبر واتساب</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handlePrintSlip}
+              className="flex-1 py-3 px-4 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-2xl shadow-xl transition cursor-pointer text-xs flex items-center justify-center gap-2"
+            >
+              <span>🖨️</span>
+              <span>طباعة ملخص إغلاق الدوام</span>
             </button>
           )}
 

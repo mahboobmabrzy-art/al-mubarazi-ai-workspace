@@ -446,6 +446,15 @@ export interface BankDepositConfirmation {
   notes?: string;
 }
 
+export type AuditActionCategory =
+  | 'price_change'
+  | 'invoice_delete'
+  | 'invoice_edit'
+  | 'exchange_rate'
+  | 'expense_delete'
+  | 'till_variance'
+  | 'security';
+
 export interface AuditAlert {
   id: string;
   type:
@@ -463,6 +472,13 @@ export interface AuditAlert {
   date: string;
   referenceId?: string;
   isResolved: boolean;
+  actorName?: string;
+  actorRole?: UserRole;
+  actionCategory?: AuditActionCategory;
+  timestamp?: string;
+  branchName?: string;
+  previousValue?: string;
+  newValue?: string;
 }
 
 export interface ExpenseCategoryItem {

@@ -17,6 +17,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { InvoiceRecord, ReceiptVoucher, BranchItem, ExpenseItem } from '../types';
 import { SyncQueueItem, syncQueueService } from './syncQueueService';
+import { fetchWithTimeout } from './networkResilienceService';
 
 export const DEFAULT_SPREADSHEET_ID = '1Lq1NBPGjXJV-WnjuwH4bAKY2fNtKmImyQO6FLNsLV3c';
 export const STORAGE_KEY_SPREADSHEET_ID = 'mabarzi_spreadsheet_id_custom';
@@ -44,18 +45,24 @@ export function extractSpreadsheetId(urlOrId: string): string {
 
 export function getSpreadsheetId(): string {
   if (typeof window === 'undefined') return DEFAULT_SPREADSHEET_ID;
-  const custom = localStorage.getItem(STORAGE_KEY_SPREADSHEET_ID);
-  return custom && custom.trim() ? custom.trim() : DEFAULT_SPREADSHEET_ID;
+  try {
+    const custom = localStorage.getItem(STORAGE_KEY_SPREADSHEET_ID);
+    return custom && custom.trim() ? custom.trim() : DEFAULT_SPREADSHEET_ID;
+  } catch {
+    return DEFAULT_SPREADSHEET_ID;
+  }
 }
 
 export function setSpreadsheetId(id: string): void {
   if (typeof window === 'undefined') return;
-  if (!id || !id.trim() || id.trim() === DEFAULT_SPREADSHEET_ID) {
-    localStorage.removeItem(STORAGE_KEY_SPREADSHEET_ID);
-  } else {
-    const cleaned = extractSpreadsheetId(id.trim());
-    localStorage.setItem(STORAGE_KEY_SPREADSHEET_ID, cleaned);
-  }
+  try {
+    if (!id || !id.trim() || id.trim() === DEFAULT_SPREADSHEET_ID) {
+      localStorage.removeItem(STORAGE_KEY_SPREADSHEET_ID);
+    } else {
+      const cleaned = extractSpreadsheetId(id.trim());
+      localStorage.setItem(STORAGE_KEY_SPREADSHEET_ID, cleaned);
+    }
+  } catch {}
 }
 
 export function getSpreadsheetUrl(): string {
@@ -333,18 +340,22 @@ export async function appendRowToSheet(
   const activeId = getSpreadsheetId();
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/${encodedSheet}!A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json'
+  const res = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        range: `${sheetName}!A1`,
+        majorDimension: 'ROWS',
+        values: [rowValues]
+      })
     },
-    body: JSON.stringify({
-      range: `${sheetName}!A1`,
-      majorDimension: 'ROWS',
-      values: [rowValues]
-    })
-  });
+    8000
+  );
 
   if (res.status === 401) {
     clearStoredAccessTokenOnly();
@@ -356,16 +367,20 @@ export async function appendRowToSheet(
     // If sheet doesn't exist, try appending to default Sheet1
     if (res.status === 400 && errText.includes('Unable to parse range')) {
       const fallbackUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/Sheet1!A1:append?valueInputOption=USER_ENTERED`;
-      const fallbackRes = await fetch(fallbackUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
+      const fallbackRes = await fetchWithTimeout(
+        fallbackUrl,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            values: [[sheetName, ...rowValues]]
+          })
         },
-        body: JSON.stringify({
-          values: [[sheetName, ...rowValues]]
-        })
-      });
+        8000
+      );
       if (fallbackRes.ok) return true;
     }
     throw new Error(`فشلت المزامنة مع Google Sheets (${res.status}): ${errText}`);

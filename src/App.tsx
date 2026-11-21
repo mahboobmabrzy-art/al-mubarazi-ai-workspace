@@ -1,32 +1,96 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { X, Plus, RotateCcw, ChevronDown, Layers, LayoutGrid, Pin } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
-import { DashboardView } from './components/views/DashboardView';
+import { NetworkResilienceBanner } from './components/ui/NetworkResilienceBanner';
 import { SalesInvoicesView } from './components/views/SalesInvoicesView';
-import { CustomersView } from './components/views/CustomersView';
-import { SuppliersView } from './components/views/SuppliersView';
-import { ExpensesWorkshopView } from './components/views/ExpensesWorkshopView';
-import { BranchesBanksView } from './components/views/BranchesBanksView';
-import { StaffAttendanceAdvancesView } from './components/views/StaffAttendanceAdvancesView';
-import { SettingsRolesView } from './components/views/SettingsRolesView';
-import { InsuranceClaimsView } from './components/views/InsuranceClaimsView';
-import { AuditControlCenterModal } from './components/modals/AuditControlCenterModal';
-import { CurrencyManagerModal } from './components/modals/CurrencyManagerModal';
-import { ReceiptVoucherModal } from './components/modals/ReceiptVoucherModal';
-import { ThermalReceiptModal } from './components/ThermalReceiptModal';
-import { PWAInstallModal } from './components/PWAInstallModal';
-import { GoogleSheetsSyncModal } from './components/modals/GoogleSheetsSyncModal';
-import { ExternalLabOrdersModal } from './components/modals/ExternalLabOrdersModal';
-import { AuthLoginModal } from './components/modals/AuthLoginModal';
-import { EndOfDayReportModal } from './components/modals/EndOfDayReportModal';
-import { StaffChatBotModal } from './components/modals/StaffChatBotModal';
-import { DailyExportHubModal } from './components/modals/DailyExportHubModal';
+
+const DashboardView = lazy(() =>
+  import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const CustomersView = lazy(() =>
+  import('./components/views/CustomersView').then((m) => ({ default: m.CustomersView }))
+);
+const SuppliersView = lazy(() =>
+  import('./components/views/SuppliersView').then((m) => ({ default: m.SuppliersView }))
+);
+const ExpensesWorkshopView = lazy(() =>
+  import('./components/views/ExpensesWorkshopView').then((m) => ({ default: m.ExpensesWorkshopView }))
+);
+const BranchesBanksView = lazy(() =>
+  import('./components/views/BranchesBanksView').then((m) => ({ default: m.BranchesBanksView }))
+);
+const StaffAttendanceAdvancesView = lazy(() =>
+  import('./components/views/StaffAttendanceAdvancesView').then((m) => ({
+    default: m.StaffAttendanceAdvancesView
+  }))
+);
+const SettingsRolesView = lazy(() =>
+  import('./components/views/SettingsRolesView').then((m) => ({ default: m.SettingsRolesView }))
+);
+const InsuranceClaimsView = lazy(() =>
+  import('./components/views/InsuranceClaimsView').then((m) => ({ default: m.InsuranceClaimsView }))
+);
+
+const AuditControlCenterModal = lazy(() =>
+  import('./components/modals/AuditControlCenterModal').then((m) => ({
+    default: m.AuditControlCenterModal
+  }))
+);
+const CurrencyManagerModal = lazy(() =>
+  import('./components/modals/CurrencyManagerModal').then((m) => ({
+    default: m.CurrencyManagerModal
+  }))
+);
+const ReceiptVoucherModal = lazy(() =>
+  import('./components/modals/ReceiptVoucherModal').then((m) => ({
+    default: m.ReceiptVoucherModal
+  }))
+);
+const ThermalReceiptModal = lazy(() =>
+  import('./components/ThermalReceiptModal').then((m) => ({ default: m.ThermalReceiptModal }))
+);
+const PWAInstallModal = lazy(() =>
+  import('./components/PWAInstallModal').then((m) => ({ default: m.PWAInstallModal }))
+);
+const GoogleSheetsSyncModal = lazy(() =>
+  import('./components/modals/GoogleSheetsSyncModal').then((m) => ({
+    default: m.GoogleSheetsSyncModal
+  }))
+);
+const ExternalLabOrdersModal = lazy(() =>
+  import('./components/modals/ExternalLabOrdersModal').then((m) => ({
+    default: m.ExternalLabOrdersModal
+  }))
+);
+const AuthLoginModal = lazy(() =>
+  import('./components/modals/AuthLoginModal').then((m) => ({ default: m.AuthLoginModal }))
+);
+const EndOfDayReportModal = lazy(() =>
+  import('./components/modals/EndOfDayReportModal').then((m) => ({
+    default: m.EndOfDayReportModal
+  }))
+);
+const StaffChatBotModal = lazy(() =>
+  import('./components/modals/StaffChatBotModal').then((m) => ({ default: m.StaffChatBotModal }))
+);
+const DailyExportHubModal = lazy(() =>
+  import('./components/modals/DailyExportHubModal').then((m) => ({
+    default: m.DailyExportHubModal
+  }))
+);
 import { storageService } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService } from './services/securityService';
 import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
+import {
+  NetworkIssueState,
+  subscribeNetworkIssues,
+  notifyNetworkIssue,
+  clearNetworkIssue,
+  clearAppCachesAndReload
+} from './services/networkResilienceService';
 import {
   CloudSyncState,
   auth,
@@ -59,6 +123,7 @@ import {
   StaffAdvanceRecord,
   BankDepositConfirmation,
   AuditAlert,
+  AuditActionCategory,
   CurrencyConfig,
   CurrencyCode,
   ExpenseCategoryItem,
@@ -230,6 +295,9 @@ export default function App() {
   const [showStaffChatModal, setShowStaffChatModal] = useState(false);
   const [showDailyExportHubModal, setShowDailyExportHubModal] = useState(false);
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('local');
+  const [networkIssue, setNetworkIssue] = useState<NetworkIssueState | null>(null);
+  const [isRetryingNetwork, setIsRetryingNetwork] = useState(false);
+  const [syncRetryNonce, setSyncRetryNonce] = useState(0);
   const [staffChatMessages, setStaffChatMessages] = useState<StaffChatMessage[]>(() =>
     storageService.getStaffChatMessages()
   );
@@ -280,18 +348,51 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Initialise dual-tier IndexedDB + LocalStorage sync
-    storageService.initDualPersistence();
-    if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
-      syncQueueService.processQueue();
+    if (typeof window !== 'undefined') {
+      window.__SADA_BOOT_STAGE__ = 'app-mounted';
+      if (typeof window.__SADA_MARK_BOOTED__ === 'function') {
+        window.__SADA_MARK_BOOTED__();
+      }
     }
+    return subscribeNetworkIssues((issue) => setNetworkIssue(issue));
   }, []);
 
-  // Integrated Relational Cloud Firestore Real-time Sync (when Google authenticated)
   useEffect(() => {
-    const unsubFirestore = startFirestoreRealtimeSync({
-      onSyncStateChange: (st) => setCloudSyncState(st),
-      onWorkspaceSettings: (ws) => {
+    // Run dual-tier IndexedDB hydration and pending background sync AFTER first paint so startup is instantaneous
+    const bgTimer = setTimeout(() => {
+      try {
+        storageService.initDualPersistence();
+      } catch (err) {
+        console.warn('Dual persistence background init warning:', err);
+      }
+      if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
+        syncQueueService.processQueue().catch((err) => {
+          console.warn('Background queue sync deferred:', err);
+        });
+      }
+    }, 350);
+    return () => clearTimeout(bgTimer);
+  }, []);
+
+  // Integrated Relational Cloud Firestore Real-time Sync (non-blocking background task with 4.5s timeout guard)
+  useEffect(() => {
+    let unsubFirestore: (() => void) | null = null;
+    const startTimer = setTimeout(() => {
+      unsubFirestore = startFirestoreRealtimeSync({
+        onSyncStateChange: (st) => {
+          setCloudSyncState(st);
+          if (st === 'synced') {
+            clearNetworkIssue();
+          }
+        },
+        onNetworkError: (msg) => {
+          notifyNetworkIssue({
+            source: 'cloud',
+            title: 'تعذر المزامنة السحابية بسبب ضعف الشبكة',
+            message: msg
+          });
+        },
+        onWorkspaceSettings: (ws) => {
         if (ws.center && ws.center.name) {
           setCenterInfo((prev) => {
             const next = { ...prev, ...ws.center } as CenterInfo;
@@ -416,9 +517,51 @@ export default function App() {
             break;
         }
       }
-    });
-    return () => unsubFirestore();
-  }, []);
+      });
+    }, 450);
+
+    return () => {
+      clearTimeout(startTimer);
+      if (unsubFirestore) unsubFirestore();
+    };
+  }, [syncRetryNonce]);
+
+  // Maximum 4.5s connecting timeout guard so slow/restricted networks never hang connecting state
+  useEffect(() => {
+    if (cloudSyncState !== 'connecting') return;
+    const timeoutGuard = setTimeout(() => {
+      setCloudSyncState((prev) => (prev === 'connecting' ? 'local' : prev));
+      notifyNetworkIssue({
+        source: 'timeout',
+        title: 'استغرق الاتصال السحابي وقتاً أطول من المعتاد',
+        message: 'تم فتح الواجهة فوراً بالبيانات المحلية المحفوظة. يمكنك إعادة محاولة المزامنة أو تفريغ الكاش عند الحاجة.'
+      });
+    }, 4500);
+    return () => clearTimeout(timeoutGuard);
+  }, [cloudSyncState]);
+
+  const handleRetryNetworkConnection = async () => {
+    if (networkIssue?.source === 'chunk') {
+      window.location.reload();
+      return;
+    }
+    setIsRetryingNetwork(true);
+    clearNetworkIssue();
+    try {
+      setSyncRetryNonce((n) => n + 1);
+      if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
+        await syncQueueService.processQueue();
+      }
+      showToast(
+        navigator.onLine
+          ? 'جاري إعادة الاتصال والمزامنة في الخلفية...'
+          : 'الجهاز ما زال غير متصل — يستمر الحفظ المحلي بأمان',
+        'info'
+      );
+    } finally {
+      setTimeout(() => setIsRetryingNetwork(false), 800);
+    }
+  };
 
   const handleSyncAllToCloud = async () => {
     try {
@@ -828,6 +971,43 @@ export default function App() {
     };
   };
 
+  const recordAuditLog = (params: {
+    type?: AuditAlert['type'];
+    actionCategory: AuditActionCategory;
+    title: string;
+    description: string;
+    severity?: AuditAlert['severity'];
+    referenceId?: string;
+    branchName?: string;
+    previousValue?: string;
+    newValue?: string;
+  }) => {
+    const activeBranchObj =
+      selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId) : undefined;
+    const alert = securityService.createSecurityAuditAlert(
+      params.title,
+      params.description,
+      params.severity || 'info',
+      params.referenceId,
+      {
+        type: params.type,
+        actionCategory: params.actionCategory,
+        actorName: authSession.name || 'المدير العام',
+        actorRole: currentUserRole,
+        branchName: params.branchName || activeBranchObj?.name,
+        previousValue: params.previousValue,
+        newValue: params.newValue,
+        timestamp: new Date().toISOString()
+      }
+    );
+    setAuditAlerts((prev) => {
+      const updated = [alert, ...prev];
+      storageService.saveAuditAlerts(updated);
+      return updated;
+    });
+    syncRelationalDoc('auditAlerts', alert).catch(() => {});
+  };
+
   // Invoices Handlers with Automatic Till & Bank Balance Accuracy
   const handleAddInvoice = (newInv: InvoiceRecord) => {
     const updated = [newInv, ...invoices];
@@ -950,9 +1130,48 @@ export default function App() {
     }).catch(() => {});
     if (createdVoucherItem) syncTypedDoc('receipts', createdVoucherItem).catch(() => {});
     if (updatedStaffItem) syncRelationalDoc('staff', updatedStaffItem).catch(() => {});
+
+    // Log price overrides / manual discounts for sales transparency
+    const priceAdjustedItems = (newInv.items || []).filter((item) => {
+      const catalogItem = products.find((p) => p.id === item.productId);
+      return catalogItem && catalogItem.sellingPriceYER > 0 && item.unitPriceYER !== catalogItem.sellingPriceYER;
+    });
+    if ((newInv.discountYER || 0) > 0 || priceAdjustedItems.length > 0) {
+      const details: string[] = [];
+      if ((newInv.discountYER || 0) > 0) {
+        details.push(`خصم مباشر بمبلغ ${newInv.discountYER.toLocaleString()} ر.ي`);
+      }
+      priceAdjustedItems.forEach((it) => {
+        const cat = products.find((p) => p.id === it.productId);
+        if (cat) {
+          details.push(
+            `تعديل سعر (${it.productName}) من ${cat.sellingPriceYER.toLocaleString()} إلى ${it.unitPriceYER.toLocaleString()} ر.ي`
+          );
+        }
+      });
+      recordAuditLog({
+        type: 'security_event',
+        actionCategory: 'price_change',
+        title: `تعديل سعر / خصم في فاتورة (${newInv.invoiceNumber})`,
+        description: `العميل: ${newInv.customerName} · ${details.join(' | ')}`,
+        severity: 'warning',
+        referenceId: newInv.invoiceNumber,
+        branchName: newInv.branchName,
+        previousValue: priceAdjustedItems[0]
+          ? `${products.find((p) => p.id === priceAdjustedItems[0].productId)?.sellingPriceYER.toLocaleString()} ر.ي`
+          : undefined,
+        newValue: priceAdjustedItems[0]
+          ? `${priceAdjustedItems[0].unitPriceYER.toLocaleString()} ر.ي`
+          : `${newInv.totalYER.toLocaleString()} ر.ي`
+      });
+    }
   };
 
   const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
+    if (currentUserRole === 'sales' && newVoucher.type === 'صرف') {
+      showToast('عذراً، صلاحية المبيعات مقتصرة على سندات القبض فقط دون سندات الصرف', 'error');
+      return;
+    }
     const updated = [newVoucher, ...receipts];
     setReceipts(updated);
     storageService.saveReceipts(updated);
@@ -1244,21 +1463,26 @@ export default function App() {
     deleteCloudDoc('invoices', id).catch(() => {});
 
     // Record security audit alert for financial transparency & integrity (الأمانة)
-    const alert = securityService.createSecurityAuditAlert(
-      `حذف فاتورة مبيعات (${target.invoiceNumber})`,
-      `قام المستخدم (${currentUserRole === 'admin' ? 'المدير العام/المحاسب' : currentUserRole}) بحذف الفاتورة رقم ${target.invoiceNumber} للعميل ${target.customerName} بقيمة إجمالية ${target.totalYER.toLocaleString()} ر.ي`,
-      'critical',
-      target.invoiceNumber
-    );
-    const updatedAlerts = [alert, ...auditAlerts];
-    setAuditAlerts(updatedAlerts);
-    storageService.saveAuditAlerts(updatedAlerts);
-    syncRelationalDoc('auditAlerts', alert).catch(() => {});
+    recordAuditLog({
+      type: 'record_deleted',
+      actionCategory: 'invoice_delete',
+      title: `حذف فاتورة مبيعات (${target.invoiceNumber})`,
+      description: `قام المستخدم (${authSession.name || currentUserRole}) بحذف الفاتورة رقم ${target.invoiceNumber} للعميل ${target.customerName} بقيمة إجمالية ${target.totalYER.toLocaleString()} ر.ي`,
+      severity: 'critical',
+      referenceId: target.invoiceNumber,
+      branchName: target.branchName,
+      previousValue: `${target.totalYER.toLocaleString()} ر.ي`
+    });
 
     showToast(`تم حذف الفاتورة ${target.invoiceNumber} وتوثيق العملية في سجل الرقابة والتدقيق`, 'info');
   };
 
   const handleUpdateInvoiceStatus = (id: string, status: InvoiceRecord['status']) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل الفواتير وحالاتها متاح للمدير العام فقط', 'error');
+      return;
+    }
+    const previousInv = invoices.find((inv) => inv.id === id);
     let targetInv: InvoiceRecord | undefined;
     const updated = invoices.map((inv) => {
       if (inv.id === id) {
@@ -1270,6 +1494,19 @@ export default function App() {
     setInvoices(updated);
     storageService.saveInvoices(updated);
     if (targetInv) syncTypedDoc('invoices', targetInv).catch(() => {});
+    if (previousInv && previousInv.status !== status) {
+      recordAuditLog({
+        type: 'security_event',
+        actionCategory: 'invoice_edit',
+        title: `تعديل حالة فاتورة (${previousInv.invoiceNumber})`,
+        description: `تم تغيير حالة فاتورة العميل ${previousInv.customerName} من "${previousInv.status}" إلى "${status}"`,
+        severity: 'info',
+        referenceId: previousInv.invoiceNumber,
+        branchName: previousInv.branchName,
+        previousValue: previousInv.status,
+        newValue: status
+      });
+    }
   };
 
   // Customers Handlers
@@ -1297,6 +1534,10 @@ export default function App() {
   };
 
   const handleUpdateSupplier = (updatedSup: SupplierItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل بيانات الموردين متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = suppliers.map((s) => (s.id === updatedSup.id ? updatedSup : s));
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
@@ -1305,6 +1546,10 @@ export default function App() {
   };
 
   const handleDeleteSupplier = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الموردين متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = suppliers.filter((s) => s.id !== id);
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
@@ -1368,6 +1613,10 @@ export default function App() {
   };
 
   const handleDeleteMaintenance = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف أوامر الصيانة متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = tickets.filter((t) => t.id !== id);
     setTickets(updated);
     storageService.saveMaintenance(updated);
@@ -1375,6 +1624,10 @@ export default function App() {
   };
 
   const handleUpdateMaintenanceStatus = (id: string, status: MaintenanceTicket['status']) => {
+    if (currentUserRole !== 'admin' && currentUserRole !== 'technician') {
+      showToast('عذراً، تعديل حالة الصيانة غير مسموح لصلاحية المبيعات', 'error');
+      return;
+    }
     let updatedTicket: MaintenanceTicket | undefined;
     const updated = tickets.map((t) => {
       if (t.id === id) {
@@ -1398,11 +1651,28 @@ export default function App() {
   };
 
   const handleDeleteExpense = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف المصروفات والحركات المالية متاح للمدير العام فقط', 'error');
+      return;
+    }
+    const target = expenses.find((e) => e.id === id);
     const updated = expenses.filter((e) => e.id !== id);
     setExpenses(updated);
     storageService.saveExpenses(updated);
     syncQueueService.enqueue('expense', 'delete', { id });
     deleteCloudDoc('expenses', id).catch(() => {});
+    if (target) {
+      recordAuditLog({
+        type: 'record_deleted',
+        actionCategory: 'expense_delete',
+        title: `حذف مصروف تشغيلي (${target.title})`,
+        description: `تم حذف مصروف "${target.title}" ضمن بند "${target.category}" بمبلغ ${target.amountYER.toLocaleString()} ر.ي`,
+        severity: 'critical',
+        referenceId: target.id,
+        branchName: target.branchName,
+        previousValue: `${target.amountYER.toLocaleString()} ر.ي`
+      });
+    }
   };
 
   // Branches Handlers
@@ -1460,6 +1730,10 @@ export default function App() {
   };
 
   const handleUpdateBranch = (updatedB: BranchItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل الفروع متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = branches.map((b) => (b.id === updatedB.id ? updatedB : b));
     setBranches(updated);
     storageService.saveBranches(updated);
@@ -1468,6 +1742,10 @@ export default function App() {
   };
 
   const handleDeleteBranch = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الفروع متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = branches.find((b) => b.id === id);
     const updated = branches.filter((b) => b.id !== id);
     setBranches(updated);
@@ -1491,6 +1769,10 @@ export default function App() {
   };
 
   const handleUpdateCashTill = (updatedT: CashTillItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل أرصدة الصناديق متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = cashTills.map((t) => (t.id === updatedT.id ? updatedT : t));
     setCashTills(updated);
     storageService.saveCashTills(updated);
@@ -1499,6 +1781,10 @@ export default function App() {
   };
 
   const handleDeleteCashTill = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الصناديق متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = cashTills.find((t) => t.id === id);
     const updated = cashTills.filter((t) => t.id !== id);
     setCashTills(updated);
@@ -1517,6 +1803,10 @@ export default function App() {
   };
 
   const handleUpdateBankAccount = (updatedAcc: BankAccountItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل الحسابات المصرفية متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = bankAccounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
@@ -1525,6 +1815,10 @@ export default function App() {
   };
 
   const handleDeleteBankAccount = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الحسابات المصرفية متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = bankAccounts.find((b) => b.id === id);
     const updated = bankAccounts.filter((b) => b.id !== id);
     setBankAccounts(updated);
@@ -1543,14 +1837,52 @@ export default function App() {
   };
 
   const handleUpdateProduct = (updatedProd: ProductItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل الأصناف والأسعار متاح للمدير العام فقط', 'error');
+      return;
+    }
+    const previousProd = products.find((p) => p.id === updatedProd.id);
     const updated = products.map((p) => (p.id === updatedProd.id ? updatedProd : p));
     setProducts(updated);
     storageService.saveProducts(updated);
     syncRelationalDoc('products', updatedProd).catch(() => {});
+
+    if (
+      previousProd &&
+      (previousProd.sellingPriceYER !== updatedProd.sellingPriceYER ||
+        previousProd.costPriceYER !== updatedProd.costPriceYER)
+    ) {
+      const priceParts: string[] = [];
+      if (previousProd.sellingPriceYER !== updatedProd.sellingPriceYER) {
+        priceParts.push(
+          `سعر البيع من ${previousProd.sellingPriceYER.toLocaleString()} إلى ${updatedProd.sellingPriceYER.toLocaleString()} ر.ي`
+        );
+      }
+      if (previousProd.costPriceYER !== updatedProd.costPriceYER) {
+        priceParts.push(
+          `التكلفة من ${previousProd.costPriceYER.toLocaleString()} إلى ${updatedProd.costPriceYER.toLocaleString()} ر.ي`
+        );
+      }
+      recordAuditLog({
+        type: 'security_event',
+        actionCategory: 'price_change',
+        title: `تغيير سعر الصنف (${updatedProd.name})`,
+        description: `تم تعديل ${priceParts.join(' و ')} للصنف "${updatedProd.name}"`,
+        severity: 'warning',
+        referenceId: updatedProd.id,
+        previousValue: `${previousProd.sellingPriceYER.toLocaleString()} ر.ي`,
+        newValue: `${updatedProd.sellingPriceYER.toLocaleString()} ر.ي`
+      });
+    }
+
     showToast(`تم تحديث بيانات الصنف (${updatedProd.name}) في كافة القوائم`, 'success');
   };
 
   const handleDeleteProduct = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الأصناف متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = products.find((p) => p.id === id);
     const updated = products.filter((p) => p.id !== id);
     setProducts(updated);
@@ -1569,6 +1901,10 @@ export default function App() {
   };
 
   const handleUpdateCustomerGroup = (updatedGrp: CustomerGroupItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل مجموعات العملاء متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = customerGroups.map((g) => (g.id === updatedGrp.id ? updatedGrp : g));
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
@@ -1577,6 +1913,10 @@ export default function App() {
   };
 
   const handleDeleteCustomerGroup = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف مجموعات العملاء متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = customerGroups.find((g) => g.id === id);
     const updated = customerGroups.filter((g) => g.id !== id);
     setCustomerGroups(updated);
@@ -1595,6 +1935,10 @@ export default function App() {
   };
 
   const handleUpdateExpenseCategory = (updatedCat: ExpenseCategoryItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل بنود المصروفات متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = expenseCategories.map((c) => (c.id === updatedCat.id ? updatedCat : c));
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
@@ -1603,6 +1947,10 @@ export default function App() {
   };
 
   const handleDeleteExpenseCategory = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف بنود المصروفات متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = expenseCategories.find((c) => c.id === id);
     const updated = expenseCategories.filter((c) => c.id !== id);
     setExpenseCategories(updated);
@@ -1647,6 +1995,10 @@ export default function App() {
   };
 
   const handleUpdateStaff = (updatedStaff: StaffMember) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل بيانات الموظفين متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = staff.map((s) => (s.id === updatedStaff.id ? updatedStaff : s));
     setStaff(updated);
     storageService.saveStaff(updated);
@@ -1654,6 +2006,10 @@ export default function App() {
   };
 
   const handleDeleteStaff = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف الموظفين متاح للمدير العام فقط', 'error');
+      return;
+    }
     const target = staff.find((s) => s.id === id);
     const updated = staff.filter((s) => s.id !== id);
     setStaff(updated);
@@ -1880,14 +2236,21 @@ export default function App() {
 
   const handleRegisterTillVariance = (tillName: string, expected: number, actual: number, note: string) => {
     const diff = actual - expected;
+    const nowIso = new Date().toISOString();
     const alert: AuditAlert = {
       id: `alert-${Date.now()}`,
       type: 'till_variance',
       title: `فارق صندوق نقدي: ${tillName}`,
       description: `تم رصد ${diff < 0 ? 'عجز' : 'فائض'} في جرد الصندوق بمقدار ${Math.abs(diff).toLocaleString()} ر.ي (الرصيد الدفتري: ${expected.toLocaleString()} ر.ي - الفعلي: ${actual.toLocaleString()} ر.ي). ${note}`,
       severity: diff < 0 ? 'critical' : 'warning',
-      date: new Date().toISOString().slice(0, 10),
-      isResolved: false
+      date: nowIso.slice(0, 10),
+      isResolved: false,
+      actorName: authSession.name || 'المدير العام',
+      actorRole: currentUserRole,
+      actionCategory: 'till_variance',
+      timestamp: nowIso,
+      previousValue: `${expected.toLocaleString()} ر.ي`,
+      newValue: `${actual.toLocaleString()} ر.ي`
     };
     handleTriggerAuditAlert(alert);
   };
@@ -2106,10 +2469,23 @@ export default function App() {
           isReceiptModalOpen={showReceiptModal}
           onOpenBankVoucher={() => {
             setReceiptModalInitialVoucher(null);
-            setReceiptModalInitialType('صرف');
-            setReceiptModalInitialChannel('bank');
+            if (currentUserRole === 'sales') {
+              setReceiptModalInitialType('قبض');
+              setReceiptModalInitialChannel('till');
+            } else {
+              setReceiptModalInitialType('صرف');
+              setReceiptModalInitialChannel('bank');
+            }
             setShowReceiptModal(true);
           }}
+        />
+
+        <NetworkResilienceBanner
+          issue={networkIssue}
+          isRetrying={isRetryingNetwork}
+          onRetry={handleRetryNetworkConnection}
+          onClearCache={clearAppCachesAndReload}
+          onDismiss={clearNetworkIssue}
         />
 
         {/* View Content Viewport with Clean Bottom Padding and Responsive Horizontal Swipe Navigation */}
@@ -2124,7 +2500,7 @@ export default function App() {
             <div className="bg-slate-900/95 border border-amber-500/25 rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-1.5 text-amber-300 font-bold">
                 <span>👤</span>
-                <span>وضع كاشير الفرع ({authSession.branchName}) — مقتصر على المبيعات وسندات القبض</span>
+                <span>وضع كاشير الفرع ({authSession.branchName}) — مقتصر على المبيعات وسندات القبض والمصروفات النثرية اليومية</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -2178,40 +2554,6 @@ export default function App() {
           {/* Active Content Container */}
           <div id={`content-${currentTab}`} className="tab-content w-full">
 
-          {currentTab === 'dashboard' && (
-            <DashboardView
-              center={centerInfo}
-              invoices={invoices}
-              expenses={expenses}
-              receipts={receipts}
-              exams={exams}
-              tickets={tickets}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              branches={branches}
-              customerGroups={customerGroups}
-              staff={staff}
-              labOrders={labOrders}
-              insuranceClaims={insuranceClaims}
-              auditAlerts={auditAlerts}
-              bankDeposits={bankDeposits}
-              advances={advances}
-              selectedBranchId={selectedBranchId}
-              onNavigateTab={setCurrentTab}
-              onOpenNewInvoice={() => setCurrentTab('sales')}
-              onOpenNewCustomer={() => setCurrentTab('customers')}
-              onOpenAuditModal={() => setShowAuditModal(true)}
-              onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
-              onOpenStaffChat={() => setShowStaffChatModal(true)}
-              onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
-              onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
-              onResolveAlert={handleResolveAlert}
-              onConfirmDeposit={handleConfirmDeposit}
-              onShowToast={showToast}
-              currentUserRole={currentUserRole}
-            />
-          )}
-
           {currentTab === 'sales' && (
             <SalesInvoicesView
               invoices={invoices}
@@ -2258,412 +2600,526 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'insurance' && (
-            <InsuranceClaimsView
-              claims={insuranceClaims}
-              onAddClaim={handleAddInsuranceClaim}
-              onUpdateClaim={handleUpdateInsuranceClaim}
-              onDeleteClaim={handleDeleteInsuranceClaim}
-              insuranceCompanies={insuranceCompanies}
-              onAddInsuranceCompany={handleAddInsuranceCompany}
-              branches={branches}
-              staff={staff}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              selectedBranchId={selectedBranchId}
-              onNavigateToSettings={() => openTab('settings')}
-            />
-          )}
+          {currentTab !== 'sales' && (
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sky-300 font-bold text-sm">
+                  ⏳ جاري فتح الشاشة...
+                </div>
+              }
+            >
+              {currentTab === 'dashboard' && (
+                <DashboardView
+                  center={centerInfo}
+                  invoices={invoices}
+                  expenses={expenses}
+                  receipts={receipts}
+                  exams={exams}
+                  tickets={tickets}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  branches={branches}
+                  customerGroups={customerGroups}
+                  staff={staff}
+                  labOrders={labOrders}
+                  insuranceClaims={insuranceClaims}
+                  auditAlerts={auditAlerts}
+                  bankDeposits={bankDeposits}
+                  advances={advances}
+                  selectedBranchId={selectedBranchId}
+                  onNavigateTab={setCurrentTab}
+                  onOpenNewInvoice={() => setCurrentTab('sales')}
+                  onOpenNewCustomer={() => setCurrentTab('customers')}
+                  onOpenAuditModal={() => setShowAuditModal(true)}
+                  onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
+                  onOpenStaffChat={() => setShowStaffChatModal(true)}
+                  onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+                  onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
+                  onResolveAlert={handleResolveAlert}
+                  onConfirmDeposit={handleConfirmDeposit}
+                  onShowToast={showToast}
+                  currentUserRole={currentUserRole}
+                />
+              )}
 
-          {currentTab === 'customers' && (
-            <CustomersView
-              customers={customers}
-              exams={exams}
-              invoices={invoices}
-              products={products}
-              branches={branches}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              customerGroups={customerGroups}
-              selectedBranchId={selectedBranchId}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              receipts={receipts}
-              onAddCustomer={handleAddCustomer}
-              onAddExam={handleAddExam}
-              onAddInvoice={handleAddInvoice}
-              onPayInvoiceInstallment={handlePayInvoiceInstallment}
-              onOpenReceipt={(inv) => setSelectedReceiptInvoice(inv)}
-              onShowToast={showToast}
-            />
-          )}
+              {currentTab === 'insurance' && (
+                <InsuranceClaimsView
+                  claims={insuranceClaims}
+                  onAddClaim={handleAddInsuranceClaim}
+                  onUpdateClaim={handleUpdateInsuranceClaim}
+                  onDeleteClaim={handleDeleteInsuranceClaim}
+                  insuranceCompanies={insuranceCompanies}
+                  onAddInsuranceCompany={handleAddInsuranceCompany}
+                  branches={branches}
+                  staff={staff}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  selectedBranchId={selectedBranchId}
+                  onNavigateToSettings={() => openTab('settings')}
+                />
+              )}
 
-          {currentTab === 'suppliers' && (
-            <SuppliersView
-              suppliers={suppliers}
-              supplyInvoices={supplyInvoices}
-              labOrders={labOrders}
-              customers={customers}
-              exams={exams}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              onAddSupplier={handleAddSupplier}
-              onDeleteSupplier={handleDeleteSupplier}
-              onRecordSupplierPayment={handleRecordSupplierPayment}
-              onAddSupplyInvoice={handleAddSupplyInvoice}
-              onSaveLabOrder={handleSaveLabOrder}
-              onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
-              onOpenNewLabOrder={() => setShowLabOrdersModal(true)}
-              onShowToast={showToast}
-              onNavigateToSettings={() => openTab('settings')}
-              activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name : undefined}
-            />
-          )}
+              {currentTab === 'customers' && (
+                <CustomersView
+                  customers={customers}
+                  exams={exams}
+                  invoices={invoices}
+                  products={products}
+                  branches={branches}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  customerGroups={customerGroups}
+                  selectedBranchId={selectedBranchId}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  receipts={receipts}
+                  onAddCustomer={handleAddCustomer}
+                  onAddExam={handleAddExam}
+                  onAddInvoice={handleAddInvoice}
+                  onPayInvoiceInstallment={handlePayInvoiceInstallment}
+                  onOpenReceipt={(inv) => setSelectedReceiptInvoice(inv)}
+                  onShowToast={showToast}
+                />
+              )}
 
-          {currentTab === 'expenses' && (
-            <ExpensesWorkshopView
-              tickets={tickets}
-              expenses={expenses}
-              invoices={invoices}
-              expenseCategories={expenseCategories}
-              branches={branches}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              selectedBranchId={selectedBranchId}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              onAddTicket={handleAddMaintenance}
-              onDeleteTicket={handleDeleteMaintenance}
-              onUpdateTicketStatus={handleUpdateMaintenanceStatus}
-              onAddExpense={handleAddExpense}
-              onDeleteExpense={handleDeleteExpense}
-              onShowToast={showToast}
-              onNavigateToSettings={() => openTab('settings')}
-            />
-          )}
+              {currentTab === 'suppliers' && (
+                <SuppliersView
+                  suppliers={suppliers}
+                  supplyInvoices={supplyInvoices}
+                  labOrders={labOrders}
+                  customers={customers}
+                  exams={exams}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  onAddSupplier={handleAddSupplier}
+                  onDeleteSupplier={handleDeleteSupplier}
+                  onRecordSupplierPayment={handleRecordSupplierPayment}
+                  onAddSupplyInvoice={handleAddSupplyInvoice}
+                  onSaveLabOrder={handleSaveLabOrder}
+                  onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
+                  onOpenNewLabOrder={() => setShowLabOrdersModal(true)}
+                  onShowToast={showToast}
+                  onNavigateToSettings={() => openTab('settings')}
+                  activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name : undefined}
+                />
+              )}
 
-          {currentTab === 'branches' && (
-            <BranchesBanksView
-              branches={branches}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              bankDeposits={bankDeposits}
-              customerGroups={customerGroups}
-              expenseCategories={expenseCategories}
-              currencies={currencies}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              onAddBranch={handleAddBranch}
-              onUpdateBranch={handleUpdateBranch}
-              onDeleteBranch={handleDeleteBranch}
-              onAddCashTill={handleAddCashTill}
-              onUpdateCashTill={handleUpdateCashTill}
-              onDeleteCashTill={handleDeleteCashTill}
-              onAddBankAccount={handleAddBankAccount}
-              onUpdateBankAccount={handleUpdateBankAccount}
-              onDeleteBankAccount={handleDeleteBankAccount}
-              onConfirmDeposit={handleConfirmDeposit}
-              onAddBankDeposit={handleAddBankDeposit}
-              onAddCustomerGroup={handleAddCustomerGroup}
-              onUpdateCustomerGroup={handleUpdateCustomerGroup}
-              onDeleteCustomerGroup={handleDeleteCustomerGroup}
-              onAddExpenseCategory={handleAddExpenseCategory}
-              onUpdateExpenseCategory={handleUpdateExpenseCategory}
-              onDeleteExpenseCategory={handleDeleteExpenseCategory}
-              onResetAllDropdowns={handleResetAllDropdowns}
-              onRegisterTillVariance={handleRegisterTillVariance}
-              onShowToast={showToast}
-              onNavigateToSettings={() => openTab('settings')}
-              onOpenBankPaymentVoucher={() => {
-                setReceiptModalInitialVoucher(null);
-                setReceiptModalInitialType('صرف');
-                setReceiptModalInitialChannel('bank');
-                setShowReceiptModal(true);
-              }}
-            />
-          )}
+              {currentTab === 'expenses' && (
+                <ExpensesWorkshopView
+                  tickets={tickets}
+                  expenses={expenses}
+                  invoices={invoices}
+                  expenseCategories={expenseCategories}
+                  branches={branches}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  selectedBranchId={selectedBranchId}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  onAddTicket={handleAddMaintenance}
+                  onDeleteTicket={handleDeleteMaintenance}
+                  onUpdateTicketStatus={handleUpdateMaintenanceStatus}
+                  onAddExpense={handleAddExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                  onShowToast={showToast}
+                  onNavigateToSettings={() => openTab('settings')}
+                />
+              )}
 
-          {currentTab === 'staff' && (
-            <StaffAttendanceAdvancesView
-              staff={staff}
-              attendance={attendance}
-              advances={advances}
-              branches={branches}
-              cashTills={cashTills}
-              center={centerInfo}
-              currentUserRole={currentUserRole}
-              invoices={invoices}
-              onAddStaff={handleAddStaff}
-              onUpdateStaff={handleUpdateStaff}
-              onUpdateAttendance={handleUpdateAttendance}
-              onAddAttendance={handleAddAttendance}
-              onAddAdvance={handleAddAdvance}
-              onDeductAdvanceInstallment={handleDeductAdvanceInstallment}
-              onSettleAdvanceFull={handleSettleAdvanceFull}
-              onTriggerAuditAlert={handleTriggerAuditAlert}
-              onShowToast={showToast}
-              onNavigateToSettings={() => openTab('settings')}
-            />
-          )}
+              {currentTab === 'branches' && (
+                <BranchesBanksView
+                  branches={branches}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  bankDeposits={bankDeposits}
+                  customerGroups={customerGroups}
+                  expenseCategories={expenseCategories}
+                  currencies={currencies}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  onAddBranch={handleAddBranch}
+                  onUpdateBranch={handleUpdateBranch}
+                  onDeleteBranch={handleDeleteBranch}
+                  onAddCashTill={handleAddCashTill}
+                  onUpdateCashTill={handleUpdateCashTill}
+                  onDeleteCashTill={handleDeleteCashTill}
+                  onAddBankAccount={handleAddBankAccount}
+                  onUpdateBankAccount={handleUpdateBankAccount}
+                  onDeleteBankAccount={handleDeleteBankAccount}
+                  onConfirmDeposit={handleConfirmDeposit}
+                  onAddBankDeposit={handleAddBankDeposit}
+                  onAddCustomerGroup={handleAddCustomerGroup}
+                  onUpdateCustomerGroup={handleUpdateCustomerGroup}
+                  onDeleteCustomerGroup={handleDeleteCustomerGroup}
+                  onAddExpenseCategory={handleAddExpenseCategory}
+                  onUpdateExpenseCategory={handleUpdateExpenseCategory}
+                  onDeleteExpenseCategory={handleDeleteExpenseCategory}
+                  onResetAllDropdowns={handleResetAllDropdowns}
+                  onRegisterTillVariance={handleRegisterTillVariance}
+                  onShowToast={showToast}
+                  onNavigateToSettings={() => openTab('settings')}
+                  onOpenBankPaymentVoucher={() => {
+                    setReceiptModalInitialVoucher(null);
+                    setReceiptModalInitialType('صرف');
+                    setReceiptModalInitialChannel('bank');
+                    setShowReceiptModal(true);
+                  }}
+                />
+              )}
 
-            {currentTab === 'settings' && (
-              <SettingsRolesView
-                center={centerInfo}
-                currentUserRole={currentUserRole}
-                onChangeUserRole={handleRoleChange}
-                onUpdateCenterInfo={handleUpdateCenterInfo}
-                onResetDefaults={handleResetDefaults}
-                onShowToast={showToast}
-                branches={branches}
-                cashTills={cashTills}
-                bankAccounts={bankAccounts}
-                bankDeposits={bankDeposits}
-                expenseCategories={expenseCategories}
-                currencies={currencies}
-                onAddBranch={handleAddBranch}
-                onAddBranchWithLinks={handleAddBranchWithLinks}
-                onUpdateBranch={handleUpdateBranch}
-                onDeleteBranch={handleDeleteBranch}
-                onAddCashTill={handleAddCashTill}
-                onUpdateCashTill={handleUpdateCashTill}
-                onDeleteCashTill={handleDeleteCashTill}
-                onAddBankAccount={handleAddBankAccount}
-                onUpdateBankAccount={handleUpdateBankAccount}
-                onDeleteBankAccount={handleDeleteBankAccount}
-                onAddExpenseCategory={handleAddExpenseCategory}
-                onUpdateExpenseCategory={handleUpdateExpenseCategory}
-                onDeleteExpenseCategory={handleDeleteExpenseCategory}
-                onRegisterTillVariance={handleRegisterTillVariance}
-                staff={staff}
-                onAddStaff={handleAddStaff}
-                onUpdateStaff={handleUpdateStaff}
-                onDeleteStaff={handleDeleteStaff}
-                suppliers={suppliers}
-                onAddSupplier={handleAddSupplier}
-                onUpdateSupplier={handleUpdateSupplier}
-                onDeleteSupplier={handleDeleteSupplier}
-                customerGroups={customerGroups}
-                onAddCustomerGroup={handleAddCustomerGroup}
-                onUpdateCustomerGroup={handleUpdateCustomerGroup}
-                onDeleteCustomerGroup={handleDeleteCustomerGroup}
-                opticalCatalog={opticalCatalog}
-                onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
-                printerSettings={printerSettings}
-                onUpdatePrinterSettings={handleUpdatePrinterSettings}
-                onOpenAttendanceView={() => openTabDirectly('staff')}
-                insuranceCompanies={insuranceCompanies}
-                onAddInsuranceCompany={handleAddInsuranceCompany}
-                onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
-                onDeleteInsuranceCompany={handleDeleteInsuranceCompany}
-              />
-            )}
+              {currentTab === 'staff' && (
+                <StaffAttendanceAdvancesView
+                  staff={staff}
+                  attendance={attendance}
+                  advances={advances}
+                  branches={branches}
+                  cashTills={cashTills}
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  invoices={invoices}
+                  onAddStaff={handleAddStaff}
+                  onUpdateStaff={handleUpdateStaff}
+                  onUpdateAttendance={handleUpdateAttendance}
+                  onAddAttendance={handleAddAttendance}
+                  onAddAdvance={handleAddAdvance}
+                  onDeductAdvanceInstallment={handleDeductAdvanceInstallment}
+                  onSettleAdvanceFull={handleSettleAdvanceFull}
+                  onTriggerAuditAlert={handleTriggerAuditAlert}
+                  onShowToast={showToast}
+                  onNavigateToSettings={() => openTab('settings')}
+                />
+              )}
+
+              {currentTab === 'settings' && (
+                <SettingsRolesView
+                  center={centerInfo}
+                  currentUserRole={currentUserRole}
+                  onChangeUserRole={handleRoleChange}
+                  onUpdateCenterInfo={handleUpdateCenterInfo}
+                  onResetDefaults={handleResetDefaults}
+                  onShowToast={showToast}
+                  branches={branches}
+                  cashTills={cashTills}
+                  bankAccounts={bankAccounts}
+                  bankDeposits={bankDeposits}
+                  expenseCategories={expenseCategories}
+                  currencies={currencies}
+                  onAddBranch={handleAddBranch}
+                  onAddBranchWithLinks={handleAddBranchWithLinks}
+                  onUpdateBranch={handleUpdateBranch}
+                  onDeleteBranch={handleDeleteBranch}
+                  onAddCashTill={handleAddCashTill}
+                  onUpdateCashTill={handleUpdateCashTill}
+                  onDeleteCashTill={handleDeleteCashTill}
+                  onAddBankAccount={handleAddBankAccount}
+                  onUpdateBankAccount={handleUpdateBankAccount}
+                  onDeleteBankAccount={handleDeleteBankAccount}
+                  onAddExpenseCategory={handleAddExpenseCategory}
+                  onUpdateExpenseCategory={handleUpdateExpenseCategory}
+                  onDeleteExpenseCategory={handleDeleteExpenseCategory}
+                  onRegisterTillVariance={handleRegisterTillVariance}
+                  staff={staff}
+                  onAddStaff={handleAddStaff}
+                  onUpdateStaff={handleUpdateStaff}
+                  onDeleteStaff={handleDeleteStaff}
+                  suppliers={suppliers}
+                  onAddSupplier={handleAddSupplier}
+                  onUpdateSupplier={handleUpdateSupplier}
+                  onDeleteSupplier={handleDeleteSupplier}
+                  customerGroups={customerGroups}
+                  onAddCustomerGroup={handleAddCustomerGroup}
+                  onUpdateCustomerGroup={handleUpdateCustomerGroup}
+                  onDeleteCustomerGroup={handleDeleteCustomerGroup}
+                  opticalCatalog={opticalCatalog}
+                  onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
+                  printerSettings={printerSettings}
+                  onUpdatePrinterSettings={handleUpdatePrinterSettings}
+                  onOpenAttendanceView={() => openTabDirectly('staff')}
+                  insuranceCompanies={insuranceCompanies}
+                  onAddInsuranceCompany={handleAddInsuranceCompany}
+                  onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
+                  onDeleteInsuranceCompany={handleDeleteInsuranceCompany}
+                />
+              )}
+            </Suspense>
+          )}
           </div>
         </main>
       </div>
 
       {/* Smart Control & Audit Center Modal */}
-      <AuditControlCenterModal
-        isOpen={showAuditModal}
-        onClose={() => setShowAuditModal(false)}
-        alerts={auditAlerts}
-        invoices={invoices}
-        staff={staff}
-        advances={advances}
-        bankDeposits={bankDeposits}
-        cashTills={cashTills}
-        labOrders={labOrders}
-        insuranceClaims={insuranceClaims}
-        center={centerInfo}
-        currentUserRole={currentUserRole}
-        onResolveAlert={handleResolveAlert}
-        onConfirmDeposit={handleConfirmDeposit}
-        onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
-        onShowToast={showToast}
-      />
+      {showAuditModal && (
+        <Suspense fallback={null}>
+          <AuditControlCenterModal
+            isOpen={showAuditModal}
+            onClose={() => setShowAuditModal(false)}
+            alerts={auditAlerts}
+            invoices={invoices}
+            staff={staff}
+            advances={advances}
+            bankDeposits={bankDeposits}
+            cashTills={cashTills}
+            labOrders={labOrders}
+            insuranceClaims={insuranceClaims}
+            center={centerInfo}
+            currentUserRole={currentUserRole}
+            onResolveAlert={handleResolveAlert}
+            onConfirmDeposit={handleConfirmDeposit}
+            onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Global Modals: Thermal Receipt & PWA Install */}
-      <ThermalReceiptModal
-        isOpen={!!selectedReceiptInvoice}
-        invoice={selectedReceiptInvoice}
-        center={centerInfo}
-        printerConfig={printerSettings}
-        onClose={() => setSelectedReceiptInvoice(null)}
-      />
+      {!!selectedReceiptInvoice && (
+        <Suspense fallback={null}>
+          <ThermalReceiptModal
+            isOpen={!!selectedReceiptInvoice}
+            invoice={selectedReceiptInvoice}
+            center={centerInfo}
+            printerConfig={printerSettings}
+            currentUserRole={currentUserRole}
+            onClose={() => setSelectedReceiptInvoice(null)}
+          />
+        </Suspense>
+      )}
 
-      <PWAInstallModal
-        isOpen={showPWAInstallModal}
-        onClose={() => setShowPWAInstallModal(false)}
-        onInstall={installApp}
-        isInstallable={isInstallable}
-        isInstalled={isInstalled}
-        isIOS={isIOS}
-      />
+      {showPWAInstallModal && (
+        <Suspense fallback={null}>
+          <PWAInstallModal
+            isOpen={showPWAInstallModal}
+            onClose={() => setShowPWAInstallModal(false)}
+            onInstall={installApp}
+            isInstallable={isInstallable}
+            isInstalled={isInstalled}
+            isIOS={isIOS}
+          />
+        </Suspense>
+      )}
 
       {/* Multi-Currency & Exchange Rates Manager Modal */}
-      <CurrencyManagerModal
-        isOpen={showCurrencyModal}
-        onClose={() => setShowCurrencyModal(false)}
-        currencyConfigs={currencies}
-        activeCurrency={activeCurrency}
-        onUpdateCurrencies={(newConfigs) => {
-          setCurrencies(newConfigs);
-          storageService.saveCurrencySettings(newConfigs);
-          syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, newConfigs, opticalCatalog, printerSettings).catch(() => {});
-          showToast('تم تحديث أسعار الصرف بنجاح', 'success');
-        }}
-        onSelectActiveCurrency={(code) => {
-          setActiveCurrency(code);
-          storageService.saveActiveCurrency(code);
-          syncWorkspaceSettingsToFirestore(centerInfo, code, currencies, opticalCatalog, printerSettings).catch(() => {});
-          showToast(`تم تعيين العملة النشطة إلى (${code}) بنجاح`, 'success');
-        }}
-        onShowToast={showToast}
-      />
+      {showCurrencyModal && (
+        <Suspense fallback={null}>
+          <CurrencyManagerModal
+            isOpen={showCurrencyModal}
+            onClose={() => setShowCurrencyModal(false)}
+            currencyConfigs={currencies}
+            activeCurrency={activeCurrency}
+            onUpdateCurrencies={(newConfigs) => {
+              const rateChanges = newConfigs
+                .map((cfg) => {
+                  const prev = currencies.find((c) => c.code === cfg.code);
+                  return prev && prev.rateToYER !== cfg.rateToYER ? { prev, next: cfg } : null;
+                })
+                .filter(Boolean) as Array<{ prev: CurrencyConfig; next: CurrencyConfig }>;
+              setCurrencies(newConfigs);
+              storageService.saveCurrencySettings(newConfigs);
+              syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, newConfigs, opticalCatalog, printerSettings).catch(() => {});
+              rateChanges.forEach(({ prev, next }) => {
+                recordAuditLog({
+                  type: 'security_event',
+                  actionCategory: 'exchange_rate',
+                  title: `تغيير سعر صرف (${next.name})`,
+                  description: `تم تعديل سعر صرف ${next.name} (${next.code}) من ${prev.rateToYER.toLocaleString()} إلى ${next.rateToYER.toLocaleString()} ر.ي`,
+                  severity: 'warning',
+                  referenceId: next.code,
+                  previousValue: `${prev.rateToYER.toLocaleString()} ر.ي`,
+                  newValue: `${next.rateToYER.toLocaleString()} ر.ي`
+                });
+              });
+              showToast('تم تحديث أسعار الصرف بنجاح', 'success');
+            }}
+            onSelectActiveCurrency={(code) => {
+              setActiveCurrency(code);
+              storageService.saveActiveCurrency(code);
+              syncWorkspaceSettingsToFirestore(centerInfo, code, currencies, opticalCatalog, printerSettings).catch(() => {});
+              showToast(`تم تعيين العملة النشطة إلى (${code}) بنجاح`, 'success');
+            }}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Receipt & Payment Vouchers (سند قبض / سند صرف مصنف) Modal */}
-      <ReceiptVoucherModal
-        isOpen={showReceiptModal}
-        onClose={() => {
-          setShowReceiptModal(false);
-          setReceiptModalInitialVoucher(null);
-          setReceiptModalInitialType(undefined);
-          setReceiptModalInitialChannel(undefined);
-        }}
-        receipts={receipts}
-        invoices={invoices}
-        branches={branches}
-        cashTills={cashTills}
-        bankAccounts={bankAccounts}
-        currencyConfigs={currencies}
-        activeCurrency={activeCurrency}
-        center={centerInfo}
-        initialVoucher={receiptModalInitialVoucher}
-        currentUserRole={currentUserRole}
-        lockedBranchId={selectedBranchId}
-        expenseCategories={expenseCategories}
-        suppliers={suppliers}
-        staff={staff}
-        initialVoucherType={receiptModalInitialType}
-        initialChannelType={receiptModalInitialChannel}
-        onAddReceipt={handleAddReceipt}
-        onNavigateToSettings={() => {
-          setShowReceiptModal(false);
-          setReceiptModalInitialVoucher(null);
-          setReceiptModalInitialType(undefined);
-          setReceiptModalInitialChannel(undefined);
-          openTab('settings');
-        }}
-        onShowToast={showToast}
-      />
+      {showReceiptModal && (
+        <Suspense fallback={null}>
+          <ReceiptVoucherModal
+            isOpen={showReceiptModal}
+            onClose={() => {
+              setShowReceiptModal(false);
+              setReceiptModalInitialVoucher(null);
+              setReceiptModalInitialType(undefined);
+              setReceiptModalInitialChannel(undefined);
+            }}
+            receipts={receipts}
+            invoices={invoices}
+            branches={branches}
+            cashTills={cashTills}
+            bankAccounts={bankAccounts}
+            currencyConfigs={currencies}
+            activeCurrency={activeCurrency}
+            center={centerInfo}
+            initialVoucher={receiptModalInitialVoucher}
+            currentUserRole={currentUserRole}
+            lockedBranchId={selectedBranchId}
+            expenseCategories={expenseCategories}
+            suppliers={suppliers}
+            staff={staff}
+            initialVoucherType={receiptModalInitialType}
+            initialChannelType={receiptModalInitialChannel}
+            onAddReceipt={handleAddReceipt}
+            onNavigateToSettings={() => {
+              setShowReceiptModal(false);
+              setReceiptModalInitialVoucher(null);
+              setReceiptModalInitialType(undefined);
+              setReceiptModalInitialChannel(undefined);
+              openTab('settings');
+            }}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Central Google Sheets & Offline-First Sync Queue Modal */}
-      <GoogleSheetsSyncModal
-        isOpen={showGoogleSheetsModal}
-        onClose={() => setShowGoogleSheetsModal(false)}
-        invoices={invoices}
-        receipts={receipts}
-        branches={branches}
-        expenses={expenses}
-        isOnline={isOnline}
-        onShowToast={showToast}
-      />
+      {showGoogleSheetsModal && (
+        <Suspense fallback={null}>
+          <GoogleSheetsSyncModal
+            isOpen={showGoogleSheetsModal}
+            onClose={() => setShowGoogleSheetsModal(false)}
+            invoices={invoices}
+            receipts={receipts}
+            branches={branches}
+            expenses={expenses}
+            isOnline={isOnline}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* External Rx Lab Lens Orders Modal */}
-      <ExternalLabOrdersModal
-        isOpen={showLabOrdersModal}
-        onClose={() => setShowLabOrdersModal(false)}
-        orders={labOrders}
-        onSaveOrder={handleSaveLabOrder}
-        onUpdateStatus={handleUpdateLabOrderStatus}
-        exams={exams}
-        customers={customers}
-        centerInfo={centerInfo}
-        activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name || centerInfo.shortName : centerInfo.shortName}
-      />
+      {showLabOrdersModal && (
+        <Suspense fallback={null}>
+          <ExternalLabOrdersModal
+            isOpen={showLabOrdersModal}
+            onClose={() => setShowLabOrdersModal(false)}
+            orders={labOrders}
+            onSaveOrder={handleSaveLabOrder}
+            onUpdateStatus={handleUpdateLabOrderStatus}
+            exams={exams}
+            customers={customers}
+            centerInfo={centerInfo}
+            activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name || centerInfo.shortName : centerInfo.shortName}
+          />
+        </Suspense>
+      )}
 
       {/* Official RBAC Authentication Modal */}
-      <AuthLoginModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        currentSession={authSession}
-        branches={branches}
-        center={centerInfo}
-        onLoginSuccess={handleLoginSuccess}
-        onLogout={handleLogout}
-        onShowToast={showToast}
-      />
+      {showAuthModal && (
+        <Suspense fallback={null}>
+          <AuthLoginModal
+            isOpen={showAuthModal}
+            onClose={() => setShowAuthModal(false)}
+            currentSession={authSession}
+            branches={branches}
+            center={centerInfo}
+            onLoginSuccess={handleLoginSuccess}
+            onLogout={handleLogout}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* End-of-Day Reconciliation & Sync Modal */}
-      <EndOfDayReportModal
-        isOpen={showEndOfDayModal}
-        onClose={() => setShowEndOfDayModal(false)}
-        currentSession={authSession}
-        invoices={invoices}
-        receipts={receipts}
-        expenses={expenses}
-        supplyInvoices={supplyInvoices}
-        branches={branches}
-        onShowToast={showToast}
-      />
+      {showEndOfDayModal && (
+        <Suspense fallback={null}>
+          <EndOfDayReportModal
+            isOpen={showEndOfDayModal}
+            onClose={() => setShowEndOfDayModal(false)}
+            currentSession={authSession}
+            invoices={invoices}
+            receipts={receipts}
+            expenses={expenses}
+            supplyInvoices={supplyInvoices}
+            branches={branches}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Internal Staff Chat & Interactive Bot Modal */}
-      <StaffChatBotModal
-        isOpen={showStaffChatModal}
-        onClose={() => setShowStaffChatModal(false)}
-        center={centerInfo}
-        messages={staffChatMessages}
-        onAddMessage={handleAddStaffChatMessage}
-        onAddReply={handleAddStaffChatReply}
-        authSession={authSession}
-        branches={branches}
-        selectedBranchId={selectedBranchId}
-        invoices={invoices}
-        expenses={expenses}
-        cashTills={cashTills}
-        bankAccounts={bankAccounts}
-        products={products}
-        opticalCatalog={opticalCatalog}
-        labOrders={labOrders}
-        tickets={tickets}
-        onShowToast={showToast}
-      />
+      {showStaffChatModal && (
+        <Suspense fallback={null}>
+          <StaffChatBotModal
+            isOpen={showStaffChatModal}
+            onClose={() => setShowStaffChatModal(false)}
+            center={centerInfo}
+            messages={staffChatMessages}
+            onAddMessage={handleAddStaffChatMessage}
+            onAddReply={handleAddStaffChatReply}
+            authSession={authSession}
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            invoices={invoices}
+            expenses={expenses}
+            cashTills={cashTills}
+            bankAccounts={bankAccounts}
+            products={products}
+            opticalCatalog={opticalCatalog}
+            labOrders={labOrders}
+            tickets={tickets}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* 1-Click Daily Branch Export Hub (Excel + Google Sheets + WhatsApp + Cloud Sync) */}
-      <DailyExportHubModal
-        isOpen={showDailyExportHubModal}
-        onClose={() => setShowDailyExportHubModal(false)}
-        center={centerInfo}
-        branches={branches}
-        selectedBranchId={selectedBranchId}
-        currentUserRole={currentUserRole}
-        invoices={invoices}
-        receipts={receipts}
-        expenses={expenses}
-        supplyInvoices={supplyInvoices}
-        advances={advances}
-        attendance={attendance}
-        cashTills={cashTills}
-        bankAccounts={bankAccounts}
-        alertsSummary={{
-          totalAlerts: totalActiveAlertsCount,
-          overdueDebts: overdueDebtCount,
-          pendingDeposits: unconfirmedDepositsCount,
-          overdueLabOrders: overdueLabOrdersCount,
-          pendingClaims: pendingClaimsCount
-        }}
-        cloudSyncState={cloudSyncState}
-        onSyncAllToCloud={handleSyncAllToCloud}
-        onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
-        onShowToast={showToast}
-      />
+      {showDailyExportHubModal && (
+        <Suspense fallback={null}>
+          <DailyExportHubModal
+            isOpen={showDailyExportHubModal}
+            onClose={() => setShowDailyExportHubModal(false)}
+            center={centerInfo}
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            currentUserRole={currentUserRole}
+            invoices={invoices}
+            receipts={receipts}
+            expenses={expenses}
+            supplyInvoices={supplyInvoices}
+            advances={advances}
+            attendance={attendance}
+            cashTills={cashTills}
+            bankAccounts={bankAccounts}
+            alertsSummary={{
+              totalAlerts: totalActiveAlertsCount,
+              overdueDebts: overdueDebtCount,
+              pendingDeposits: unconfirmedDepositsCount,
+              overdueLabOrders: overdueLabOrdersCount,
+              pendingClaims: pendingClaimsCount
+            }}
+            cloudSyncState={cloudSyncState}
+            onSyncAllToCloud={handleSyncAllToCloud}
+            onOpenGoogleSheetsModal={() => setShowGoogleSheetsModal(true)}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
 
       {/* Offline Banner (وضع العمل بدون إنترنت PWA - بعيداً عن أزرار الكاميرا والتحكم) */}
       {!isOnline && (
         <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/95 border border-amber-500/40 text-amber-200 text-[11px] font-bold shadow-lg backdrop-blur-md">
           <span>📴</span>
           <span>وضع عدم الاتصال — حفظ محلي</span>
+          <button
+            type="button"
+            onClick={handleRetryNetworkConnection}
+            className="px-2 py-0.5 rounded-full bg-sky-600/80 hover:bg-sky-500 text-white text-[10px] font-bold transition cursor-pointer active:scale-95"
+          >
+            🔄 إعادة المحاولة
+          </button>
         </div>
       )}
 

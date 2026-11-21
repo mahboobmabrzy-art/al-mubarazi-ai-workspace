@@ -315,6 +315,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [newOpticalItemInput, setNewOpticalItemInput] = useState('');
   const [newOpticalTypeInput, setNewOpticalTypeInput] = useState('');
   const [newOpticalColorInput, setNewOpticalColorInput] = useState('');
+  const [editingCatalogEntry, setEditingCatalogEntry] = useState<{
+    field: 'items' | 'types' | 'colors';
+    index: number;
+    draft: string;
+  } | null>(null);
   const [printerDraft, setPrinterDraft] = useState<ThermalPrinterConfig>(printerSettings);
 
   useEffect(() => {
@@ -390,13 +395,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     {
       role: 'sales',
       name: 'موظف مبيعات وكاشير (Sales Specialist)',
-      description: 'تسجيل طلبات الزبائن وإصدار الفواتير والقبض الفوري دون صلاحية لحذف السجلات.',
+      description: 'صلاحيات مقيدة: إصدار فواتير البيع وسندات القبض والمصروفات النثرية اليومية مع الطباعة والتصدير، دون صلاحية التعديل أو الحذف أو الواتساب.',
       badgeColor: 'amber',
       permissions: [
-        'إصدار فواتير البيع واحتساب الأقساط والخصومات',
-        'تسجيل العملاء الجدد والبحث في سجلاتهم',
-        'طباعة السند الحراري وإرسال إشعار واتساب للعميل',
-        'قفل الصندوق اليومي وتسليمه لمدير الفرع'
+        'إصدار فواتير البيع للعملاء واحتساب الأقساط (دون تعديل أو حذف)',
+        'إصدار سندات القبض فقط (محظور إصدار سندات الصرف)',
+        'إدخال المصروفات التشغيلية النثرية اليومية للفرع',
+        'حفظ وتصدير وطباعة الفواتير حرارياً أو PDF (محظور إرسال الواتساب)'
       ]
     },
     {
@@ -2182,155 +2187,211 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-              {/* 1. الصنف */}
-              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-sky-300">📦 الأصناف ({opticalCatalog.items.length})</span>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newOpticalItemInput}
-                    onChange={(e) => setNewOpticalItemInput(e.target.value)}
-                    placeholder="إضافة صنف جديد..."
-                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const v = newOpticalItemInput.trim();
-                      if (!v || opticalCatalog.items.includes(v)) return;
-                      onUpdateOpticalCatalog?.({ ...opticalCatalog, items: [...opticalCatalog.items, v] });
-                      setNewOpticalItemInput('');
-                    }}
-                    className="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl cursor-pointer"
-                  >
-                    + إضافة
-                  </button>
-                </div>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                  {opticalCatalog.items.map((item) => (
-                    <div key={item} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
-                      <span className="text-slate-200 font-semibold">{item}</span>
-                      {opticalCatalog.items.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateOpticalCatalog?.({
-                              ...opticalCatalog,
-                              items: opticalCatalog.items.filter((x) => x !== item)
-                            })
-                          }
-                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
-                          title="حذف الصنف"
-                        >
-                          🗑️
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {(
+                [
+                  {
+                    field: 'items' as const,
+                    title: '📦 الأصناف',
+                    placeholder: 'إضافة صنف جديد (مثل: عدسات طبية)...',
+                    titleColor: 'text-sky-300',
+                    btnColor: 'bg-sky-600 hover:bg-sky-500',
+                    inputVal: newOpticalItemInput,
+                    setInputVal: setNewOpticalItemInput,
+                    list: opticalCatalog.items
+                  },
+                  {
+                    field: 'types' as const,
+                    title: '🔬 الأنواع والمواصفات',
+                    placeholder: 'إضافة نوع (مثل: بلوكات، متعدد البؤر)...',
+                    titleColor: 'text-teal-300',
+                    btnColor: 'bg-teal-600 hover:bg-teal-500',
+                    inputVal: newOpticalTypeInput,
+                    setInputVal: setNewOpticalTypeInput,
+                    list: opticalCatalog.types
+                  },
+                  {
+                    field: 'colors' as const,
+                    title: '🎨 الألوان المعتمدة',
+                    placeholder: 'إضافة لون جديد...',
+                    titleColor: 'text-amber-300',
+                    btnColor: 'bg-amber-600 hover:bg-amber-500',
+                    inputVal: newOpticalColorInput,
+                    setInputVal: setNewOpticalColorInput,
+                    list: opticalCatalog.colors
+                  }
+                ]
+              ).map((col) => {
+                const handleAddEntry = (e: React.FormEvent) => {
+                  e.preventDefault();
+                  const v = col.inputVal.trim();
+                  if (!v) {
+                    onShowToast('يرجى كتابة الاسم أولاً قبل الحفظ', 'error');
+                    return;
+                  }
+                  if (col.list.includes(v)) {
+                    onShowToast('هذا البند موجود بالفعل في القائمة', 'info');
+                    return;
+                  }
+                  onUpdateOpticalCatalog?.({
+                    ...opticalCatalog,
+                    [col.field]: [...col.list, v]
+                  });
+                  col.setInputVal('');
+                  onShowToast(`تم حفظ "${v}" في القائمة ومزامنته مع شاشة المبيعات`, 'success');
+                };
 
-              {/* 2. النوع */}
-              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-teal-300">🔬 الأنواع والمواصفات ({opticalCatalog.types.length})</span>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newOpticalTypeInput}
-                    onChange={(e) => setNewOpticalTypeInput(e.target.value)}
-                    placeholder="إضافة نوع (مثل: بلو كات)..."
-                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const v = newOpticalTypeInput.trim();
-                      if (!v || opticalCatalog.types.includes(v)) return;
-                      onUpdateOpticalCatalog?.({ ...opticalCatalog, types: [...opticalCatalog.types, v] });
-                      setNewOpticalTypeInput('');
-                    }}
-                    className="px-3 py-2 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl cursor-pointer"
-                  >
-                    + إضافة
-                  </button>
-                </div>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                  {opticalCatalog.types.map((tp) => (
-                    <div key={tp} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
-                      <span className="text-slate-200 font-semibold">{tp}</span>
-                      {opticalCatalog.types.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateOpticalCatalog?.({
-                              ...opticalCatalog,
-                              types: opticalCatalog.types.filter((x) => x !== tp)
-                            })
-                          }
-                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
-                          title="حذف النوع"
-                        >
-                          🗑️
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+                const handleSaveEdit = () => {
+                  if (!editingCatalogEntry || editingCatalogEntry.field !== col.field) return;
+                  const nextVal = editingCatalogEntry.draft.trim();
+                  if (!nextVal) {
+                    onShowToast('لا يمكن حفظ قيمة فارغة', 'error');
+                    return;
+                  }
+                  const duplicateIdx = col.list.findIndex(
+                    (x, i) => x === nextVal && i !== editingCatalogEntry.index
+                  );
+                  if (duplicateIdx !== -1) {
+                    onShowToast('هذا الاسم موجود بالفعل في القائمة', 'info');
+                    return;
+                  }
+                  const updatedList = col.list.map((x, i) =>
+                    i === editingCatalogEntry.index ? nextVal : x
+                  );
+                  onUpdateOpticalCatalog?.({
+                    ...opticalCatalog,
+                    [col.field]: updatedList
+                  });
+                  setEditingCatalogEntry(null);
+                  onShowToast(`تم تعديل وحفظ "${nextVal}" بنجاح`, 'success');
+                };
 
-              {/* 3. اللون */}
-              <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-300">🎨 الألوان المعتمدة ({opticalCatalog.colors.length})</span>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newOpticalColorInput}
-                    onChange={(e) => setNewOpticalColorInput(e.target.value)}
-                    placeholder="إضافة لون جديد..."
-                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const v = newOpticalColorInput.trim();
-                      if (!v || opticalCatalog.colors.includes(v)) return;
-                      onUpdateOpticalCatalog?.({ ...opticalCatalog, colors: [...opticalCatalog.colors, v] });
-                      setNewOpticalColorInput('');
-                    }}
-                    className="px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl cursor-pointer"
+                return (
+                  <div
+                    key={col.field}
+                    className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 flex flex-col"
                   >
-                    + إضافة
-                  </button>
-                </div>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                  {opticalCatalog.colors.map((cl) => (
-                    <div key={cl} className="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-800">
-                      <span className="text-slate-200 font-semibold">{cl}</span>
-                      {opticalCatalog.colors.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateOpticalCatalog?.({
-                              ...opticalCatalog,
-                              colors: opticalCatalog.colors.filter((x) => x !== cl)
-                            })
-                          }
-                          className="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5"
-                          title="حذف اللون"
-                        >
-                          🗑️
-                        </button>
-                      )}
+                    <div className="flex items-center justify-between">
+                      <span className={`font-bold ${col.titleColor}`}>
+                        {col.title} ({col.list.length})
+                      </span>
+                      <span className="text-[10px] text-slate-400">حفظ وتعديل فوري</span>
                     </div>
-                  ))}
-                </div>
-              </div>
+
+                    <form onSubmit={handleAddEntry} className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={col.inputVal}
+                        onChange={(e) => col.setInputVal(e.target.value)}
+                        placeholder={col.placeholder}
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="submit"
+                        className={`px-3 py-2 ${col.btnColor} text-white font-bold rounded-xl cursor-pointer shrink-0 active:scale-95 transition touch-manipulation`}
+                      >
+                        💾 حفظ
+                      </button>
+                    </form>
+
+                    <div
+                      className="space-y-1.5 max-h-80 overflow-y-auto touch-pan-y overscroll-contain pr-0.5"
+                      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+                    >
+                      {col.list.map((entry, idx) => {
+                        const isEditingThis =
+                          editingCatalogEntry?.field === col.field &&
+                          editingCatalogEntry?.index === idx;
+
+                        return (
+                          <div
+                            key={`${col.field}-${idx}-${entry}`}
+                            className="flex items-center justify-between gap-1.5 bg-slate-900 px-2.5 py-2 rounded-xl border border-slate-800"
+                          >
+                            {isEditingThis ? (
+                              <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={editingCatalogEntry.draft}
+                                  onChange={(e) =>
+                                    setEditingCatalogEntry({
+                                      ...editingCatalogEntry,
+                                      draft: e.target.value
+                                    })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveEdit();
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCatalogEntry(null);
+                                    }
+                                  }}
+                                  className="flex-1 min-w-0 bg-slate-950 border border-sky-500 rounded-lg px-2 py-1 text-white text-xs font-semibold focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleSaveEdit}
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0 touch-manipulation"
+                                  title="حفظ التعديل"
+                                >
+                                  💾
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCatalogEntry(null)}
+                                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold text-[11px] cursor-pointer shrink-0 touch-manipulation"
+                                  title="إلغاء"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <span className="text-slate-200 font-semibold flex-1 break-words">
+                                  {entry}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingCatalogEntry({
+                                        field: col.field,
+                                        index: idx,
+                                        draft: entry
+                                      })
+                                    }
+                                    className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 text-sky-300 border border-slate-700 cursor-pointer touch-manipulation active:scale-95"
+                                    title="تعديل"
+                                  >
+                                    ✏️
+                                  </button>
+                                  {col.list.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdateOpticalCatalog?.({
+                                          ...opticalCatalog,
+                                          [col.field]: col.list.filter((_, i) => i !== idx)
+                                        });
+                                        onShowToast(`تم حذف "${entry}" من القائمة`, 'info');
+                                      }}
+                                      className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600/20 text-rose-400 border border-slate-700 cursor-pointer touch-manipulation active:scale-95"
+                                      title="حذف"
+                                    >
+                                      🗑️
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

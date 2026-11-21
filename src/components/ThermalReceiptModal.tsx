@@ -12,7 +12,7 @@ import {
   FileText,
   Sparkles
 } from 'lucide-react';
-import { InvoiceRecord, CenterInfo, ThermalPrinterConfig } from '../types';
+import { InvoiceRecord, CenterInfo, ThermalPrinterConfig, UserRole } from '../types';
 import { storageService } from '../services/storageService';
 import {
   buildWhatsAppLink,
@@ -27,6 +27,7 @@ interface ThermalReceiptModalProps {
   invoice: InvoiceRecord | null;
   center: CenterInfo;
   printerConfig?: ThermalPrinterConfig;
+  currentUserRole?: UserRole;
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
@@ -34,8 +35,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   onClose,
   invoice,
   center,
-  printerConfig
+  printerConfig,
+  currentUserRole = 'admin'
 }) => {
+  const canSendWhatsApp = currentUserRole !== 'sales';
   const [copiedInvoiceLink, setCopiedInvoiceLink] = useState(false);
   const [viewMode, setViewMode] = useState<'thermal' | 'simplified'>('thermal');
   const hasAutoPrintedIdRef = useRef<string | null>(null);
@@ -770,49 +773,53 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 )}
             </div>
 
-            {/* Interactive Electronic Invoice & WhatsApp Share Block (Visible inside preview, hidden in 80mm print) */}
-            <div className="thermal-no-print my-2.5 p-3 bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-500 rounded-xl text-center space-y-2 shadow-sm">
-              <div className="flex items-center justify-center gap-1.5 text-emerald-900 font-black text-xs">
-                <MessageCircle className="w-4 h-4 text-emerald-600 fill-emerald-600" />
-                <span>إرسال الفاتورة الإلكترونية للعميل</span>
-              </div>
-              <p className="text-[10px] text-slate-700 font-sans leading-snug">
-                إرسال رسالة واتساب مجهزة تتضمن تفاصيل الفاتورة ورابط المشاهدة المباشر للعميل ({invoice.customerPhone}).
-              </p>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleSendElectronicInvoiceWhatsApp}
-                  className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black rounded-lg transition flex items-center justify-center gap-1.5 text-xs shadow-md cursor-pointer"
-                >
-                  <MessageCircle className="w-4 h-4 fill-white" />
-                  <span>إرسال عبر واتساب</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyInvoiceLink}
-                  title="نسخ رابط الفاتورة الإلكترونية"
-                  className="py-2 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  {copiedInvoiceLink ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-slate-600" />
-                  )}
-                  <span className="hidden sm:inline">{copiedInvoiceLink ? 'تم النسخ' : 'نسخ الرابط'}</span>
-                </button>
-              </div>
-            </div>
+            {/* Interactive Electronic Invoice & WhatsApp Share Block (Hidden for sales role) */}
+            {canSendWhatsApp && (
+              <>
+                <div className="thermal-no-print my-2.5 p-3 bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-500 rounded-xl text-center space-y-2 shadow-sm">
+                  <div className="flex items-center justify-center gap-1.5 text-emerald-900 font-black text-xs">
+                    <MessageCircle className="w-4 h-4 text-emerald-600 fill-emerald-600" />
+                    <span>إرسال الفاتورة الإلكترونية للعميل</span>
+                  </div>
+                  <p className="text-[10px] text-slate-700 font-sans leading-snug">
+                    إرسال رسالة واتساب مجهزة تتضمن تفاصيل الفاتورة ورابط المشاهدة المباشر للعميل ({invoice.customerPhone}).
+                  </p>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleSendElectronicInvoiceWhatsApp}
+                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black rounded-lg transition flex items-center justify-center gap-1.5 text-xs shadow-md cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4 fill-white" />
+                      <span>إرسال عبر واتساب</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyInvoiceLink}
+                      title="نسخ رابط الفاتورة الإلكترونية"
+                      className="py-2 px-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      {copiedInvoiceLink ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-4 h-4 text-slate-600" />
+                      )}
+                      <span className="hidden sm:inline">{copiedInvoiceLink ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                    </button>
+                  </div>
+                </div>
 
-            {/* Direct WhatsApp Customer Notification & Tracking */}
-            <div className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-center space-y-1 mb-2.5 font-sans">
-              <span className="text-[10px] text-slate-800 font-bold block">
-                📲 تتبع جاهزية طلبك مباشرة عبر واتساب {center.shortName || center.name || 'المركز'}:
-              </span>
-              <span className="text-[11px] font-black text-emerald-800 font-mono block dir-ltr">
-                wa.me/{(center.whatsapp || OFFICIAL_STORE_WHATSAPP).replace(/[^0-9]/g, '')}
-              </span>
-            </div>
+                {/* Direct WhatsApp Customer Notification & Tracking */}
+                <div className="p-2 bg-slate-50 border border-slate-300 rounded-lg text-center space-y-1 mb-2.5 font-sans">
+                  <span className="text-[10px] text-slate-800 font-bold block">
+                    📲 تتبع جاهزية طلبك مباشرة عبر واتساب {center.shortName || center.name || 'المركز'}:
+                  </span>
+                  <span className="text-[11px] font-black text-emerald-800 font-mono block dir-ltr">
+                    wa.me/{(center.whatsapp || OFFICIAL_STORE_WHATSAPP).replace(/[^0-9]/g, '')}
+                  </span>
+                </div>
+              </>
+            )}
 
             {/* Terms of Guarantee and Service (شروط الضمان وسياسة المركز) */}
             <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[9px] text-slate-700 leading-tight space-y-1 font-sans mb-2.5">
@@ -878,27 +885,29 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
         {/* Modal Action Controls Footer */}
         <div className="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
           {/* Main Action Buttons */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={handleSendElectronicInvoiceWhatsApp}
-              className="py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 border border-emerald-500/40"
-              title="إرسال رابط الفاتورة الإلكترونية عبر واتساب للعميل"
-            >
-              <MessageCircle className="w-4 h-4 fill-white" />
-              <span>إرسال عبر واتساب</span>
-            </button>
+          <div className={`grid ${canSendWhatsApp ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+            {canSendWhatsApp && (
+              <button
+                onClick={handleSendElectronicInvoiceWhatsApp}
+                className="py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 border border-emerald-500/40"
+                title="إرسال رابط الفاتورة الإلكترونية عبر واتساب للعميل"
+              >
+                <MessageCircle className="w-4 h-4 fill-white" />
+                <span>إرسال عبر واتساب</span>
+              </button>
+            )}
 
             <button
               onClick={handlePrint}
               className="py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-lg shadow-sky-600/20 active:scale-95"
             >
               <Printer className="w-4 h-4" />
-              <span>طباعة فورية {activePrinter.paperWidth} ({activePrinter.copies > 1 ? `${activePrinter.copies} نسخ` : 'أوفلاين'})</span>
+              <span>طباعة فورية / حفظ PDF ({activePrinter.paperWidth}) {activePrinter.copies > 1 ? `(${activePrinter.copies} نسخ)` : ''}</span>
             </button>
           </div>
 
           {/* Secondary Actions */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className={`grid ${canSendWhatsApp ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
             <button
               onClick={handleCopyInvoiceLink}
               className="py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold rounded-xl transition flex items-center justify-center gap-1 text-xs cursor-pointer border border-sky-800/60"
@@ -916,15 +925,17 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               )}
             </button>
 
-            <button
-              onClick={handleWhatsAppSend}
-              className="py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 font-bold rounded-xl transition flex items-center justify-center gap-1 text-xs cursor-pointer border border-slate-700"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-[11px] truncate">
-                {invoice.status === 'قيد التجهيز في الورشة' ? 'إشعار الورشة' : 'إشعار الجاهزية'}
-              </span>
-            </button>
+            {canSendWhatsApp && (
+              <button
+                onClick={handleWhatsAppSend}
+                className="py-2 px-2.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 font-bold rounded-xl transition flex items-center justify-center gap-1 text-xs cursor-pointer border border-slate-700"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-[11px] truncate">
+                  {invoice.status === 'قيد التجهيز في الورشة' ? 'إشعار الورشة' : 'إشعار الجاهزية'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>
