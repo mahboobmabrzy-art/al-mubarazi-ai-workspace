@@ -475,14 +475,14 @@ service cloud.firestore {
         allow delete: if isValidId(workspaceId) && isValidId(expenseId) && isAdmin();
       }
 
-      // 7..24 Relational Collections
+      // 7..25 Relational Collections
       match /{collectionName}/{recordId} {
         allow get: if isValidId(workspaceId) &&
           collectionName in [
             'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
             'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
             'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
-            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat', 'purchaseReferenceItems'
           ] &&
           isValidId(recordId) &&
           isWorkspaceAuthorized(workspaceId);
@@ -491,7 +491,7 @@ service cloud.firestore {
             'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
             'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
             'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
-            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat', 'purchaseReferenceItems'
           ] &&
           canListWorkspaceDoc();
         allow create: if isValidId(workspaceId) &&
@@ -499,10 +499,11 @@ service cloud.firestore {
             'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
             'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
             'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
-            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat', 'purchaseReferenceItems'
           ] &&
           isValidId(recordId) &&
           isWorkspaceAuthorized(workspaceId) &&
+          (collectionName != 'purchaseReferenceItems' || isAdmin()) &&
           isValidRelationalRecord(incoming(), collectionName) &&
           incoming().id == recordId &&
           (incoming().ownerUid == request.auth.uid || isAdmin()) &&
@@ -513,10 +514,11 @@ service cloud.firestore {
             'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
             'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
             'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
-            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat', 'purchaseReferenceItems'
           ] &&
           isValidId(recordId) &&
           isWorkspaceAuthorized(workspaceId) &&
+          (collectionName != 'purchaseReferenceItems' || isAdmin()) &&
           isValidRelationalRecord(incoming(), collectionName) &&
           incoming().id == existing().id &&
           incoming().ownerUid == existing().ownerUid &&
@@ -532,7 +534,7 @@ service cloud.firestore {
             'suppliers', 'supplyInvoices', 'customers', 'exams', 'products',
             'staff', 'attendance', 'advances', 'customerGroups', 'expenseCategories',
             'labOrders', 'insuranceCompanies', 'insuranceClaims', 'maintenance',
-            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat'
+            'bankDeposits', 'auditAlerts', 'eodReports', 'staffChat', 'purchaseReferenceItems'
           ] &&
           isValidId(recordId) &&
           isAdmin();

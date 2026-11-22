@@ -427,7 +427,7 @@ export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
         p.partyName || p.customerName || '',
         p.amountYER || 0,
         p.branchName || 'المركز الرئيسي',
-        p.channelDestination || 'الصندوق',
+        p.channelDestination || (p.channelType === 'bank' ? 'حساب مصرفي' : `صندوق ${p.branchName || 'الفرع'}`),
         p.receivedBy || 'أمين الصندوق',
         p.notes || ''
       ]);
@@ -504,7 +504,23 @@ export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
         p.netCashFlowYER || 0,
         p.actualCountedCashYER || 0,
         p.cashVarianceYER || 0,
-        p.varianceStatus || 'مطابق تماماً'
+        p.varianceStatus || 'مطابق تماماً',
+        p.depositChannelName || '',
+        p.depositReferenceNumber || '',
+        p.depositorName || '',
+        p.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
+      ]);
+
+    case 'bank_deposit':
+      return await appendRowToSheet('إيداعات_وإخلاء_العهدة', [
+        p.date || new Date().toISOString().slice(0, 16).replace('T', ' '),
+        p.branchName || '',
+        p.bankName || '',
+        p.amountYER || 0,
+        p.referenceNumber || '',
+        p.depositorName || '',
+        p.status || 'بانتظار التأكيد',
+        p.notes || ''
       ]);
 
     default:
@@ -549,7 +565,7 @@ export async function exportImmediateToGoogleSheets(
           data.partyName || '',
           data.amountYER || 0,
           data.branchName || 'المركز الرئيسي',
-          data.channelDestination || 'الصندوق',
+          data.channelDestination || (data.channelType === 'bank' ? 'حساب مصرفي' : `صندوق ${data.branchName || 'الفرع'}`),
           data.receivedBy || 'أمين الصندوق',
           data.notes || ''
         ];
@@ -616,7 +632,11 @@ export async function exportImmediateToGoogleSheets(
           data.netCashFlowYER || 0,
           data.actualCountedCashYER || 0,
           data.cashVarianceYER || 0,
-          data.varianceStatus || 'مطابق تماماً'
+          data.varianceStatus || 'مطابق تماماً',
+          data.depositChannelName || '',
+          data.depositReferenceNumber || '',
+          data.depositorName || '',
+          data.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
         ];
       }
 
@@ -818,7 +838,7 @@ export async function exportShiftClosureToGoogleSheets(payload: {
         rec.partyName || '',
         rec.amountYER || 0,
         rec.branchName || eodReport.branchName,
-        rec.channelDestination || 'الصندوق',
+        rec.channelDestination || `صندوق ${rec.branchName || eodReport.branchName}`,
         rec.receivedBy || eodReport.cashierName,
         rec.notes || ''
       ],
@@ -899,10 +919,41 @@ export async function exportShiftClosureToGoogleSheets(payload: {
       eodReport.netCashFlowYER,
       eodReport.actualCountedCashYER,
       eodReport.cashVarianceYER,
-      eodReport.varianceStatus
+      eodReport.varianceStatus,
+      eodReport.depositChannelName || '',
+      eodReport.depositReferenceNumber || '',
+      eodReport.depositorName || '',
+      eodReport.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
     ],
     eodReport
   );
+
+  if (eodReport.custodyCleared && eodReport.depositReferenceNumber) {
+    await tryPushOrQueue(
+      'bank_deposit',
+      'إيداعات_وإخلاء_العهدة',
+      [
+        eodReport.custodyClearedAt || eodReport.date,
+        eodReport.branchName,
+        eodReport.depositChannelName || 'تسليم نقدي',
+        eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
+        eodReport.depositReferenceNumber,
+        eodReport.depositorName || eodReport.cashierName,
+        eodReport.depositChannelType === 'cash_handover' ? 'مسلم نقداً للإدارة' : 'بانتظار مطابقة المحاسب',
+        `إخلاء عهدة وردية ${eodReport.reportNumber}`
+      ],
+      {
+        date: eodReport.custodyClearedAt || eodReport.date,
+        branchName: eodReport.branchName,
+        bankName: eodReport.depositChannelName || 'تسليم نقدي',
+        amountYER: eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
+        referenceNumber: eodReport.depositReferenceNumber,
+        depositorName: eodReport.depositorName || eodReport.cashierName,
+        status: eodReport.depositChannelType === 'cash_handover' ? 'مؤكد ومطابق' : 'بانتظار التأكيد',
+        notes: `إخلاء عهدة وردية ${eodReport.reportNumber}`
+      }
+    );
+  }
 
   const syncedRows = syncedInvoices + syncedReceipts + syncedExpenses + syncedAdvances + syncedSupplies;
   const totalMovements = invoices.length + receipts.length + expenses.length + advances.length + supplyInvoices.length;

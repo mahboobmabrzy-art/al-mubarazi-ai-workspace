@@ -277,6 +277,10 @@
     "/workspaces/{workspaceId}/staffChat/{recordId}": {
       "schema": { "$ref": "#/entities/RelationalRecord" },
       "description": "Internal branch staff chat & inquiries"
+    },
+    "/workspaces/{workspaceId}/purchaseReferenceItems/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Master purchases reference table (item name, type, measurement) — Admin-only writes"
     }
   }
 }

@@ -207,7 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {authSession.email}
                 </div>
               )}
-              {onOpenAuthModal && (
+              {isAdmin && onOpenAuthModal && (
                 <button
                   type="button"
                   onClick={() => {
@@ -216,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className="w-full mt-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 transition cursor-pointer"
                 >
-                  {isAdmin ? '🔐 تبديل الحساب / تسجيل الدخول' : '🔄 تبديل الموظف'}
+                  🔐 تبديل الحساب / إدارة الدخول
                 </button>
               )}
             </div>

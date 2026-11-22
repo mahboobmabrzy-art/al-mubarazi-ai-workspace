@@ -14,7 +14,8 @@ import {
   Printer,
   PackageCheck,
   Calendar,
-  AlertCircle
+  AlertCircle,
+  Edit2
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
@@ -30,9 +31,16 @@ import {
   CustomerItem,
   PatientExamRecord,
   CashTillItem,
-  BankAccountItem
+  BankAccountItem,
+  BranchItem,
+  PurchaseReferenceItem
 } from '../../types';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import {
+  resolveEffectiveBranchId,
+  resolveBranchCashTill,
+  resolveBranchTills
+} from '../../utils/branchIsolation';
 
 interface SuppliersViewProps {
   suppliers: SupplierItem[];
@@ -42,12 +50,18 @@ interface SuppliersViewProps {
   exams?: PatientExamRecord[];
   cashTills?: CashTillItem[];
   bankAccounts?: BankAccountItem[];
+  branches?: BranchItem[];
+  selectedBranchId?: string;
+  purchaseReferenceItems?: PurchaseReferenceItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
   onAddSupplier: (sup: SupplierItem) => void;
   onDeleteSupplier: (id: string) => void;
   onRecordSupplierPayment: (id: string, amount: number) => void;
   onAddSupplyInvoice?: (invoice: SupplyInvoice) => void;
+  onAddPurchaseRefItem?: (item: PurchaseReferenceItem) => void;
+  onUpdatePurchaseRefItem?: (item: PurchaseReferenceItem) => void;
+  onDeletePurchaseRefItem?: (id: string) => void;
   onSaveLabOrder?: (order: ExternalLabOrder) => void;
   onUpdateLabOrderStatus?: (orderId: string, newStatus: LabOrderStatus) => void;
   onOpenNewLabOrder?: () => void;
@@ -64,12 +78,18 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   exams = [],
   cashTills = [],
   bankAccounts = [],
+  branches = [],
+  selectedBranchId = 'all',
+  purchaseReferenceItems = [],
   center,
   currentUserRole,
   onAddSupplier,
   onDeleteSupplier,
   onRecordSupplierPayment,
   onAddSupplyInvoice,
+  onAddPurchaseRefItem,
+  onUpdatePurchaseRefItem,
+  onDeletePurchaseRefItem,
   onSaveLabOrder,
   onUpdateLabOrderStatus,
   onOpenNewLabOrder,
@@ -78,6 +98,19 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   activeBranchName
 }) => {
   const isAdmin = currentUserRole === 'admin';
+  const isBranchRestricted = !isAdmin;
+  const effectiveBranchId = resolveEffectiveBranchId(
+    isBranchRestricted,
+    selectedBranchId,
+    selectedBranchId,
+    branches,
+    undefined,
+    currentUserRole
+  );
+  const resolvedBranchObj = branches.find((b) => b.id === effectiveBranchId);
+  const resolvedBranchName = activeBranchName || resolvedBranchObj?.name || center.shortName;
+  const allowedBranchTills = resolveBranchTills(effectiveBranchId, branches, cashTills, isBranchRestricted);
+  const branchPrimaryTill = resolveBranchCashTill(effectiveBranchId, branches, cashTills);
   const [activeTab, setActiveTab] = useState<'suppliers' | 'external_orders' | 'invoices'>(
     isAdmin ? 'suppliers' : 'invoices'
   );
@@ -120,8 +153,31 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [invTotalAmount, setInvTotalAmount] = useState<number>(50000);
   const [invPaidAmount, setInvPaidAmount] = useState<number>(25000);
   const [invPaymentChannel, setInvPaymentChannel] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
-  const [invChannelName, setInvChannelName] = useState('صندوق كاشير المبيعات الرئيسي');
+  const [invChannelName, setInvChannelName] = useState(
+    branchPrimaryTill?.name || cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي'
+  );
   const [invNotes, setInvNotes] = useState('');
+
+  // Master Purchases Reference Table states (جدول أصناف المشتريات المرجعي - إضافة/تعديل/حذف للمدير فقط)
+  const [refSearchTerm, setRefSearchTerm] = useState('');
+  const [showAddRefForm, setShowAddRefForm] = useState(false);
+  const [refItemName, setRefItemName] = useState('');
+  const [refItemType, setRefItemType] = useState('');
+  const [refItemMeasurement, setRefItemMeasurement] = useState('');
+  const [refItemCategory, setRefItemCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
+  const [editingRefItem, setEditingRefItem] = useState<PurchaseReferenceItem | null>(null);
+  const [refItemToDelete, setRefItemToDelete] = useState<PurchaseReferenceItem | null>(null);
+
+  useEffect(() => {
+    if (invPaymentChannel === 'صندوق_نقدي') {
+      const targetTillName = allowedBranchTills[0]?.name || branchPrimaryTill?.name;
+      if (targetTillName && (isBranchRestricted || !invChannelName)) {
+        setInvChannelName(targetTillName);
+      }
+    } else if (invPaymentChannel === 'حساب_مصرفي' && bankAccounts.length > 0 && !bankAccounts.some((b) => invChannelName.includes(b.bankName))) {
+      setInvChannelName(`${bankAccounts[0].bankName} (${bankAccounts[0].accountNumber})`);
+    }
+  }, [invPaymentChannel, isBranchRestricted, allowedBranchTills, branchPrimaryTill, bankAccounts, invChannelName]);
 
   const handleExportSupplyInvToSheets = async (inv: SupplyInvoice) => {
     try {
@@ -145,12 +201,57 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   });
 
   const filteredSupplyInvoices = supplyInvoices.filter((inv) => {
+    if (isBranchRestricted && resolvedBranchName && inv.branchName && inv.branchName !== resolvedBranchName) {
+      return false;
+    }
     return (
       inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.supplierName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.itemsDescription.toLowerCase().includes(searchTerm.toLowerCase())
     );
   });
+
+  const filteredPurchaseRefItems = purchaseReferenceItems.filter((item) => {
+    const q = refSearchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.itemName.toLowerCase().includes(q) ||
+      item.itemType.toLowerCase().includes(q) ||
+      item.measurement.toLowerCase().includes(q)
+    );
+  });
+
+  const handleSavePurchaseRef = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    if (!refItemName.trim() || !refItemType.trim() || !refItemMeasurement.trim()) {
+      onShowToast('يرجى تعبئة اسم الصنف والنوع والقياس بالكامل', 'error');
+      return;
+    }
+    if (editingRefItem) {
+      onUpdatePurchaseRefItem?.({
+        ...editingRefItem,
+        itemName: refItemName.trim(),
+        itemType: refItemType.trim(),
+        measurement: refItemMeasurement.trim(),
+        category: refItemCategory
+      });
+      setEditingRefItem(null);
+    } else {
+      onAddPurchaseRefItem?.({
+        id: `pref-${Date.now()}`,
+        itemName: refItemName.trim(),
+        itemType: refItemType.trim(),
+        measurement: refItemMeasurement.trim(),
+        category: refItemCategory,
+        createdAt: new Date().toISOString()
+      });
+    }
+    setRefItemName('');
+    setRefItemType('');
+    setRefItemMeasurement('');
+    setShowAddRefForm(false);
+  };
 
   // External Supplier & Lab Orders Calculations
   const todayStr = new Date().toISOString().split('T')[0];
@@ -261,8 +362,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       paidAmountYER: invPaidAmount,
       remainingAmountYER: remaining,
       paymentChannel: invPaymentChannel,
-      tillOrBankName: invChannelName,
-      branchName: activeBranchName || center.shortName,
+      tillOrBankName:
+        invPaymentChannel === 'صندوق_نقدي' && isBranchRestricted
+          ? (allowedBranchTills[0]?.name || branchPrimaryTill?.name || invChannelName)
+          : invChannelName,
+      branchName: resolvedBranchName || activeBranchName || center.shortName,
       notes: invNotes.trim() || undefined,
       createdAt: new Date().toLocaleString('ar-YE'),
       createdAtIso: new Date().toISOString()
@@ -567,9 +671,208 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </>
       )}
 
-      {/* TAB 2: SUPPLY INVOICES / PURCHASES LIST */}
+      {/* TAB 2: SUPPLY INVOICES / PURCHASES LIST + MASTER REFERENCE TABLE */}
       {activeTab === 'invoices' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {/* Master Purchases Reference Table: اسم الصنف | النوع | القياس (Admin-only Add/Edit/Delete) */}
+          <div className="bg-slate-900/90 border border-sky-500/30 rounded-3xl p-4 shadow-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-800 pb-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-base">📋</span>
+                  <h3 className="text-sm sm:text-base font-black text-white m-0">
+                    جدول أصناف المشتريات المرجعي
+                  </h3>
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                    {isAdmin ? '🛡️ صلاحية المدير: إضافة وتعديل وحذف' : '👁️ عرض واستخدام في الفاتورة فقط'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
+                  جدول موحد بمواصفات العدسات والإطارات والسماعات المعتمدة ({purchaseReferenceItems.length} صنف مرجعي)
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="text"
+                  value={refSearchTerm}
+                  onChange={(e) => setRefSearchTerm(e.target.value)}
+                  placeholder="بحث في الأصناف أو القياس..."
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 min-w-[160px]"
+                />
+                {isAdmin && onAddPurchaseRefItem && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRefItem(null);
+                      setRefItemName('');
+                      setRefItemType('');
+                      setRefItemMeasurement('');
+                      setShowAddRefForm(!showAddRefForm);
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{showAddRefForm ? 'إخفاء النموذج' : '+ إضافة صنف مرجعي'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Admin-Only Inline Form to Add / Edit Reference Item */}
+            {isAdmin && showAddRefForm && (
+              <form
+                onSubmit={handleSavePurchaseRef}
+                className="p-3 bg-slate-950/90 border border-sky-500/30 rounded-2xl grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs"
+              >
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">اسم الصنف *</label>
+                  <input
+                    type="text"
+                    required
+                    value={refItemName}
+                    onChange={(e) => setRefItemName(e.target.value)}
+                    placeholder="مثال: عدسة طبية بلو كات ألماني"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">النوع *</label>
+                  <input
+                    type="text"
+                    required
+                    value={refItemType}
+                    onChange={(e) => setRefItemType(e.target.value)}
+                    placeholder="مثال: HMC المضادة للأشعة"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">القياس / المقاس *</label>
+                  <input
+                    type="text"
+                    required
+                    value={refItemMeasurement}
+                    onChange={(e) => setRefItemMeasurement(e.target.value)}
+                    placeholder="مثال: 70mm · 1.61"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-mono"
+                  />
+                </div>
+                <div className="flex flex-col justify-end gap-1.5">
+                  <select
+                    value={refItemCategory}
+                    onChange={(e) => setRefItemCategory(e.target.value as SupplierItem['category'])}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white text-[11px]"
+                  >
+                    <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
+                    <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
+                    <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
+                    <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                  </select>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="submit"
+                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer"
+                    >
+                      {editingRefItem ? 'حفظ التعديل' : 'حفظ بالجدول'}
+                    </button>
+                    {editingRefItem && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRefItem(null);
+                          setShowAddRefForm(false);
+                        }}
+                        className="py-2 px-2.5 bg-slate-800 text-slate-300 rounded-xl cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {/* Reference Table */}
+            <div className="overflow-x-auto max-h-[280px] rounded-2xl border border-slate-800">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-slate-950 text-sky-300 border-b border-slate-800 sticky top-0">
+                  <tr>
+                    <th className="py-2.5 px-3 font-bold">اسم الصنف</th>
+                    <th className="py-2.5 px-3 font-bold">النوع</th>
+                    <th className="py-2.5 px-3 font-bold">القياس</th>
+                    <th className="py-2.5 px-3 font-bold text-center">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 bg-slate-950/40">
+                  {filteredPurchaseRefItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-500">
+                        لا توجد أصناف مرجعية مطابقة للبحث
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredPurchaseRefItems.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-800/40 transition">
+                        <td className="py-2.5 px-3 font-bold text-white">{item.itemName}</td>
+                        <td className="py-2.5 px-3 text-sky-300">{item.itemType}</td>
+                        <td className="py-2.5 px-3 font-mono text-amber-300 whitespace-nowrap">
+                          {item.measurement}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const specLine = `${item.itemName} — ${item.itemType} (القياس: ${item.measurement})`;
+                                setInvItemsDesc((prev) => (prev.trim() ? `${prev.trim()}\n${specLine}` : specLine));
+                                if (item.category && (isAdmin || item.category === 'عدسات طبية ورقمية' || item.category === 'إطارات ونظارات شمسية')) {
+                                  setInvCategory(item.category);
+                                }
+                                setShowSupplyInvoiceModal(true);
+                                onShowToast(`تم إدراج "${item.itemName}" في نموذج فاتورة المشتريات`, 'info');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                            >
+                              ⬇️ استخدام بالفاتورة
+                            </button>
+                            {isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingRefItem(item);
+                                    setRefItemName(item.itemName);
+                                    setRefItemType(item.itemType);
+                                    setRefItemMeasurement(item.measurement);
+                                    setRefItemCategory(item.category || 'عدسات طبية ورقمية');
+                                    setShowAddRefForm(true);
+                                  }}
+                                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
+                                  title="تعديل الصنف المرجعي"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRefItemToDelete(item)}
+                                  className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 cursor-pointer"
+                                  title="حذف الصنف المرجعي"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {filteredSupplyInvoices.length === 0 ? (
             <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
               <PackageCheck className="w-12 h-12 text-slate-600 mx-auto" />
@@ -1017,14 +1320,49 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">اسم الصندوق أو الحساب:</label>
-              <input
-                type="text"
-                value={invChannelName}
-                onChange={(e) => setInvChannelName(e.target.value)}
-                placeholder="صندوق كاشير المبيعات الرئيسي"
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
-              />
+              <label className="block text-slate-300 font-semibold mb-1">
+                اسم الصندوق أو الحساب:
+                {invPaymentChannel === 'صندوق_نقدي' && isBranchRestricted && (
+                  <span className="text-amber-400 mr-1 text-[11px]">(صندوق الفرع تلقائياً 🔒)</span>
+                )}
+              </label>
+              {invPaymentChannel === 'صندوق_نقدي' && allowedBranchTills.length > 0 ? (
+                <select
+                  value={invChannelName}
+                  disabled={isBranchRestricted}
+                  onChange={(e) => setInvChannelName(e.target.value)}
+                  className={`w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-bold ${
+                    isBranchRestricted ? 'opacity-85 cursor-not-allowed border-amber-500/40' : ''
+                  }`}
+                >
+                  {allowedBranchTills.map((t) => (
+                    <option key={t.id} value={t.name}>
+                      {isAdmin ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي)` : `${t.name} 🔒`}
+                    </option>
+                  ))}
+                </select>
+              ) : invPaymentChannel === 'حساب_مصرفي' && bankAccounts.length > 0 ? (
+                <select
+                  value={invChannelName}
+                  onChange={(e) => setInvChannelName(e.target.value)}
+                  className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-bold"
+                >
+                  {bankAccounts.map((b) => (
+                    <option key={b.id} value={`${b.bankName} (${b.accountNumber})`}>
+                      {b.bankName} - {b.accountNumber}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={invChannelName}
+                  readOnly={isBranchRestricted && invPaymentChannel === 'صندوق_نقدي'}
+                  onChange={(e) => setInvChannelName(e.target.value)}
+                  placeholder="صندوق الفرع المخصص"
+                  className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
+                />
+              )}
             </div>
           </div>
 
@@ -1227,6 +1565,20 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
           }
         }}
         onClose={() => setSupplierToDelete(null)}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={!!refItemToDelete}
+        title="تأكيد حذف الصنف المرجعي"
+        itemName={refItemToDelete ? `${refItemToDelete.itemName} — ${refItemToDelete.itemType} (${refItemToDelete.measurement})` : ''}
+        warningText="سيتم إزالة هذا الصنف من جدول المشتريات المرجعي نهائياً."
+        onConfirm={() => {
+          if (refItemToDelete && isAdmin) {
+            onDeletePurchaseRefItem?.(refItemToDelete.id);
+            setRefItemToDelete(null);
+          }
+        }}
+        onClose={() => setRefItemToDelete(null)}
       />
     </div>
   );

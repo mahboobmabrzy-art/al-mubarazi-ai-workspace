@@ -25,6 +25,11 @@ import { exportImmediateToGoogleSheets } from '../../services/googleSheetsServic
 import { whatsappTemplates, openWhatsAppSafe } from '../../services/whatsappService';
 import { normalizeRole } from '../../services/securityService';
 import { getTodayIsoDate } from '../../utils/shiftFilter';
+import {
+  resolveEffectiveBranchId,
+  resolveBranchTills,
+  resolveBranchCashTill
+} from '../../utils/branchIsolation';
 
 interface ReceiptVoucherModalProps {
   isOpen: boolean;
@@ -82,14 +87,27 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   onShowToast
 }) => {
   const isSalesRole = normalizeRole(currentUserRole) !== 'admin';
-  const isCashierRestricted = isSalesRole && lockedBranchId !== 'all';
+  const effectiveLockedBranchId = isSalesRole
+    ? resolveEffectiveBranchId(true, lockedBranchId, lockedBranchId, branches, staff, currentUserRole)
+    : lockedBranchId;
+  const isCashierRestricted = isSalesRole && Boolean(effectiveLockedBranchId);
   const allowedBranches = isCashierRestricted
-    ? branches.filter((b) => b.id === lockedBranchId)
+    ? branches.filter((b) => b.id === effectiveLockedBranchId)
     : branches;
   const lockedBranchName = allowedBranches[0]?.name || '';
   const allowedCashTills = isCashierRestricted
-    ? cashTills.filter((t) => t.branchId === lockedBranchId)
+    ? resolveBranchTills(effectiveLockedBranchId, branches, cashTills, true)
     : cashTills;
+
+  const openInvoices = useMemo(
+    () =>
+      invoices.filter(
+        (i) =>
+          i.remainingYER > 0 &&
+          (!isCashierRestricted || !effectiveLockedBranchId || i.branchId === effectiveLockedBranchId)
+      ),
+    [invoices, isCashierRestricted, effectiveLockedBranchId]
+  );
 
   const [activeSubTab, setActiveSubTab] = useState<'create' | 'list'>('create');
   const [listTypeFilter, setListTypeFilter] = useState<'all' | 'قبض' | 'صرف' | 'bank_disbursement'>('all');
@@ -112,7 +130,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(activeCurrency);
   const [voucherCategory, setVoucherCategory] = useState<string>('مبيعات نظارات');
   const [selectedBranchId, setSelectedBranchId] = useState(
-    isCashierRestricted ? lockedBranchId : (branches[0]?.id || '')
+    isCashierRestricted ? effectiveLockedBranchId : (branches[0]?.id || '')
   );
   const [channelType, setChannelType] = useState<'till' | 'bank'>(initialChannelType || 'till');
   const [selectedTillId, setSelectedTillId] = useState(allowedCashTills[0]?.id || cashTills[0]?.id || '');
@@ -131,9 +149,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       setVoucherDate(getTodayIsoDate());
       setVoucherCategory('مبيعات نظارات');
       setListTypeFilter('قبض');
-      if (isCashierRestricted) {
-        setSelectedBranchId(lockedBranchId);
-        const branchTill = cashTills.find((t) => t.branchId === lockedBranchId);
+      if (isCashierRestricted && effectiveLockedBranchId) {
+        setSelectedBranchId(effectiveLockedBranchId);
+        const branchTill = resolveBranchCashTill(effectiveLockedBranchId, branches, cashTills);
         if (branchTill) setSelectedTillId(branchTill.id);
       }
     } else if (initialVoucherType) {
@@ -141,7 +159,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       setVoucherCategory(initialVoucherType === 'صرف' ? 'إيجارات فرع' : 'مبيعات نظارات');
       if (initialChannelType) setChannelType(initialChannelType);
     }
-  }, [isSalesRole, isCashierRestricted, lockedBranchId, cashTills, isOpen, initialVoucherType, initialChannelType]);
+  }, [isSalesRole, isCashierRestricted, effectiveLockedBranchId, branches, cashTills, isOpen, initialVoucherType, initialChannelType]);
 
   // Merge core bank/cash disbursement classifications + Settings expense categories (without duplicates)
   const settingsExpenseCategoryNames = useMemo(() => {
@@ -194,12 +212,15 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       return;
     }
 
-    const branch = branches.find((b) => b.id === selectedBranchId) || branches[0];
-    const till = cashTills.find((t) => t.id === selectedTillId);
+    const targetBranchId = isCashierRestricted ? effectiveLockedBranchId : selectedBranchId;
+    const branch = branches.find((b) => b.id === targetBranchId) || allowedBranches[0] || branches[0];
+    const till =
+      allowedCashTills.find((t) => t.id === selectedTillId) ||
+      resolveBranchCashTill(branch?.id || targetBranchId, branches, cashTills);
     const bank = bankAccounts.find((b) => b.id === selectedBankId);
     const destination =
       channelType === 'till'
-        ? (till?.name || 'صندوق الفرع')
+        ? (till?.name || (branch?.name ? `صندوق ${branch.name}` : 'صندوق الفرع'))
         : (bank ? `${bank.bankName} (${bank.accountNumber})` : 'حساب بنكي');
 
     const matchedExpCat = expenseCategories.find((c) => c.name === voucherCategory);
@@ -522,16 +543,22 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               <div>
                 <label className="text-[11px] text-slate-400 font-bold block mb-1">
                   {channelType === 'till' ? 'الصندوق المحدد:' : 'الحساب المصرفي / البنك:'}
+                  {channelType === 'till' && isCashierRestricted && (
+                    <span className="text-amber-400 mr-1">(صندوق الفرع تلقائياً 🔒)</span>
+                  )}
                 </label>
                 {channelType === 'till' ? (
                   <select
                     value={selectedTillId}
+                    disabled={isCashierRestricted}
                     onChange={(e) => setSelectedTillId(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold"
+                    className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-bold ${
+                      isCashierRestricted ? 'opacity-85 cursor-not-allowed border-amber-500/40' : ''
+                    }`}
                   >
                     {allowedCashTills.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {isCashierRestricted ? `${t.name} 🔒` : t.name}
                       </option>
                     ))}
                   </select>
@@ -656,7 +683,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
             )}
 
             {/* Smart Invoice Linkage Picker for Receipts */}
-            {voucherType === 'قبض' && invoices.filter((i) => i.remainingYER > 0).length > 0 && (
+            {voucherType === 'قبض' && openInvoices.length > 0 && (
               <div className="p-2.5 rounded-xl bg-sky-950/40 border border-sky-500/30 space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-bold text-sky-300 flex items-center gap-1">
@@ -668,7 +695,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                 <select
                   onChange={(e) => {
                     const invId = e.target.value;
-                    const selected = invoices.find((i) => i.id === invId || i.invoiceNumber === invId);
+                    const selected = openInvoices.find((i) => i.id === invId || i.invoiceNumber === invId);
                     if (selected) {
                       setReferenceInv(selected.invoiceNumber);
                       setPartyName(selected.customerName);
@@ -684,13 +711,11 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   <option value="" disabled>
                     -- اختر فاتورة العميل لإسقاط المبلغ المحصل وتحديث الحسابات آلياً --
                   </option>
-                  {invoices
-                    .filter((i) => i.remainingYER > 0)
-                    .map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.invoiceNumber} | {inv.customerName} | متبقي: {inv.remainingYER.toLocaleString()} ر.ي ({inv.paymentTerm})
-                      </option>
-                    ))}
+                  {openInvoices.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.invoiceNumber} | {inv.customerName} | متبقي: {inv.remainingYER.toLocaleString()} ر.ي ({inv.paymentTerm})
+                    </option>
+                  ))}
                 </select>
                 <p className="text-[10px] text-emerald-400 font-medium">
                   ✓ سيتم إسقاط المبلغ المحصل من الفاتورة وتحديث رصيد الصندوق أو البنك آلياً بدون أي تضارب.

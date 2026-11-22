@@ -8,6 +8,8 @@ import {
   StaffAdvanceRecord,
   CashTillItem,
   BranchItem,
+  BankAccountItem,
+  BankDepositConfirmation,
   AuthUserSession,
   EndOfDayReport
 } from '../../types';
@@ -21,6 +23,7 @@ import {
   isRecordInActiveShift,
   ShiftTimestampedRecord
 } from '../../utils/shiftFilter';
+import { resolveEffectiveBranchId } from '../../utils/branchIsolation';
 
 interface EndOfDayReportModalProps {
   isOpen: boolean;
@@ -32,9 +35,11 @@ interface EndOfDayReportModalProps {
   supplyInvoices: SupplyInvoice[];
   advances?: StaffAdvanceRecord[];
   cashTills?: CashTillItem[];
+  bankAccounts?: BankAccountItem[];
   branches: BranchItem[];
   shiftCutoffAt?: string | null;
   onShiftClosed?: (closedAtIso: string) => void;
+  onAddBankDeposit?: (dep: BankDepositConfirmation) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -48,9 +53,11 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   supplyInvoices,
   advances = [],
   cashTills = [],
+  bankAccounts = [],
   branches,
   shiftCutoffAt = null,
   onShiftClosed,
+  onAddBankDeposit,
   onShowToast
 }) => {
   const todayStr = getTodayIsoDate();
@@ -60,6 +67,12 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   const [openingBalanceYER, setOpeningBalanceYER] = useState<number>(50000);
   const [actualCountedCashYER, setActualCountedCashYER] = useState<number>(0);
   const [cashierNotes, setCashierNotes] = useState<string>('');
+  const [depositChannelType, setDepositChannelType] = useState<'bank_transfer' | 'cash_handover'>(
+    bankAccounts.length > 0 ? 'bank_transfer' : 'cash_handover'
+  );
+  const [depositBankAccountId, setDepositBankAccountId] = useState<string>(bankAccounts[0]?.id || '');
+  const [depositReferenceNumber, setDepositReferenceNumber] = useState<string>('');
+  const [depositorName, setDepositorName] = useState<string>(currentSession.name || '');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [savedReport, setSavedReport] = useState<EndOfDayReport | null>(null);
   const [closureMeta, setClosureMeta] = useState<{
@@ -72,20 +85,33 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     syncedToApi: boolean;
   } | null>(null);
 
-  // Restrict to cashier's branch if role is 'sales'
+  // Restrict to cashier's concrete branch if role is 'sales'
   const isBranchRestricted = normalizeRole(currentSession.role) !== 'admin';
-  const defaultBranchId = isBranchRestricted ? currentSession.branchId : 'all';
+  const effectiveRestrictedBranchId = resolveEffectiveBranchId(
+    isBranchRestricted,
+    currentSession.branchId,
+    currentSession.branchId,
+    branches,
+    undefined,
+    currentSession.role
+  );
+  const defaultBranchId = isBranchRestricted ? effectiveRestrictedBranchId : 'all';
   const [selectedBranchId, setSelectedBranchId] = useState<string>(defaultBranchId);
 
   useEffect(() => {
     if (!isOpen) return;
     setSavedReport(null);
     setClosureMeta(null);
+    setDepositReferenceNumber('');
+    setDepositorName(currentSession.name || '');
+    if (!depositBankAccountId && bankAccounts.length > 0) {
+      setDepositBankAccountId(bankAccounts[0].id);
+    }
     if (isBranchRestricted) {
       setReportDate(todayStr);
-      setSelectedBranchId(currentSession.branchId || 'all');
+      setSelectedBranchId(effectiveRestrictedBranchId);
     }
-  }, [isOpen, isBranchRestricted, currentSession.branchId, todayStr]);
+  }, [isOpen, isBranchRestricted, effectiveRestrictedBranchId, currentSession.name, bankAccounts, depositBankAccountId, todayStr]);
 
   const matchShiftOrDate = (rec: ShiftTimestampedRecord, fallbackDate?: string): boolean => {
     if (reportDate === todayStr && (shiftCutoffAt || isBranchRestricted)) {
@@ -214,12 +240,28 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Handle Save, Batch Export to Google Sheets, and Shift Reset
+  // Handle Save, Custody Clearance Deposit, Batch Export to Google Sheets, and Shift Reset
   const handleSaveAndSync = async () => {
+    if (!depositReferenceNumber.trim()) {
+      onShowToast('يرجى إدخال رقم المرجع لإيداع صافي النقدية وإخلاء العهدة', 'error');
+      return;
+    }
+    if (!depositorName.trim()) {
+      onShowToast('يرجى إدخال اسم المودع لإتمام إخلاء العهدة', 'error');
+      return;
+    }
+
     setIsSubmitting(true);
     const closedAtIso = new Date().toISOString();
     const reportNum = `EOD-${reportDate.replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
     const effectiveActualCash = actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER;
+    const selectedBank = bankAccounts.find((b) => b.id === depositBankAccountId) || bankAccounts[0];
+    const resolvedChannelName =
+      depositChannelType === 'cash_handover'
+        ? 'صندوق الإدارة العامة (تسليم كاش مباشر)'
+        : selectedBank
+        ? `${selectedBank.bankName} (${selectedBank.accountNumber})`
+        : 'حساب الإدارة البنكي';
 
     const report: EndOfDayReport = {
       id: `eod-${Date.now()}`,
@@ -255,11 +297,33 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
           : effectiveActualCash < expectedDrawerCashYER
           ? 'عجز نقدي'
           : 'فائض نقدي',
+      depositChannelType: depositChannelType === 'bank_transfer' ? 'bank' : 'cash_handover',
+      depositBankAccountId: depositChannelType === 'bank_transfer' ? selectedBank?.id : undefined,
+      depositChannelName: resolvedChannelName,
+      depositReferenceNumber: depositReferenceNumber.trim(),
+      depositorName: depositorName.trim(),
+      depositedAmountYER: effectiveActualCash,
+      custodyCleared: true,
+      custodyClearedAt: closedAtIso,
       notes: cashierNotes.trim() || undefined,
       syncedToGoogleSheets: false,
       closedAtIso,
       createdAt: new Date().toLocaleString('ar-YE')
     };
+
+    // Record Bank Deposit / Cash Custody Clearance Confirmation for Finance Audit
+    const custodyDeposit: BankDepositConfirmation = {
+      id: `dep-eod-${Date.now()}`,
+      date: closedAtIso.slice(0, 16).replace('T', ' '),
+      bankAccountId: depositChannelType === 'bank_transfer' ? (selectedBank?.id || 'bank-main') : 'admin-treasury',
+      bankName: resolvedChannelName,
+      referenceNumber: depositReferenceNumber.trim(),
+      amountYER: effectiveActualCash,
+      depositorName: depositorName.trim(),
+      status: 'بانتظار التأكيد',
+      notes: `إخلاء عهدة نهاية الوردية (${reportNum}) - ${branchNameDisplay}`
+    };
+    onAddBankDeposit?.(custodyDeposit);
 
     // Save locally and to Cloud Firestore before batch Google Sheets push
     storageService.addEndOfDayReport(report);
@@ -363,9 +427,15 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 • النقدية المتوقعة دفترياً: ${expectedDrawerCashYER.toLocaleString()} ر.ي
 • النقدية الفعلية بعد الجرد: ${effectiveActualCash.toLocaleString()} ر.ي
 • الفارق / الحالة: ${varianceStatus} (${cashVarianceYER.toLocaleString()} ر.ي)
+
+━━━━━━━━━━━━━━━━━
+🔐 *إيداع صافي النقدية وإخلاء العهدة:*
+• جهة الإيداع: ${savedReport?.depositChannelName || (depositChannelType === 'cash_handover' ? 'تسليم كاش مباشر' : 'تحويل بنكي')}
+• رقم المرجع: ${depositReferenceNumber || savedReport?.depositReferenceNumber || '—'}
+• اسم المودع: ${depositorName || savedReport?.depositorName || currentSession.name}
 ${cashierNotes ? `\n📝 ملاحظات الكاشير: ${cashierNotes}` : ''}
 
-_تم الاعتماد والترحيل بنجاح_`;
+_تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
 
     const encoded = encodeURIComponent(msg);
     window.open(`https://wa.me/${fullWaTarget}?text=${encoded}`, '_blank');
@@ -644,13 +714,107 @@ _تم الاعتماد والترحيل بنجاح_`;
             </div>
           </div>
 
+          {/* Section 5: End-of-Shift Net Cash Deposit & Custody Clearance (إيداع صافي النقدية وإخلاء العهدة) */}
+          <div className="p-3.5 bg-gradient-to-br from-emerald-950/35 via-slate-900 to-slate-950 rounded-2xl border-2 border-emerald-500/40 space-y-3">
+            <div className="flex items-center justify-between border-b border-emerald-500/20 pb-1.5 flex-wrap gap-2">
+              <span className="font-bold text-emerald-300 flex items-center gap-1.5 text-xs">
+                <span>🔐</span>
+                <span>5. إيداع صافي النقدية وإخلاء عهدة الموظف (إلزامي قبل الترحيل):</span>
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[10px]">
+                صافي مبلغ التسليم: {(actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER).toLocaleString()} ر.ي
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDepositChannelType('bank_transfer')}
+                className={`py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                  depositChannelType === 'bank_transfer'
+                    ? 'bg-emerald-600/25 border-emerald-500 text-emerald-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                🏦 إيداع / تحويل بنكي أو محفظة
+              </button>
+              <button
+                type="button"
+                onClick={() => setDepositChannelType('cash_handover')}
+                className={`py-2 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                  depositChannelType === 'cash_handover'
+                    ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                🤝 تسليم نقدي مباشر لصندوق الإدارة
+              </button>
+            </div>
+
+            {depositChannelType === 'bank_transfer' && bankAccounts.length > 0 && (
+              <div>
+                <label className="block text-[11px] text-slate-300 font-bold mb-1">
+                  حساب الإدارة البنكي / المحفظة المودع فيها:
+                </label>
+                <select
+                  value={depositBankAccountId}
+                  onChange={(e) => setDepositBankAccountId(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs font-bold focus:outline-none focus:border-emerald-500"
+                >
+                  {bankAccounts.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {isBranchRestricted
+                        ? `${b.bankName} — رقم الحساب: ${b.accountNumber}`
+                        : `${b.bankName} — ${b.accountNumber} (${b.accountHolder})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-emerald-300 font-bold mb-1">
+                  رقم المرجع / رقم الإشعار *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={depositReferenceNumber}
+                  onChange={(e) => setDepositReferenceNumber(e.target.value)}
+                  placeholder="مثال: KUR-884120 أو رقم سند التسليم"
+                  className="w-full bg-slate-900 border border-emerald-500/40 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-emerald-300 font-bold mb-1">
+                  اسم المودع / الموظف المسلِّم للعهدة *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={depositorName}
+                  onChange={(e) => setDepositorName(e.target.value)}
+                  placeholder="اسم الموظف المودع..."
+                  className="w-full bg-slate-900 border border-emerald-500/40 rounded-xl px-3 py-2 text-white text-xs font-bold focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+            </div>
+          </div>
+
           {/* Success Banner if Saved */}
           {savedReport && (
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-2xl space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-emerald-300">
-                <span>✅ تم إغلاق الدوام وترحيل التقرير رقم: {savedReport.reportNumber}</span>
+                <span>✅ تم إغلاق الدوام وإخلاء العهدة رقم: {savedReport.reportNumber}</span>
                 <span className="font-mono text-[10px]">{savedReport.createdAt}</span>
               </div>
+              {savedReport.custodyCleared && (
+                <div className="text-[11px] text-emerald-200 bg-emerald-900/30 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
+                  🔐 إخلاء العهدة: <strong>{savedReport.depositChannelName}</strong> · مرجع: <span className="font-mono font-bold">{savedReport.depositReferenceNumber}</span> · المودع: <strong>{savedReport.depositorName}</strong>
+                </div>
+              )}
               <p className="text-[11px] text-slate-200 leading-relaxed">
                 {closureMeta?.syncedToApi
                   ? `تم الترحيل الفوري إلى Google Sheets (${closureMeta.totalExported} حركة: ${closureMeta.invoices} فاتورة، ${closureMeta.receipts} سند قبض، ${closureMeta.expenses} مصروف، ${closureMeta.advances} سلفة، ${closureMeta.supplyInvoices} مشتريات) وتصفير واجهة موظف المبيعات لبدء يوم/وردية جديدة.`

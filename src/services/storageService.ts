@@ -30,7 +30,8 @@ import {
   EndOfDayReport,
   OpticalCatalogSettings,
   ThermalPrinterConfig,
-  StaffChatMessage
+  StaffChatMessage,
+  PurchaseReferenceItem
 } from '../types';
 import {
   SADA_CENTER_INFO,
@@ -60,7 +61,8 @@ import {
   INITIAL_SUPPLY_INVOICES,
   DEFAULT_OPTICAL_CATALOG,
   DEFAULT_PRINTER_CONFIG,
-  INITIAL_STAFF_CHAT_MESSAGES
+  INITIAL_STAFF_CHAT_MESSAGES,
+  INITIAL_PURCHASE_REFERENCE_ITEMS
 } from '../data/mockData';
 
 export const STORAGE_KEYS = {
@@ -97,7 +99,8 @@ export const STORAGE_KEYS = {
   OPTICAL_CATALOG: 'mabarzi_optical_catalog_v2',
   PRINTER_SETTINGS: 'mabarzi_printer_settings_v2',
   STAFF_CHAT: 'sada_staff_chat_v2',
-  SHIFT_CUTOFF_AT: 'mabarzi_shift_cutoff_at_v2'
+  SHIFT_CUTOFF_AT: 'mabarzi_shift_cutoff_at_v2',
+  PURCHASE_REF_ITEMS: 'mabarzi_purchase_ref_items_v2'
 };
 
 // IndexedDB Dual Storage Engine
@@ -575,6 +578,16 @@ export const storageService = {
     return safeSet(STORAGE_KEYS.STAFF_CHAT, messages);
   },
 
+  getPurchaseReferenceItems(): PurchaseReferenceItem[] {
+    return safeGet<PurchaseReferenceItem[]>(
+      STORAGE_KEYS.PURCHASE_REF_ITEMS,
+      INITIAL_PURCHASE_REFERENCE_ITEMS
+    );
+  },
+  savePurchaseReferenceItems(items: PurchaseReferenceItem[]): boolean {
+    return safeSet(STORAGE_KEYS.PURCHASE_REF_ITEMS, items);
+  },
+
   // Reset only master dropdowns to clean dynamic state (without deleting business data)
   resetDropdownsToCleanSlate(): void {
     safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
@@ -584,6 +597,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
     safeSet(STORAGE_KEYS.INSURANCE_COMPANIES, INITIAL_INSURANCE_COMPANIES);
     safeSet(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
+    safeSet(STORAGE_KEYS.PURCHASE_REF_ITEMS, INITIAL_PURCHASE_REFERENCE_ITEMS);
     this.purgeLegacyDropdowns();
   },
 
@@ -616,6 +630,7 @@ export const storageService = {
     safeSet(STORAGE_KEYS.LAB_ORDERS, INITIAL_LAB_ORDERS);
     safeSet(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
     safeSet(STORAGE_KEYS.STAFF_CHAT, INITIAL_STAFF_CHAT_MESSAGES);
+    safeSet(STORAGE_KEYS.PURCHASE_REF_ITEMS, INITIAL_PURCHASE_REFERENCE_ITEMS);
     try {
       localStorage.removeItem(STORAGE_KEYS.SHIFT_CUTOFF_AT);
     } catch {}

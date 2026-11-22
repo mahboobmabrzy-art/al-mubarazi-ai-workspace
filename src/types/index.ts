@@ -618,6 +618,18 @@ export interface ExternalLabOrder {
 }
 
 // ----------------------------------------------------
+// Purchases Master Reference Items (جدول أصناف المشتريات المرجعي)
+// ----------------------------------------------------
+export interface PurchaseReferenceItem {
+  id: string;
+  itemName: string; // اسم الصنف
+  itemType: string; // النوع
+  measurement: string; // القياس
+  category?: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
+  createdAt?: string;
+}
+
+// ----------------------------------------------------
 // Supplier Supply Invoices & Purchases (فواتير التوريد والمشتريات)
 // ----------------------------------------------------
 export interface SupplyInvoice {
@@ -694,6 +706,16 @@ export interface EndOfDayReport {
   actualCountedCashYER: number;
   cashVarianceYER: number;
   varianceStatus: 'مطابق تماماً' | 'عجز نقدي' | 'فائض نقدي';
+
+  // 5. Net Cash Deposit & Custody Clearance (إيداع صافي النقدية وإخلاء عهدة الموظف)
+  depositChannelType?: 'bank' | 'cash_handover';
+  depositBankAccountId?: string;
+  depositChannelName?: string;
+  depositReferenceNumber?: string;
+  depositorName?: string;
+  depositedAmountYER?: number;
+  custodyCleared?: boolean;
+  custodyClearedAt?: string;
 
   notes?: string;
   syncedToGoogleSheets: boolean;

@@ -1,4 +1,4 @@
-import React, { useState, lazy, Suspense } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   FileText,
   Plus,
@@ -75,6 +75,13 @@ import {
   OpticalCatalogSettings
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
+import {
+  resolveEffectiveBranchId,
+  resolveBranchTills,
+  resolveBranchCustomerGroups,
+  resolveBranchStaff,
+  isInsuranceCustomerGroup
+} from '../../utils/branchIsolation';
 
 interface SalesInvoicesViewProps {
   invoices: InvoiceRecord[];
@@ -256,11 +263,14 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   // Branch Isolation & Security (نظام الصلاحيات وحظر تقاطع البيانات بين الفروع)
   const isBranchRestricted = currentUserRole !== 'admin';
-  const userStaffMember = staff.find((s) => s.role === currentUserRole);
-  const defaultUserBranch = userStaffMember?.branchId || branches[0]?.id || 'br-zubairi';
-  const effectiveBranchId = isBranchRestricted
-    ? (selectedBranchId !== 'all' ? selectedBranchId : defaultUserBranch)
-    : (selectedBranchId !== 'all' ? selectedBranchId : (branches[0]?.id || 'br-zubairi'));
+  const effectiveBranchId = resolveEffectiveBranchId(
+    isBranchRestricted,
+    selectedBranchId,
+    selectedBranchId,
+    branches,
+    staff,
+    currentUserRole
+  );
 
   const [branchId, setBranchId] = useState(effectiveBranchId);
 
@@ -269,12 +279,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     ? branches.filter((b) => b.id === effectiveBranchId)
     : branches;
 
-  // Available cash tills and customer groups strictly isolated to the active branch
+  // Available cash tills, customer groups, and staff strictly isolated to the active branch
   const activeBranchId = isBranchRestricted ? effectiveBranchId : branchId;
-  const availableBranchTills = cashTills.filter((t) => t.branchId === activeBranchId);
-  const availableBranchGroups = customerGroups.filter(
-    (g) => g.branchId === activeBranchId || g.branchId === 'all' || !g.branchId
-  );
+  const availableBranchTills = resolveBranchTills(activeBranchId, branches, cashTills, isBranchRestricted);
+  const availableBranchGroups = resolveBranchCustomerGroups(activeBranchId, branches, customerGroups, isBranchRestricted);
+  const allowedBranchStaff = resolveBranchStaff(activeBranchId, staff, isBranchRestricted);
 
   const [selectedGroupId, setSelectedGroupId] = useState(
     availableBranchGroups[0]?.id || customerGroups[0]?.id || ''
@@ -282,6 +291,27 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [selectedCashTillId, setSelectedCashTillId] = useState(
     availableBranchTills[0]?.id || cashTills[0]?.id || ''
   );
+
+  // Enforce branch isolation sync whenever role, selectedBranchId, or master lists change
+  useEffect(() => {
+    if (isBranchRestricted && effectiveBranchId && branchId !== effectiveBranchId) {
+      setBranchId(effectiveBranchId);
+    }
+    if (availableBranchTills.length > 0 && !availableBranchTills.some((t) => t.id === selectedCashTillId)) {
+      setSelectedCashTillId(availableBranchTills[0].id);
+    }
+    if (availableBranchGroups.length > 0 && !availableBranchGroups.some((g) => g.id === selectedGroupId)) {
+      setSelectedGroupId(availableBranchGroups[0].id);
+    }
+  }, [
+    isBranchRestricted,
+    effectiveBranchId,
+    branchId,
+    availableBranchTills,
+    selectedCashTillId,
+    availableBranchGroups,
+    selectedGroupId
+  ]);
 
   const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
@@ -347,8 +377,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     if (!showNewInvoiceModal) {
       resetForm();
       setInvoiceDate(new Date().toISOString().split('T')[0]);
-      if (!salesStaffId && staff.length > 0) {
-        setSalesStaffId(staff[0].id);
+      if (!salesStaffId && allowedBranchStaff.length > 0) {
+        setSalesStaffId(allowedBranchStaff[0].id);
       }
       setSelectedProdId(product.id);
       setManualTotalAmount(price);
@@ -432,16 +462,19 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   // Handle branch change with automatic linkage to cash till & customer group
   const handleBranchChange = (newBranchId: string) => {
+    if (isBranchRestricted) return;
     setBranchId(newBranchId);
-    const branchTills = cashTills.filter((t) => t.branchId === newBranchId);
+    const branchTills = resolveBranchTills(newBranchId, branches, cashTills, false);
     if (branchTills.length > 0) {
       setSelectedCashTillId(branchTills[0].id);
     }
-    const branchGroups = customerGroups.filter(
-      (g) => g.branchId === newBranchId || g.branchId === 'all' || !g.branchId
-    );
+    const branchGroups = resolveBranchCustomerGroups(newBranchId, branches, customerGroups, false);
     if (branchGroups.length > 0) {
       setSelectedGroupId(branchGroups[0].id);
+    }
+    const branchStaff = resolveBranchStaff(newBranchId, staff, false);
+    if (branchStaff.length > 0) {
+      setSalesStaffId(branchStaff[0].id);
     }
   };
 
@@ -492,15 +525,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Dynamic Detection of Insurance Category (e.g. عملاء المتخصصه للتأمين)
   const selectedCustomerGroup = customerGroups.find((g) => g.id === selectedGroupId);
   const isSelectedGroupInsurance = Boolean(
-    isInsuranceOrder ||
-    (selectedCustomerGroup && (
-      selectedCustomerGroup.isInsuranceGroup ||
-      selectedCustomerGroup.name.includes('تأمين') ||
-      selectedCustomerGroup.name.includes('المتخصصه') ||
-      selectedCustomerGroup.name.includes('متخصصه') ||
-      selectedCustomerGroup.id === 'grp-insurance' ||
-      selectedCustomerGroup.id === 'grp-insurance-specialized'
-    ))
+    isInsuranceOrder || isInsuranceCustomerGroup(selectedCustomerGroup)
   );
 
   // Payment routing & RBAC guards:
@@ -1002,8 +1027,8 @@ ${itemsText}
               onClick={() => {
                 resetForm();
                 setInvoiceDate(new Date().toISOString().split('T')[0]);
-                if (!salesStaffId && staff.length > 0) {
-                  setSalesStaffId(staff[0].id);
+                if (!salesStaffId && allowedBranchStaff.length > 0) {
+                  setSalesStaffId(allowedBranchStaff[0].id);
                 }
                 setShowNewInvoiceModal(true);
               }}
@@ -1446,7 +1471,11 @@ ${itemsText}
                         setSelectedInvoiceForInstallment(inv);
                         setInstallmentPayAmount((inv as any).installmentPlan?.amountPerPaymentYER || inv.remainingYER);
                         setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${inv.invoiceNumber})`);
-                        setInstallmentTillId(inv.cashTillId || cashTills[0]?.id || '');
+                        setInstallmentTillId(
+                          isBranchRestricted
+                            ? (availableBranchTills[0]?.id || '')
+                            : (inv.cashTillId || availableBranchTills[0]?.id || cashTills[0]?.id || '')
+                        );
                         setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
                       }}
                       className="min-h-[38px] px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-md shadow-emerald-950"
@@ -1550,9 +1579,9 @@ ${itemsText}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white text-xs cursor-pointer font-bold focus:outline-none focus:border-sky-500"
                 >
                   <option value="">-- كاشير المبيعات العام --</option>
-                  {staff.map((s) => (
+                  {allowedBranchStaff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} ({s.branchName})
+                      {isAdmin ? `${s.name} (${s.branchName})` : s.name}
                     </option>
                   ))}
                 </select>
@@ -1613,18 +1642,26 @@ ${itemsText}
             <div className={`grid grid-cols-1 ${requiresImmediatePaymentChannel ? 'sm:grid-cols-2' : ''} gap-2 text-xs`}>
               {requiresImmediatePaymentChannel && (
                 <div>
-                  <label className="block text-slate-300 font-bold mb-1">2. صندوق الفرع المالي المخصص:</label>
+                  <label className="block text-slate-300 font-bold mb-1">
+                    2. صندوق الفرع المالي المخصص:
+                    {isBranchRestricted && <span className="text-amber-400 mr-1">(تلقائي 🔒)</span>}
+                  </label>
                   <select
                     value={selectedCashTillId}
+                    disabled={isBranchRestricted}
                     onChange={(e) => setSelectedCashTillId(e.target.value)}
-                    className="w-full bg-slate-900 border border-teal-500/30 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer font-bold focus:border-teal-400"
+                    className={`w-full bg-slate-900 border border-teal-500/30 rounded-xl px-2.5 py-2 text-white text-xs font-bold focus:border-teal-400 ${
+                      isBranchRestricted ? 'opacity-85 cursor-not-allowed border-emerald-500/40' : 'cursor-pointer'
+                    }`}
                   >
                     {availableBranchTills.length === 0 ? (
                       <option value="">لا يوجد صندوق مخصص لهذا الفرع</option>
                     ) : (
                       availableBranchTills.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {t.name} ({t.currentBalanceYER.toLocaleString()} ر.ي) - {t.custodianName}
+                          {isAdmin
+                            ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي) - ${t.custodianName}`
+                            : `${t.name} - ${t.custodianName}`}
                         </option>
                       ))
                     )}
@@ -2412,15 +2449,20 @@ ${itemsText}
                   </div>
                   <select
                     value={selectedCashTillId}
+                    disabled={isBranchRestricted}
                     onChange={(e) => setSelectedCashTillId(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-bold"
+                    className={`w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold ${
+                      isBranchRestricted ? 'opacity-85 cursor-not-allowed border-emerald-500/40' : 'cursor-pointer'
+                    }`}
                   >
                     {availableBranchTills.length === 0 ? (
                       <option value="">لا يوجد صندوق مخصص لهذا الفرع</option>
                     ) : (
                       availableBranchTills.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {t.name} - رصيد: {t.currentBalanceYER.toLocaleString()} ر.ي ({t.custodianName})
+                          {isAdmin
+                            ? `${t.name} - رصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي (${t.custodianName})`
+                            : `${t.name} (${t.custodianName}) 🔒`}
                         </option>
                       ))
                     )}
@@ -3152,12 +3194,17 @@ ${itemsText}
               {installmentPayChannel === 'صندوق_كاش' ? (
                 <select
                   value={installmentTillId}
+                  disabled={isBranchRestricted}
                   onChange={(e) => setInstallmentTillId(e.target.value)}
-                  className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
+                  className={`w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold ${
+                    isBranchRestricted ? 'opacity-85 cursor-not-allowed border-emerald-500/40' : 'cursor-pointer'
+                  }`}
                 >
-                  {cashTills.map((t) => (
+                  {(isBranchRestricted ? availableBranchTills : cashTills).map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} (الرصيد: {t.currentBalanceYER.toLocaleString()} ر.ي)
+                      {isAdmin
+                        ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)`
+                        : `${t.name} 🔒`}
                     </option>
                   ))}
                 </select>

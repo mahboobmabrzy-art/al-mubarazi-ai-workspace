@@ -38,6 +38,11 @@ import {
   InvoiceRecord
 } from '../../types';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import {
+  resolveEffectiveBranchId,
+  resolveBranchStaff,
+  resolveBranchTills
+} from '../../utils/branchIsolation';
 
 interface StaffAttendanceAdvancesViewProps {
   staff: StaffMember[];
@@ -47,6 +52,7 @@ interface StaffAttendanceAdvancesViewProps {
   cashTills: CashTillItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
+  selectedBranchId?: string;
   invoices?: InvoiceRecord[];
   onAddStaff: (s: StaffMember) => void;
   onUpdateStaff: (s: StaffMember) => void;
@@ -68,6 +74,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   cashTills,
   center,
   currentUserRole,
+  selectedBranchId = 'all',
   invoices = [],
   onAddStaff,
   onUpdateStaff,
@@ -81,6 +88,22 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   onNavigateToSettings
 }) => {
   const isAdmin = currentUserRole === 'admin';
+  const isBranchRestricted = !isAdmin;
+  const effectiveBranchId = resolveEffectiveBranchId(
+    isBranchRestricted,
+    selectedBranchId,
+    selectedBranchId,
+    branches,
+    staff,
+    currentUserRole
+  );
+  const allowedAdvanceStaff = resolveBranchStaff(effectiveBranchId, staff, isBranchRestricted);
+  const allowedAdvanceTills = resolveBranchTills(effectiveBranchId, branches, cashTills, isBranchRestricted);
+  const allowedAdvanceStaffIds = new Set(allowedAdvanceStaff.map((s) => s.id));
+  const visibleAdvances = isBranchRestricted
+    ? advances.filter((a) => allowedAdvanceStaffIds.has(a.staffId))
+    : advances;
+
   const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances'>(
     isAdmin ? 'attendance' : 'advances'
   );
@@ -147,13 +170,22 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [showPermissionsModal, setShowPermissionsModal] = useState(false);
 
   // Form State: Advance / Personal Drawing
-  const [advStaffId, setAdvStaffId] = useState(staff[0]?.id || '');
+  const [advStaffId, setAdvStaffId] = useState(allowedAdvanceStaff[0]?.id || staff[0]?.id || '');
   const [advType, setAdvType] = useState<StaffAdvanceRecord['type']>('سلفة شخصية');
   const [advAmount, setAdvAmount] = useState<number>(0);
-  const [advTillId, setAdvTillId] = useState(cashTills[0]?.id || '');
+  const [advTillId, setAdvTillId] = useState(allowedAdvanceTills[0]?.id || cashTills[0]?.id || '');
   const [advMonthlyDeduction, setAdvMonthlyDeduction] = useState<number>(0);
   const [advNotes, setAdvNotes] = useState('');
   const [advForceApproved, setAdvForceApproved] = useState(false);
+
+  useEffect(() => {
+    if (allowedAdvanceStaff.length > 0 && !allowedAdvanceStaff.some((s) => s.id === advStaffId)) {
+      setAdvStaffId(allowedAdvanceStaff[0].id);
+    }
+    if (allowedAdvanceTills.length > 0 && !allowedAdvanceTills.some((t) => t.id === advTillId)) {
+      setAdvTillId(allowedAdvanceTills[0].id);
+    }
+  }, [allowedAdvanceStaff, advStaffId, allowedAdvanceTills, advTillId]);
 
   // Form State: Attendance (سجل الحضور والغياب والإدخال اليدوي المباشر)
   const [attSelectedDate, setAttSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
@@ -174,7 +206,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   };
 
   // Selected staff for advance ceiling check
-  const selectedAdvanceStaff = staff.find((s) => s.id === advStaffId) || staff[0];
+  const selectedAdvanceStaff = allowedAdvanceStaff.find((s) => s.id === advStaffId) || allowedAdvanceStaff[0];
   const projectedAdvanceTotal = (selectedAdvanceStaff?.currentAdvanceBalanceYER || 0) + advAmount;
   const isAdvanceExceedingLimit = selectedAdvanceStaff ? projectedAdvanceTotal > selectedAdvanceStaff.maxAdvanceLimitYER : false;
 
@@ -244,7 +276,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       return;
     }
 
-    const till = cashTills.find((t) => t.id === advTillId) || cashTills[0];
+    const till = allowedAdvanceTills.find((t) => t.id === advTillId) || allowedAdvanceTills[0] || cashTills[0];
     const newAdv: StaffAdvanceRecord = {
       id: `adv-${Date.now()}`,
       staffId: selectedAdvanceStaff.id,
@@ -455,8 +487,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           >
             <span>
               {isAdmin
-                ? `السلف والمسحوبات اليومية (${advances.length})`
-                : `السلف الشخصية للوردية (${advances.length})`}
+                ? `السلف والمسحوبات اليومية (${visibleAdvances.length})`
+                : `السلف الشخصية للوردية (${visibleAdvances.length})`}
             </span>
           </button>
 
@@ -487,7 +519,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           {activeTab === 'advances' && (
             <button
               onClick={() => {
-                setAdvStaffId(staff[0]?.id || '');
+                setAdvStaffId(allowedAdvanceStaff[0]?.id || '');
+                setAdvTillId(allowedAdvanceTills[0]?.id || '');
                 setAdvAmount(0);
                 setAdvMonthlyDeduction(0);
                 setAdvNotes('');
@@ -823,14 +856,14 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {advances.length === 0 ? (
+                  {visibleAdvances.length === 0 ? (
                     <tr>
                       <td colSpan={isAdmin ? 9 : 8} className="py-8 text-center text-slate-500">
-                        {isAdmin ? 'لا توجد سلف أو مسحوبات شخصية مسجلة' : 'لا توجد سلف شخصية مسجلة في الوردية النشطة حالياً'}
+                        {isAdmin ? 'لا توجد سلف أو مسحوبات شخصية مسجلة' : 'لا توجد سلف شخصية مسجلة لموظفي الفرع في الوردية النشطة حالياً'}
                       </td>
                     </tr>
                   ) : (
-                    advances.map((adv) => {
+                    visibleAdvances.map((adv) => {
                       const remaining = Math.max(0, adv.amountYER - adv.totalDeductedYER);
                       const isFullyRepaid = remaining === 0 || adv.repaymentStatus === 'مخصوم بالكامل' || adv.repaymentStatus === 'مسدد نقداً';
 
@@ -1263,13 +1296,16 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       >
         <form onSubmit={handleCreateAdvance} className="space-y-3.5 text-right text-xs">
           <div>
-            <label className="block text-slate-300 mb-1 font-semibold">الموظف / الشريك:</label>
+            <label className="block text-slate-300 mb-1 font-semibold">
+              الموظف / الشريك:
+              {isBranchRestricted && <span className="text-amber-400 mr-1">(موظفو الفرع فقط 🔒)</span>}
+            </label>
             <select
               value={advStaffId}
               onChange={(e) => setAdvStaffId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-bold"
             >
-              {staff.map((s) => (
+              {allowedAdvanceStaff.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} ({s.roleLabel}) - الفرع: {s.branchName}
                 </option>
@@ -1292,15 +1328,23 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1 font-semibold">الصندوق النقدي المنصرف منه:</label>
+              <label className="block text-slate-300 mb-1 font-semibold">
+                الصندوق النقدي المنصرف منه:
+                {isBranchRestricted && <span className="text-amber-400 mr-1">(تلقائي 🔒)</span>}
+              </label>
               <select
                 value={advTillId}
+                disabled={isBranchRestricted}
                 onChange={(e) => setAdvTillId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+                className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-bold ${
+                  isBranchRestricted ? 'opacity-85 cursor-not-allowed border-amber-500/40' : ''
+                }`}
               >
-                {cashTills.map((t) => (
+                {allowedAdvanceTills.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {isAdmin ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)` : t.name}
+                    {isAdmin
+                      ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)`
+                      : `${t.name} 🔒`}
                   </option>
                 ))}
               </select>

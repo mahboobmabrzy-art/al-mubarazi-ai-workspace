@@ -44,7 +44,8 @@ import {
   BankDepositConfirmation,
   AuditAlert,
   EndOfDayReport,
-  StaffChatMessage
+  StaffChatMessage,
+  PurchaseReferenceItem
 } from '../types';
 
 export const WORKSPACE_ID = 'sada-main';
@@ -387,7 +388,8 @@ export type RelationalCollectionName =
   | 'bankDeposits'
   | 'auditAlerts'
   | 'eodReports'
-  | 'staffChat';
+  | 'staffChat'
+  | 'purchaseReferenceItems';
 
 function buildRelationalDoc(
   collectionName: RelationalCollectionName,
@@ -595,6 +597,7 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
   auditAlerts: AuditAlert[];
   eodReports: EndOfDayReport[];
   staffChat: StaffChatMessage[];
+  purchaseReferenceItems?: PurchaseReferenceItem[];
 }): Promise<number> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
@@ -651,7 +654,8 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
     ['bankDeposits', snapshot.bankDeposits],
     ['auditAlerts', snapshot.auditAlerts],
     ['eodReports', snapshot.eodReports],
-    ['staffChat', snapshot.staffChat]
+    ['staffChat', snapshot.staffChat],
+    ['purchaseReferenceItems', snapshot.purchaseReferenceItems || []]
   ];
 
   for (const [col, items] of relPairs) {
@@ -861,7 +865,8 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
       'bankDeposits',
       'auditAlerts',
       'eodReports',
-      'staffChat'
+      'staffChat',
+      'purchaseReferenceItems'
     ];
 
     relCols.forEach((colName) => {

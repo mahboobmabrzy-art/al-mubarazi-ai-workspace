@@ -25,6 +25,11 @@ import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
+  resolveEffectiveBranchId,
+  resolveBranchCashTill,
+  resolveBranchTills
+} from '../../utils/branchIsolation';
+import {
   MaintenanceTicket,
   ExpenseItem,
   BranchItem,
@@ -76,6 +81,18 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onNavigateToSettings
 }) => {
   const isAdmin = currentUserRole === 'admin';
+  const isBranchRestricted = !isAdmin;
+  const effectiveBranchId = resolveEffectiveBranchId(
+    isBranchRestricted,
+    selectedBranchId,
+    selectedBranchId,
+    branches,
+    undefined,
+    currentUserRole
+  );
+  const allowedBranches = isBranchRestricted
+    ? branches.filter((b) => b.id === effectiveBranchId)
+    : branches;
   const [activeSubTab, setActiveSubTab] = useState<'expenses' | 'workshop'>('expenses');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -132,13 +149,31 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [expTitle, setExpTitle] = useState('');
   const [expCategory, setExpCategory] = useState<string>(mergedExpenseCategories[0] || 'إيجار ومرافق المقر');
   const [expAmount, setExpAmount] = useState<number>(5000);
-  const [expBranchId, setExpBranchId] = useState(branches[0]?.id || '');
+  const [expBranchId, setExpBranchId] = useState(effectiveBranchId || branches[0]?.id || '');
   const [isCustomExpBranch, setIsCustomExpBranch] = useState(false);
   const [customExpBranch, setCustomExpBranch] = useState('');
-  const [expChannel, setExpChannel] = useState(cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي');
+  const initialExpTill = resolveBranchCashTill(effectiveBranchId || branches[0]?.id || '', branches, cashTills);
+  const [expChannel, setExpChannel] = useState(
+    initialExpTill?.name || cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي'
+  );
   const [isCustomExpChannel, setIsCustomExpChannel] = useState(false);
   const [customExpChannel, setCustomExpChannel] = useState('');
   const [expNotes, setExpNotes] = useState('');
+
+  const activeExpBranchId = isBranchRestricted ? effectiveBranchId : (expBranchId || effectiveBranchId);
+  const allowedExpTills = resolveBranchTills(activeExpBranchId, branches, cashTills, isBranchRestricted);
+
+  useEffect(() => {
+    if (isBranchRestricted && effectiveBranchId) {
+      setExpBranchId(effectiveBranchId);
+      setIsCustomExpBranch(false);
+      setIsCustomExpChannel(false);
+      const branchTill = resolveBranchCashTill(effectiveBranchId, branches, cashTills);
+      if (branchTill) {
+        setExpChannel(branchTill.name);
+      }
+    }
+  }, [isBranchRestricted, effectiveBranchId, branches, cashTills]);
 
   // Quick Expense Submit
   const handleQuickExpenseSubmit = (e: React.FormEvent) => {
@@ -148,7 +183,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       return;
     }
     const parsedAmount = Number(quickExpAmount) > 0 ? Number(quickExpAmount) : 5000;
-    const b = branches.find((item) => item.id === expBranchId) || branches[0];
+    const b = branches.find((item) => item.id === activeExpBranchId) || branches[0];
+    const branchTill = resolveBranchCashTill(b?.id || activeExpBranchId, branches, cashTills);
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
@@ -159,7 +195,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       amountYER: parsedAmount,
       branchId: b?.id || 'br-mabarzi-main',
       branchName: b?.name || 'المركز الرئيسي - شارع الزبيري',
-      paidFromChannel: cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي',
+      paidFromChannel: branchTill?.name || (b?.name ? `صندوق ${b.name}` : 'صندوق الفرع'),
       recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات',
       notes: 'قيد سريع من قسم المصروفات التشغيلية الصافية'
     };
@@ -179,8 +215,14 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     }
   };
 
-  // Financial totals
-  const totalExpensesYER = expenses.reduce((acc, e) => acc + e.amountYER, 0);
+  // Financial totals (branch-scoped when restricted or filtered)
+  const branchScopedExpenses = expenses.filter((e) => {
+    if (isBranchRestricted && effectiveBranchId) {
+      return e.branchId === effectiveBranchId;
+    }
+    return selectedBranchId === 'all' || e.branchId === selectedBranchId;
+  });
+  const totalExpensesYER = branchScopedExpenses.reduce((acc, e) => acc + e.amountYER, 0);
   const activeJobsCount = tickets.filter(
     (t) => t.status === 'قيد الفحص بالورشة' || t.status === 'بانتظار قطع الغيار'
   ).length;
@@ -226,11 +268,21 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     e.preventDefault();
     if (!expTitle.trim() || expAmount <= 0) return;
 
-    const b = branches.find((item) => item.id === expBranchId) || branches[0];
-    const finalBranchName = isCustomExpBranch && customExpBranch.trim() ? customExpBranch.trim() : (b?.name || 'المركز الرئيسي');
-    const finalBranchId = isCustomExpBranch ? `custom-br-${Date.now()}` : (b?.id || 'br-mabarzi-main');
+    const b = branches.find((item) => item.id === activeExpBranchId) || branches[0];
+    const finalBranchName =
+      isAdmin && isCustomExpBranch && customExpBranch.trim()
+        ? customExpBranch.trim()
+        : (b?.name || 'المركز الرئيسي');
+    const finalBranchId =
+      isAdmin && isCustomExpBranch ? `custom-br-${Date.now()}` : (b?.id || 'br-mabarzi-main');
     const finalCategory = expCategory;
-    const finalChannel = isCustomExpChannel && customExpChannel.trim() ? customExpChannel.trim() : expChannel;
+    const lockedTill = allowedExpTills[0] || resolveBranchCashTill(finalBranchId, branches, cashTills);
+    const finalChannel =
+      isAdmin && isCustomExpChannel && customExpChannel.trim()
+        ? customExpChannel.trim()
+        : isBranchRestricted
+        ? (lockedTill?.name || expChannel)
+        : expChannel;
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
@@ -290,8 +342,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             <DollarSign className="w-4 h-4" />
             <span>
               {!isAdmin
-                ? `المصروفات النثرية للوردية (${expenses.length})`
-                : `المصروفات التشغيلية (${expenses.length})`}
+                ? `المصروفات النثرية للوردية (${branchScopedExpenses.length})`
+                : `المصروفات التشغيلية (${branchScopedExpenses.length})`}
             </span>
           </button>
         </div>
@@ -606,7 +658,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                {expenses
+                {branchScopedExpenses
                   .filter((e) => {
                     const matchCategory =
                       categoryFilter === 'all' ||
@@ -897,17 +949,22 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-slate-300 font-semibold">الفرع الصادر منه:</label>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomExpBranch(!isCustomExpBranch)}
-                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                >
-                  {isCustomExpBranch ? '📋 من القائمة' : '✏️ كتابة فرع'}
-                </button>
+                <label className="text-slate-300 font-semibold">
+                  الفرع الصادر منه:
+                  {isBranchRestricted && <span className="text-amber-400 mr-1">(مقيد 🔒)</span>}
+                </label>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomExpBranch(!isCustomExpBranch)}
+                    className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                  >
+                    {isCustomExpBranch ? '📋 من القائمة' : '✏️ كتابة فرع'}
+                  </button>
+                )}
               </div>
 
-              {isCustomExpBranch ? (
+              {isAdmin && isCustomExpBranch ? (
                 <input
                   type="text"
                   value={customExpBranch}
@@ -917,11 +974,19 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 />
               ) : (
                 <select
-                  value={expBranchId}
-                  onChange={(e) => setExpBranchId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                  value={activeExpBranchId}
+                  disabled={isBranchRestricted}
+                  onChange={(e) => {
+                    const nextBrId = e.target.value;
+                    setExpBranchId(nextBrId);
+                    const nextTill = resolveBranchCashTill(nextBrId, branches, cashTills);
+                    if (nextTill) setExpChannel(nextTill.name);
+                  }}
+                  className={`w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white ${
+                    isBranchRestricted ? 'opacity-85 cursor-not-allowed border-amber-500/40' : 'cursor-pointer'
+                  }`}
                 >
-                  {branches.map((b) => (
+                  {allowedBranches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name}
                     </option>
@@ -932,17 +997,22 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-slate-300 font-semibold">جهة الصرف:</label>
-                <button
-                  type="button"
-                  onClick={() => setIsCustomExpChannel(!isCustomExpChannel)}
-                  className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                >
-                  {isCustomExpChannel ? '📋 القائمة' : '✏️ كتابة يدوية'}
-                </button>
+                <label className="text-slate-300 font-semibold">
+                  جهة الصرف:
+                  {isBranchRestricted && <span className="text-amber-400 mr-1">(صندوق الفرع تلقائياً 🔒)</span>}
+                </label>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomExpChannel(!isCustomExpChannel)}
+                    className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                  >
+                    {isCustomExpChannel ? '📋 القائمة' : '✏️ كتابة يدوية'}
+                  </button>
+                )}
               </div>
 
-              {isCustomExpChannel ? (
+              {isAdmin && isCustomExpChannel ? (
                 <input
                   type="text"
                   value={customExpChannel}
@@ -953,19 +1023,23 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
               ) : (
                 <select
                   value={expChannel}
+                  disabled={isBranchRestricted}
                   onChange={(e) => setExpChannel(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                  className={`w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white ${
+                    isBranchRestricted ? 'opacity-85 cursor-not-allowed border-amber-500/40' : 'cursor-pointer'
+                  }`}
                 >
-                  {cashTills.map((t) => (
+                  {allowedExpTills.map((t) => (
                     <option key={t.id} value={t.name}>
                       صندوق: {t.name}
                     </option>
                   ))}
-                  {bankAccounts.map((b) => (
-                    <option key={b.id} value={b.bankName}>
-                      مصرف: {b.bankName}
-                    </option>
-                  ))}
+                  {isAdmin &&
+                    bankAccounts.map((b) => (
+                      <option key={b.id} value={b.bankName}>
+                        مصرف: {b.bankName}
+                      </option>
+                    ))}
                 </select>
               )}
             </div>

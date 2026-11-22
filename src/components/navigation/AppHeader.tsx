@@ -98,6 +98,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenDailyExportHub,
   labOrdersOverdueCount = 0,
   onOpenLabOrdersModal,
+  onRequestSupervisor,
   authSession,
   onOpenAuthModal,
   onOpenEndOfDayModal,
@@ -507,22 +508,30 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* User Account / RBAC Status Badge & Switcher (No Manager Crown in Sales mode) */}
-        {onOpenAuthModal && (
+        {/* User Account / RBAC Switcher (Admin Only — Staff switching hidden from branch employees) */}
+        {isAdmin && onOpenAuthModal && (
           <button
             type="button"
             onClick={onOpenAuthModal}
-            className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
-              isAdmin
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
-                : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
-            }`}
-            title={isAdmin ? 'إدارة الحساب وتسجيل الدخول المعتمد' : 'تبديل حساب الموظف'}
+            className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
+            title="إدارة الحسابات وتبديل الموظفين (صلاحية الإدارة)"
           >
-            <span>{isAdmin ? '🛡️' : '💼'}</span>
+            <span>🛡️</span>
             <span className="max-w-[100px] truncate">
-              {isAdmin ? (authSession?.name.split(' ')[0] || 'المدير') : 'تبديل الموظف'}
+              {authSession?.name.split(' ')[0] || 'المدير'}
             </span>
+          </button>
+        )}
+
+        {!isAdmin && onRequestSupervisor && (
+          <button
+            type="button"
+            onClick={onRequestSupervisor}
+            className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-emerald-500/40"
+            title="دخول الإدارة / المحاسب برمز الأمان"
+          >
+            <span>🔐</span>
+            <span className="hidden sm:inline">دخول الإدارة</span>
           </button>
         )}
 

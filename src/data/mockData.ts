@@ -26,7 +26,8 @@ import {
   SupplyInvoice,
   OpticalCatalogSettings,
   ThermalPrinterConfig,
-  StaffChatMessage
+  StaffChatMessage,
+  PurchaseReferenceItem
 } from '../types';
 
 // Dynamic Initial Branches (Fully editable and deletable via Settings)
@@ -40,7 +41,7 @@ export const INITIAL_BRANCHES: BranchItem[] = [
     phone: '733367588',
     isMain: true,
     cashTillId: 'till-mabarzi-main',
-    customerGroupId: 'grp-retail',
+    customerGroupId: 'grp-branch-main',
     managerStaffId: 'staff-02',
     managerName: 'د. فهد عبدالجليل العبسي'
   },
@@ -52,7 +53,7 @@ export const INITIAL_BRANCHES: BranchItem[] = [
     address: 'شارع حدة - جوار المجمعات التجارية',
     phone: '770375650',
     cashTillId: 'till-mabarzi-hadda',
-    customerGroupId: 'grp-insurance-specialized',
+    customerGroupId: 'grp-branch-hadda',
     managerStaffId: 'staff-05',
     managerName: 'ماجد علي الذماري'
   },
@@ -64,7 +65,7 @@ export const INITIAL_BRANCHES: BranchItem[] = [
     address: 'شارع تعز - جولة شميلة',
     phone: '772233114',
     cashTillId: 'till-mabarzi-shamila',
-    customerGroupId: 'grp-retail'
+    customerGroupId: 'grp-branch-shamila'
   }
 ];
 
@@ -142,6 +143,33 @@ export const INITIAL_BANK_ACCOUNTS: BankAccountItem[] = [
 
 // Dynamic Initial Customer Groups (Supports branch-specific & insurance customer groups)
 export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
+  {
+    id: 'grp-branch-main',
+    name: 'عملاء المركز الرئيسي (الزبيري)',
+    branchId: 'br-mabarzi-main',
+    branchName: 'صدى للبصريات والسمعيات - المركز الرئيسي (شارع الزبيري)',
+    discountPercentage: 0,
+    isInsuranceGroup: false,
+    description: 'عملاء المركز الرئيسي بشارع الزبيري (نقدي وآجل)'
+  },
+  {
+    id: 'grp-branch-hadda',
+    name: 'عملاء فرع حدة',
+    branchId: 'br-mabarzi-hadda',
+    branchName: 'فرع حدة - صدى للبصريات',
+    discountPercentage: 0,
+    isInsuranceGroup: false,
+    description: 'عملاء فرع حدة المخصصون (نقدي وآجل)'
+  },
+  {
+    id: 'grp-branch-shamila',
+    name: 'عملاء فرع شميلة',
+    branchId: 'br-mabarzi-shamila',
+    branchName: 'فرع شميلة - صدى للبصريات والسمعيات',
+    discountPercentage: 0,
+    isInsuranceGroup: false,
+    description: 'عملاء فرع شميلة المخصصون (نقدي وآجل)'
+  },
   {
     id: 'grp-retail',
     name: 'عملاء تجزئة ونقدي',
@@ -887,6 +915,25 @@ export const INITIAL_STAFF: StaffMember[] = [
     maxAdvanceLimitYER: 100000,
     currentAdvanceBalanceYER: 0,
     active: true
+  },
+  {
+    id: 'staff-06',
+    name: 'خالد محمد الحميري',
+    role: 'sales',
+    roleLabel: 'مسؤول مبيعات وكاشير فرع شميلة',
+    profession: 'مسؤول مبيعات وبصريات',
+    hireDate: '2025-01-15',
+    branchId: 'br-mabarzi-shamila',
+    branchName: 'فرع شميلة - صدى للبصريات والسمعيات',
+    phone: '776655443',
+    salaryYER: 190000,
+    baseSalaryYER: 190000,
+    commissionPercentage: 4,
+    shift: 'دوام كامل',
+    workingHours: '9:30 ص - 9:00 م',
+    maxAdvanceLimitYER: 70000,
+    currentAdvanceBalanceYER: 0,
+    active: true
   }
 ];
 
@@ -1514,3 +1561,56 @@ export const INITIAL_STAFF_CHAT_MESSAGES: StaffChatMessage[] = [
     createdAt: '2026-11-16 10:05'
   }
 ];
+
+// Initial Purchases Reference Master Table (جدول أصناف المشتريات المرجعي - التعديل/الإضافة/الحذف للمدير فقط)
+export const INITIAL_PURCHASE_REFERENCE_ITEMS: PurchaseReferenceItem[] = [
+  {
+    id: 'pref-01',
+    itemName: 'عدسات حماية رقمية ألمانية Blue-Cut',
+    itemType: 'عدسات طبية HMC ضد الأشعة',
+    measurement: '1.61 مضغوط (قطر 70mm)',
+    category: 'عدسات طبية ورقمية',
+    createdAt: '2026-10-15'
+  },
+  {
+    id: 'pref-02',
+    itemName: 'عدسات فوتوكروميك متلونة بالشمس',
+    itemType: 'Photochromic Grey Antireflex',
+    measurement: '1.56 قياس معياري 65/70mm',
+    category: 'عدسات طبية ورقمية',
+    createdAt: '2026-10-15'
+  },
+  {
+    id: 'pref-03',
+    itemName: 'عدسات متعددة البؤر Progressive',
+    itemType: 'تصميم رقمي داخلي بدون خط',
+    measurement: '1.67 مضغوط +ADD 1.00..3.00',
+    category: 'عدسات طبية ورقمية',
+    createdAt: '2026-10-16'
+  },
+  {
+    id: 'pref-04',
+    itemName: 'شنبر تيتانيوم طبي مرن كوري',
+    itemType: 'إطار رجالي/نسائي خفيف الوزن',
+    measurement: '54-17-142 mm',
+    category: 'إطارات ونظارات شمسية',
+    createdAt: '2026-10-17'
+  },
+  {
+    id: 'pref-05',
+    itemName: 'شنبر سيليكون طبي مرن للأطفال',
+    itemType: 'إطار TR90 غير قابل للكسر',
+    measurement: '46-15-130 mm',
+    category: 'إطارات ونظارات شمسية',
+    createdAt: '2026-10-18'
+  },
+  {
+    id: 'pref-06',
+    itemName: 'بطاريات سماعات طبية ألمانية Rayovac',
+    itemType: 'بطاريات خالية من الزئبق (Zinc Air)',
+    measurement: 'مقاس 312 / 13 / 10 / 675',
+    category: 'سماعات رقمية وملحقات',
+    createdAt: '2026-10-20'
+  }
+];
+

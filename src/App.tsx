@@ -85,6 +85,7 @@ import { syncQueueService } from './services/syncQueueService';
 import { securityService, normalizeRole } from './services/securityService';
 import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
 import { filterRecordsForActiveShift } from './utils/shiftFilter';
+import { resolveEffectiveBranchId, resolveBranchCashTill } from './utils/branchIsolation';
 import {
   NetworkIssueState,
   subscribeNetworkIssues,
@@ -137,7 +138,8 @@ import {
   OpticalCatalogSettings,
   ThermalPrinterConfig,
   StaffChatMessage,
-  StaffChatReply
+  StaffChatReply,
+  PurchaseReferenceItem
 } from './types';
 
 export type TabKey = AppNavTab | 'receipt';
@@ -274,6 +276,9 @@ export default function App() {
   const [supplyInvoices, setSupplyInvoices] = useState<SupplyInvoice[]>(storageService.getSupplyInvoices());
   const [opticalCatalog, setOpticalCatalog] = useState<OpticalCatalogSettings>(storageService.getOpticalCatalog());
   const [printerSettings, setPrinterSettings] = useState<ThermalPrinterConfig>(storageService.getPrinterSettings());
+  const [purchaseReferenceItems, setPurchaseReferenceItems] = useState<PurchaseReferenceItem[]>(
+    storageService.getPurchaseReferenceItems()
+  );
 
   // Navigation & User Role State (strictly normalized to 'admin' | 'sales')
   const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
@@ -316,6 +321,34 @@ export default function App() {
   const [receiptModalInitialChannel, setReceiptModalInitialChannel] = useState<'till' | 'bank' | undefined>(undefined);
 
   const isAdmin = normalizeRole(currentUserRole) === 'admin';
+  const effectiveSalesBranchId = resolveEffectiveBranchId(
+    !isAdmin,
+    authSession.branchId,
+    selectedBranchId,
+    branches,
+    staff,
+    currentUserRole
+  );
+  const effectiveActiveBranchId = isAdmin ? selectedBranchId : effectiveSalesBranchId;
+
+  useEffect(() => {
+    if (!isAdmin && effectiveSalesBranchId && effectiveSalesBranchId !== 'all') {
+      if (selectedBranchId !== effectiveSalesBranchId) {
+        setSelectedBranchId(effectiveSalesBranchId);
+        storageService.saveBranchFilter(effectiveSalesBranchId);
+      }
+      const matchedBranch = branches.find((b) => b.id === effectiveSalesBranchId);
+      if (authSession.branchId !== effectiveSalesBranchId && matchedBranch) {
+        const nextSession: AuthUserSession = {
+          ...authSession,
+          branchId: matchedBranch.id,
+          branchName: matchedBranch.name
+        };
+        setAuthSession(nextSession);
+        storageService.saveAuthSession(nextSession);
+      }
+    }
+  }, [isAdmin, effectiveSalesBranchId, selectedBranchId, branches, authSession.branchId]);
 
   // Active-shift isolated datasets for 'sales' role (reset immediately upon End-of-Shift closure)
   const activeSalesInvoices = useMemo(
@@ -553,6 +586,10 @@ export default function App() {
             setStaffChatMessages(items);
             storageService.saveStaffChatMessages(items);
             break;
+          case 'purchaseReferenceItems':
+            setPurchaseReferenceItems(items);
+            storageService.savePurchaseReferenceItems(items);
+            break;
         }
       }
       });
@@ -640,7 +677,8 @@ export default function App() {
         bankDeposits,
         auditAlerts,
         eodReports: storageService.getEndOfDayReports(),
-        staffChat: staffChatMessages
+        staffChat: staffChatMessages,
+        purchaseReferenceItems
       });
       setCloudSyncState('synced');
       showToast(`تمت مزامنة ${count} سجل مع قاعدة البيانات المركزية بنجاح ☁️`, 'success');
@@ -1109,6 +1147,13 @@ export default function App() {
     // Record receipt voucher automatically if paid > 0
     if (newInv.paidYER > 0) {
       const voucherNowIso = new Date().toISOString();
+      const resolvedChannelDest =
+        newInv.paymentChannelType === 'حساب_مصرفي'
+          ? (newInv.bankAccountName || 'حساب بنكي')
+          : (newInv.cashTillName ||
+             resolveBranchCashTill(newInv.branchId, branches, cashTills)?.name ||
+             newInv.branchName ||
+             'صندوق الفرع');
       const newVoucher: ReceiptVoucher = {
         id: `rec-${Date.now()}`,
         voucherNumber: `RCV-2026-${Math.floor(100 + Math.random() * 900)}`,
@@ -1120,6 +1165,8 @@ export default function App() {
         category: newInv.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات',
         referenceInvoiceId: newInv.invoiceNumber,
         branchName: newInv.branchName,
+        channelType: newInv.paymentChannelType === 'حساب_مصرفي' ? 'bank' : 'till',
+        channelDestination: resolvedChannelDest,
         receivedBy: authSession.name || centerInfo.shortName || 'أمين الصندوق',
         notes: `دفعة عن فاتورة ${newInv.invoiceNumber}`
       };
@@ -1386,6 +1433,7 @@ export default function App() {
 
     // 3. Issue formal Receipt Voucher explicitly citing the original invoice number
     const voucherNowIso = new Date().toISOString();
+    const fallbackBranchTill = resolveBranchCashTill(target.branchId, branches, cashTills);
     const newVoucher: ReceiptVoucher = {
       id: `rcv-${Date.now()}`,
       voucherNumber: `RCV-2026-${Math.floor(100 + Math.random() * 900)}`,
@@ -1397,8 +1445,9 @@ export default function App() {
       category: target.isAudiologyOrder ? 'مبيعات سماعات' : 'مبيعات نظارات',
       referenceInvoiceId: target.invoiceNumber, // Explicit original invoice reference
       branchName: target.branchName,
+      channelType: channelType === 'حساب_مصرفي' ? 'bank' : 'till',
       channelDestination: channelType === 'صندوق_كاش'
-        ? (cashTills.find((t) => t.id === tillId)?.name || 'صندوق نقدي')
+        ? (cashTills.find((t) => t.id === tillId)?.name || fallbackBranchTill?.name || 'صندوق الفرع')
         : (bankAccounts.find((b) => b.id === bankId)?.bankName || 'حساب بنكي'),
       receivedBy: authSession.name || centerInfo.shortName || 'أمين الصندوق',
       notes: notes || `سداد قسط عن الفاتورة الأصلية (${target.invoiceNumber}) - المتبقي بعدها: ${newRemaining.toLocaleString('ar-YE')} ر.ي`
@@ -2009,6 +2058,44 @@ export default function App() {
     showToast(`تم حذف تصنيف المصروفات (${target?.name || ''}) وإزالته من القوائم`, 'info');
   };
 
+  // Purchase Reference Items Handlers (Admin-Only Add/Edit/Delete; All users can read & use in Supply Invoices)
+  const handleAddPurchaseRefItem = (item: PurchaseReferenceItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، إضافة أصناف المشتريات المرجعية مخصصة للمدير / المحاسب فقط', 'error');
+      return;
+    }
+    const updated = [...purchaseReferenceItems, item];
+    setPurchaseReferenceItems(updated);
+    storageService.savePurchaseReferenceItems(updated);
+    syncRelationalDoc('purchaseReferenceItems', item).catch(() => {});
+    showToast(`تمت إضافة الصنف المرجعي (${item.itemName}) بنجاح`, 'success');
+  };
+
+  const handleUpdatePurchaseRefItem = (updatedItem: PurchaseReferenceItem) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل أصناف المشتريات المرجعية مخصص للمدير / المحاسب فقط', 'error');
+      return;
+    }
+    const updated = purchaseReferenceItems.map((it) => (it.id === updatedItem.id ? updatedItem : it));
+    setPurchaseReferenceItems(updated);
+    storageService.savePurchaseReferenceItems(updated);
+    syncRelationalDoc('purchaseReferenceItems', updatedItem).catch(() => {});
+    showToast(`تم تحديث الصنف المرجعي (${updatedItem.itemName}) بنجاح`, 'success');
+  };
+
+  const handleDeletePurchaseRefItem = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، حذف أصناف المشتريات المرجعية مخصص للمدير / المحاسب فقط', 'error');
+      return;
+    }
+    const target = purchaseReferenceItems.find((it) => it.id === id);
+    const updated = purchaseReferenceItems.filter((it) => it.id !== id);
+    setPurchaseReferenceItems(updated);
+    storageService.savePurchaseReferenceItems(updated);
+    deleteCloudDoc('purchaseReferenceItems', id).catch(() => {});
+    showToast(`تم حذف الصنف المرجعي (${target?.itemName || ''}) بنجاح`, 'info');
+  };
+
   // Master Dropdown Reset & Clean Slate
   const handleResetAllDropdowns = () => {
     storageService.resetDropdownsToCleanSlate();
@@ -2018,6 +2105,7 @@ export default function App() {
     setCustomerGroups(storageService.getCustomerGroups());
     setExpenseCategories(storageService.getExpenseCategories());
     setOpticalCatalog(storageService.getOpticalCatalog());
+    setPurchaseReferenceItems(storageService.getPurchaseReferenceItems());
     showToast(`تم بنجاح تطهير وإعادة ضبط كافة القوائم المنسدلة وفق هوية ${centerInfo.name}`, 'success');
   };
 
@@ -2205,11 +2293,12 @@ export default function App() {
     showToast(`تم سداد سلفة ${targetAdv.staffName} بالكامل نقداً`, 'success');
   };
 
-  // Bank Deposits Handlers
+  // Bank Deposits & Shift Custody Clearance Handlers
   const handleAddBankDeposit = (dep: BankDepositConfirmation) => {
     const updated = [dep, ...bankDeposits];
     setBankDeposits(updated);
     storageService.saveBankDeposits(updated);
+    syncQueueService.enqueue('bank_deposit', 'create', dep);
     syncRelationalDoc('bankDeposits', dep).catch(() => {});
   };
 
@@ -2337,6 +2426,7 @@ export default function App() {
     setStaffChatMessages(storageService.getStaffChatMessages());
     setOpticalCatalog(storageService.getOpticalCatalog());
     setPrinterSettings(storageService.getPrinterSettings());
+    setPurchaseReferenceItems(storageService.getPurchaseReferenceItems());
     setShiftCutoffAt(null);
     setCurrentUserRole('admin');
     setSelectedBranchId('all');
@@ -2490,7 +2580,7 @@ export default function App() {
           currentTab={currentTab}
           center={centerInfo}
           branches={branches}
-          selectedBranchId={selectedBranchId}
+          selectedBranchId={effectiveActiveBranchId}
           onSelectBranch={handleBranchFilterChange}
           currentUserRole={isAdmin ? 'admin' : 'sales'}
           isOnline={isOnline}
@@ -2579,13 +2669,6 @@ export default function App() {
                 >
                   🌙 إغلاق الدوام
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAuthModal(true)}
-                  className="px-2.5 py-1 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 text-sky-200 border border-sky-500/30 font-bold cursor-pointer active:scale-95"
-                >
-                  🔄 تبديل الموظف
-                </button>
               </div>
             </div>
           )}
@@ -2626,7 +2709,7 @@ export default function App() {
               bankAccounts={bankAccounts}
               customerGroups={customerGroups}
               staff={staff}
-              selectedBranchId={selectedBranchId}
+              selectedBranchId={effectiveActiveBranchId}
               center={centerInfo}
               currentUserRole={isAdmin ? 'admin' : 'sales'}
               currencyConfigs={currencies}
@@ -2753,6 +2836,12 @@ export default function App() {
                   exams={isAdmin ? exams : []}
                   cashTills={cashTills}
                   bankAccounts={bankAccounts}
+                  branches={branches}
+                  selectedBranchId={effectiveActiveBranchId}
+                  purchaseReferenceItems={purchaseReferenceItems}
+                  onAddPurchaseRefItem={handleAddPurchaseRefItem}
+                  onUpdatePurchaseRefItem={handleUpdatePurchaseRefItem}
+                  onDeletePurchaseRefItem={handleDeletePurchaseRefItem}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
                   onAddSupplier={handleAddSupplier}
@@ -2764,7 +2853,7 @@ export default function App() {
                   onOpenNewLabOrder={isAdmin ? () => setShowLabOrdersModal(true) : undefined}
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
-                  activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name : undefined}
+                  activeBranchName={effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId)?.name : undefined}
                 />
               )}
 
@@ -2777,7 +2866,7 @@ export default function App() {
                   branches={branches}
                   cashTills={cashTills}
                   bankAccounts={bankAccounts}
-                  selectedBranchId={selectedBranchId}
+                  selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
                   onAddTicket={handleAddMaintenance}
@@ -2838,6 +2927,7 @@ export default function App() {
                   advances={isAdmin ? advances : activeSalesAdvances}
                   branches={branches}
                   cashTills={cashTills}
+                  selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
                   invoices={isAdmin ? invoices : activeSalesInvoices}
@@ -3026,7 +3116,7 @@ export default function App() {
             center={centerInfo}
             initialVoucher={receiptModalInitialVoucher}
             currentUserRole={isAdmin ? 'admin' : 'sales'}
-            lockedBranchId={selectedBranchId}
+            lockedBranchId={effectiveActiveBranchId}
             expenseCategories={expenseCategories}
             suppliers={suppliers}
             staff={staff}
@@ -3111,9 +3201,11 @@ export default function App() {
             supplyInvoices={supplyInvoices}
             advances={advances}
             cashTills={cashTills}
+            bankAccounts={bankAccounts}
             branches={branches}
             shiftCutoffAt={shiftCutoffAt}
             onShiftClosed={handleShiftClosed}
+            onAddBankDeposit={handleAddBankDeposit}
             onShowToast={showToast}
           />
         </Suspense>
@@ -3131,7 +3223,7 @@ export default function App() {
             onAddReply={handleAddStaffChatReply}
             authSession={authSession}
             branches={branches}
-            selectedBranchId={selectedBranchId}
+            selectedBranchId={effectiveActiveBranchId}
             invoices={isAdmin ? invoices : activeSalesInvoices}
             expenses={isAdmin ? expenses : activeSalesExpenses}
             cashTills={cashTills}
