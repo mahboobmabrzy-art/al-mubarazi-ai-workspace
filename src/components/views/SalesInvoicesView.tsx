@@ -188,9 +188,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceRecord['status']>('all');
 
-  // Role Permissions Helpers
+  // Role Permissions Helpers (Strictly 2 Roles: admin | sales)
   const isAdmin = currentUserRole === 'admin';
-  const isManager = currentUserRole === 'admin' || currentUserRole === 'branch_manager';
+  const isManager = isAdmin;
 
   // Modals
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
@@ -707,6 +707,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       id: `inv-${Date.now()}`,
       invoiceNumber: invoiceNum,
       createdAt: createdDateStr,
+      createdAtIso: now.toISOString(),
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || center.phone,
       customerGroupId: finalGroupId,
@@ -969,18 +970,20 @@ ${itemsText}
               </button>
             )}
 
-            {/* Export Accounting Data to Excel (CSV) */}
-            <button
-              id="btn-export-sales-csv"
-              type="button"
-              onClick={() => setShowExportAccountingModal(true)}
-              className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
-              title="تصدير بيانات الفواتير والمصروفات إلى ملف Excel (CSV)"
-            >
-              <span>📊</span>
-              <span className="hidden sm:inline">تصدير Excel (CSV)</span>
-              <span className="sm:hidden">تصدير</span>
-            </button>
+            {/* Export Accounting Data to Excel (CSV) - Admin Only */}
+            {isAdmin && (
+              <button
+                id="btn-export-sales-csv"
+                type="button"
+                onClick={() => setShowExportAccountingModal(true)}
+                className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                title="تصدير بيانات الفواتير والمصروفات إلى ملف Excel (CSV)"
+              >
+                <span>📊</span>
+                <span className="hidden sm:inline">تصدير Excel (CSV)</span>
+                <span className="sm:hidden">تصدير</span>
+              </button>
+            )}
 
             {/* Barcode Camera Scanner Quick Launch Button */}
             <button
@@ -1158,9 +1161,13 @@ ${itemsText}
       {filteredInvoices.length === 0 ? (
         <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
           <FileText className="w-12 h-12 text-slate-600 mx-auto" />
-          <h4 className="text-sm font-bold text-white">لا توجد فواتير مطابقة للبحث أو التصفية</h4>
+          <h4 className="text-sm font-bold text-white">
+            {!isAdmin ? 'لا توجد فواتير في الوردية النشطة حالياً' : 'لا توجد فواتير مطابقة للبحث أو التصفية'}
+          </h4>
           <p className="text-xs text-slate-500">
-            يمكنك إصدار فاتورة بيع جديدة واختيار الصندوق النقدي أو الحساب المصرفي المستلم.
+            {!isAdmin
+              ? 'الواجهة جاهزة لاستقبال مبيعات الوردية الحالية (نقداً، أقساط، آجل، أو تأمين).'
+              : 'يمكنك إصدار فاتورة بيع جديدة واختيار الصندوق النقدي أو الحساب المصرفي المستلم.'}
           </p>
           <button
             onClick={() => {
@@ -1460,23 +1467,25 @@ ${itemsText}
                     <span>السند الحراري</span>
                   </button>
 
-                  {/* Immediate Google Sheets Export */}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const res = await exportImmediateToGoogleSheets('invoice', inv);
-                        onShowToast(res.message, 'success');
-                      } catch {
-                        onShowToast('تم نسخ بيانات الفاتورة للحافظة لترحيلها لجدول جوجل بنجاح', 'info');
-                      }
-                    }}
-                    className="min-h-[38px] px-3 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                    title="تصدير فوري ومباشر إلى Google Sheets"
-                  >
-                    <span>📊</span>
-                    <span>Google Sheets</span>
-                  </button>
+                  {/* Immediate Google Sheets Export (Admin Only) */}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await exportImmediateToGoogleSheets('invoice', inv);
+                          onShowToast(res.message, 'success');
+                        } catch {
+                          onShowToast('تم نسخ بيانات الفاتورة للحافظة لترحيلها لجدول جوجل بنجاح', 'info');
+                        }
+                      }}
+                      className="min-h-[38px] px-3 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                      title="تصدير فوري ومباشر إلى Google Sheets"
+                    >
+                      <span>📊</span>
+                      <span>Google Sheets</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1526,8 +1535,9 @@ ${itemsText}
                 <input
                   type="date"
                   value={invoiceDate}
+                  disabled={!isAdmin}
                   onChange={(e) => setInvoiceDate(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500 font-bold"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500 font-bold disabled:opacity-60 disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -1562,7 +1572,7 @@ ${itemsText}
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                   : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
               }`}>
-                {isBranchRestricted ? '🔒 فرعك مقيد بالصلاحيات' : '👑 صلاحية الإدارة العامة'}
+                {isBranchRestricted ? '🔒 فرعك مقيد بالصلاحيات' : '🛡️ صلاحية الإدارة العامة'}
               </span>
             </div>
 
@@ -1910,7 +1920,7 @@ ${itemsText}
                       onClick={() => handlePasteClipboard((txt) => {
                         setCustomerPhone(txt);
                         const clean = txt.replace(/[^0-9]/g, '');
-                        if (clean.length >= 7) {
+                        if (isAdmin && clean.length >= 7) {
                           const match = invoices.find((inv) => {
                             if (!inv.customerPhone) return false;
                             const invClean = inv.customerPhone.replace(/[^0-9]/g, '');
@@ -1940,7 +1950,7 @@ ${itemsText}
                       const val = e.target.value;
                       setCustomerPhone(val);
                       const clean = val.replace(/[^0-9]/g, '');
-                      if (clean.length >= 7) {
+                      if (isAdmin && clean.length >= 7) {
                         const match = invoices.find((inv) => {
                           if (!inv.customerPhone) return false;
                           const invClean = inv.customerPhone.replace(/[^0-9]/g, '');

@@ -96,7 +96,8 @@ export const STORAGE_KEYS = {
   EOD_REPORTS: 'mabarzi_eod_reports_v2',
   OPTICAL_CATALOG: 'mabarzi_optical_catalog_v2',
   PRINTER_SETTINGS: 'mabarzi_printer_settings_v2',
-  STAFF_CHAT: 'sada_staff_chat_v2'
+  STAFF_CHAT: 'sada_staff_chat_v2',
+  SHIFT_CUTOFF_AT: 'mabarzi_shift_cutoff_at_v2'
 };
 
 // IndexedDB Dual Storage Engine
@@ -404,10 +405,12 @@ export const storageService = {
   },
 
   getUserRole(): UserRole {
-    return safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'admin');
+    const raw = safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'admin');
+    return raw === 'admin' ? 'admin' : 'sales';
   },
   saveUserRole(role: UserRole): boolean {
-    return safeSet(STORAGE_KEYS.USER_ROLE, role);
+    const normalized: UserRole = role === 'admin' ? 'admin' : 'sales';
+    return safeSet(STORAGE_KEYS.USER_ROLE, normalized);
   },
 
   getBranchFilter(): string {
@@ -506,16 +509,24 @@ export const storageService = {
       token: 'master-token-sada',
       loginTime: new Date().toISOString()
     });
-    if (session.name?.includes('المبرزي')) {
+    const normalizedRole: UserRole = session.role === 'admin' ? 'admin' : 'sales';
+    if (session.name?.includes('المبرزي') || session.role !== normalizedRole) {
       return {
         ...session,
-        name: 'المدير العام والمحاسب المالي (صدى للبصريات)'
+        role: normalizedRole,
+        name: session.name?.includes('المبرزي')
+          ? 'المدير العام والمحاسب المالي (صدى للبصريات)'
+          : session.name
       };
     }
     return session;
   },
   saveAuthSession(session: AuthUserSession): boolean {
-    return safeSet(STORAGE_KEYS.AUTH_SESSION, session);
+    const normalized: AuthUserSession = {
+      ...session,
+      role: session.role === 'admin' ? 'admin' : 'sales'
+    };
+    return safeSet(STORAGE_KEYS.AUTH_SESSION, normalized);
   },
 
   getEndOfDayReports(): EndOfDayReport[] {
@@ -528,6 +539,19 @@ export const storageService = {
     const existing = this.getEndOfDayReports();
     const updated = [report, ...existing.filter((r) => r.id !== report.id)];
     return this.saveEndOfDayReports(updated);
+  },
+
+  getShiftCutoffAt(): string | null {
+    return safeGet<string | null>(STORAGE_KEYS.SHIFT_CUTOFF_AT, null);
+  },
+  saveShiftCutoffAt(iso: string | null): boolean {
+    if (!iso) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.SHIFT_CUTOFF_AT);
+      } catch {}
+      return true;
+    }
+    return safeSet(STORAGE_KEYS.SHIFT_CUTOFF_AT, iso);
   },
 
   getOpticalCatalog(): OpticalCatalogSettings {
@@ -592,6 +616,9 @@ export const storageService = {
     safeSet(STORAGE_KEYS.LAB_ORDERS, INITIAL_LAB_ORDERS);
     safeSet(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
     safeSet(STORAGE_KEYS.STAFF_CHAT, INITIAL_STAFF_CHAT_MESSAGES);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.SHIFT_CUTOFF_AT);
+    } catch {}
     this.purgeLegacyDropdowns();
     this.clearIndexedDB();
   }

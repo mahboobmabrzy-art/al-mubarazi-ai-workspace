@@ -1,18 +1,26 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { NumericInput } from '../ui/NumericInput';
 import {
   InvoiceRecord,
   ReceiptVoucher,
   ExpenseItem,
   SupplyInvoice,
+  StaffAdvanceRecord,
+  CashTillItem,
   BranchItem,
   AuthUserSession,
   EndOfDayReport
 } from '../../types';
 import { storageService } from '../../services/storageService';
-import { syncQueueService } from '../../services/syncQueueService';
-import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import { normalizeRole } from '../../services/securityService';
+import { exportShiftClosureToGoogleSheets } from '../../services/googleSheetsService';
 import { syncRelationalDoc } from '../../services/firestoreSyncService';
+import {
+  getTodayIsoDate,
+  getRecordIsoDate,
+  isRecordInActiveShift,
+  ShiftTimestampedRecord
+} from '../../utils/shiftFilter';
 
 interface EndOfDayReportModalProps {
   isOpen: boolean;
@@ -22,7 +30,11 @@ interface EndOfDayReportModalProps {
   receipts: ReceiptVoucher[];
   expenses: ExpenseItem[];
   supplyInvoices: SupplyInvoice[];
+  advances?: StaffAdvanceRecord[];
+  cashTills?: CashTillItem[];
   branches: BranchItem[];
+  shiftCutoffAt?: string | null;
+  onShiftClosed?: (closedAtIso: string) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -34,10 +46,14 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   receipts,
   expenses,
   supplyInvoices,
+  advances = [],
+  cashTills = [],
   branches,
+  shiftCutoffAt = null,
+  onShiftClosed,
   onShowToast
 }) => {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getTodayIsoDate();
   const [reportDate, setReportDate] = useState<string>(todayStr);
 
   // Cash drawer opening balance and actual physical count
@@ -46,48 +62,81 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   const [cashierNotes, setCashierNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [savedReport, setSavedReport] = useState<EndOfDayReport | null>(null);
+  const [closureMeta, setClosureMeta] = useState<{
+    totalExported: number;
+    invoices: number;
+    receipts: number;
+    expenses: number;
+    advances: number;
+    supplyInvoices: number;
+    syncedToApi: boolean;
+  } | null>(null);
 
   // Restrict to cashier's branch if role is 'sales'
-  const isBranchRestricted = currentSession.role === 'sales';
+  const isBranchRestricted = normalizeRole(currentSession.role) !== 'admin';
   const defaultBranchId = isBranchRestricted ? currentSession.branchId : 'all';
   const [selectedBranchId, setSelectedBranchId] = useState<string>(defaultBranchId);
 
-  // Filter entities by date and branch
+  useEffect(() => {
+    if (!isOpen) return;
+    setSavedReport(null);
+    setClosureMeta(null);
+    if (isBranchRestricted) {
+      setReportDate(todayStr);
+      setSelectedBranchId(currentSession.branchId || 'all');
+    }
+  }, [isOpen, isBranchRestricted, currentSession.branchId, todayStr]);
+
+  const matchShiftOrDate = (rec: ShiftTimestampedRecord, fallbackDate?: string): boolean => {
+    if (reportDate === todayStr && (shiftCutoffAt || isBranchRestricted)) {
+      return isRecordInActiveShift(rec, shiftCutoffAt, todayStr);
+    }
+    const recDate = getRecordIsoDate(rec) || (fallbackDate || '').slice(0, 10);
+    return !reportDate || recDate === reportDate;
+  };
+
+  // Filter entities by active shift / date and branch
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
-      const invDate = (inv.createdAt || '').slice(0, 10);
-      const matchDate = !reportDate || invDate === reportDate;
+      const matchDate = matchShiftOrDate(inv, inv.createdAt);
       const matchBranch = selectedBranchId === 'all' || inv.branchId === selectedBranchId;
       return matchDate && matchBranch;
     });
-  }, [invoices, reportDate, selectedBranchId]);
+  }, [invoices, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId]);
 
   const filteredReceipts = useMemo(() => {
     return receipts.filter((rec) => {
-      const recDate = (rec.date || '').slice(0, 10);
-      const matchDate = !reportDate || recDate === reportDate;
-      const matchBranch = selectedBranchId === 'all' || rec.branchName === branches.find(b => b.id === selectedBranchId)?.name;
+      const matchDate = matchShiftOrDate(rec, rec.date);
+      const matchBranch = selectedBranchId === 'all' || rec.branchName === branches.find((b) => b.id === selectedBranchId)?.name;
       return matchDate && matchBranch;
     });
-  }, [receipts, reportDate, selectedBranchId, branches]);
+  }, [receipts, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, branches]);
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      const expDate = (exp.date || '').slice(0, 10);
-      const matchDate = !reportDate || expDate === reportDate;
+      const matchDate = matchShiftOrDate(exp, exp.date);
       const matchBranch = selectedBranchId === 'all' || exp.branchId === selectedBranchId;
       return matchDate && matchBranch;
     });
-  }, [expenses, reportDate, selectedBranchId]);
+  }, [expenses, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId]);
+
+  const filteredAdvances = useMemo(() => {
+    return advances.filter((adv) => {
+      const matchDate = matchShiftOrDate(adv, adv.date);
+      if (!matchDate) return false;
+      if (selectedBranchId === 'all' || cashTills.length === 0) return true;
+      const till = cashTills.find((t) => t.id === adv.paidFromCashTillId);
+      return !till || till.branchId === selectedBranchId;
+    });
+  }, [advances, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, cashTills]);
 
   const filteredSupplies = useMemo(() => {
     return supplyInvoices.filter((sup) => {
-      const supDate = (sup.date || '').slice(0, 10);
-      const matchDate = !reportDate || supDate === reportDate;
-      const matchBranch = selectedBranchId === 'all' || sup.branchName === branches.find(b => b.id === selectedBranchId)?.name;
+      const matchDate = matchShiftOrDate(sup, sup.date);
+      const matchBranch = selectedBranchId === 'all' || sup.branchName === branches.find((b) => b.id === selectedBranchId)?.name;
       return matchDate && matchBranch;
     });
-  }, [supplyInvoices, reportDate, selectedBranchId, branches]);
+  }, [supplyInvoices, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, branches]);
 
   // 1. Sales Calculations
   const totalSalesYER = useMemo(() => {
@@ -127,6 +176,10 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     return filteredExpenses.reduce((sum, e) => sum + (e.amountYER || 0), 0);
   }, [filteredExpenses]);
 
+  const advancesPaidYER = useMemo(() => {
+    return filteredAdvances.reduce((sum, a) => sum + (a.amountYER || 0), 0);
+  }, [filteredAdvances]);
+
   // 3. Purchases & Supplier Obligations
   const supplyPurchasesYER = useMemo(() => {
     return filteredSupplies.reduce((sum, s) => sum + (s.totalAmountYER || 0), 0);
@@ -142,8 +195,8 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
   // Net Cash Inflow/Outflow for the Drawer today
   // Inflows: Cash from invoices + Receipts collected
-  // Outflows: Operational expenses paid from cash + Supply purchases paid in cash
-  const netCashFlowYER = (cashSalesYER + receiptsCollectedYER) - expensesPaidYER;
+  // Outflows: Operational expenses + Staff personal advances paid from cash
+  const netCashFlowYER = (cashSalesYER + receiptsCollectedYER) - expensesPaidYER - advancesPaidYER;
 
   // Expected Cash Drawer Balance = Opening + Net Cash Flow
   const expectedDrawerCashYER = openingBalanceYER + netCashFlowYER;
@@ -161,9 +214,10 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Handle Save and Sync End of Day
+  // Handle Save, Batch Export to Google Sheets, and Shift Reset
   const handleSaveAndSync = async () => {
     setIsSubmitting(true);
+    const closedAtIso = new Date().toISOString();
     const reportNum = `EOD-${reportDate.replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
     const effectiveActualCash = actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER;
 
@@ -185,6 +239,8 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       receiptsCount: filteredReceipts.length,
       expensesPaidYER,
       expensesCount: filteredExpenses.length,
+      advancesPaidYER,
+      advancesCount: filteredAdvances.length,
       netCashFlowYER,
       supplyPurchasesYER,
       supplyPaidYER,
@@ -193,34 +249,76 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       expectedDrawerCashYER,
       actualCountedCashYER: effectiveActualCash,
       cashVarianceYER: effectiveActualCash - expectedDrawerCashYER,
-      varianceStatus: effectiveActualCash === expectedDrawerCashYER ? 'مطابق تماماً' : (effectiveActualCash < expectedDrawerCashYER ? 'عجز نقدي' : 'فائض نقدي'),
+      varianceStatus:
+        effectiveActualCash === expectedDrawerCashYER
+          ? 'مطابق تماماً'
+          : effectiveActualCash < expectedDrawerCashYER
+          ? 'عجز نقدي'
+          : 'فائض نقدي',
       notes: cashierNotes.trim() || undefined,
       syncedToGoogleSheets: false,
+      closedAtIso,
       createdAt: new Date().toLocaleString('ar-YE')
     };
 
-    // Save locally to storage
+    // Save locally and to Cloud Firestore before batch Google Sheets push
     storageService.addEndOfDayReport(report);
-
-    // Sync to Cloud Firestore relational database
     syncRelationalDoc('eodReports', report).catch(() => {});
 
-    // Queue for Google Sheets Sync
-    syncQueueService.enqueue('eod_report', 'create', report);
+    let closureRes = {
+      syncedToApi: false,
+      exportedCounts: {
+        invoices: filteredInvoices.length,
+        receipts: filteredReceipts.length,
+        expenses: filteredExpenses.length,
+        advances: filteredAdvances.length,
+        supplyInvoices: filteredSupplies.length,
+        total:
+          filteredInvoices.length +
+          filteredReceipts.length +
+          filteredExpenses.length +
+          filteredAdvances.length +
+          filteredSupplies.length
+      },
+      queuedCount: 0,
+      message: 'تم إغلاق الدوام وحفظ التقرير بنجاح'
+    };
 
-    // Immediate attempt to export to Google Sheets
     try {
-      const res = await exportImmediateToGoogleSheets('eod_report', report);
-      report.syncedToGoogleSheets = true;
-      report.syncedAt = new Date().toISOString();
+      closureRes = await exportShiftClosureToGoogleSheets({
+        invoices: filteredInvoices,
+        receipts: filteredReceipts,
+        expenses: filteredExpenses,
+        advances: filteredAdvances,
+        supplyInvoices: filteredSupplies,
+        eodReport: report
+      });
+      report.syncedToGoogleSheets = closureRes.syncedToApi;
+      if (closureRes.syncedToApi) {
+        report.syncedAt = new Date().toISOString();
+      }
       storageService.addEndOfDayReport(report);
-      onShowToast(`تم ترحيل إغلاق نهاية الدوام (${report.reportNumber}) إلى Google Sheets بنجاح!`, 'success');
+      syncRelationalDoc('eodReports', report).catch(() => {});
     } catch {
-      onShowToast(`تم حفظ تقرير الإغلاق (${report.reportNumber}) محلياً وجدولته للمزامنة التلقائية مع Google Sheets`, 'info');
+      closureRes.syncedToApi = false;
     }
 
+    // Automatically reset active shift window for next shift/day
+    storageService.saveShiftCutoffAt(closedAtIso);
+    onShiftClosed?.(closedAtIso);
+
+    setClosureMeta({
+      totalExported: closureRes.exportedCounts.total,
+      invoices: closureRes.exportedCounts.invoices,
+      receipts: closureRes.exportedCounts.receipts,
+      expenses: closureRes.exportedCounts.expenses,
+      advances: closureRes.exportedCounts.advances,
+      supplyInvoices: closureRes.exportedCounts.supplyInvoices,
+      syncedToApi: closureRes.syncedToApi
+    });
     setSavedReport(report);
     setIsSubmitting(false);
+    onShowToast(closureRes.message, closureRes.syncedToApi ? 'success' : 'info');
   };
 
   // WhatsApp Share Handler
@@ -247,10 +345,11 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 • مبيعات الأقساط: ${installmentsSalesYER.toLocaleString()} ر.ي
 
 ━━━━━━━━━━━━━━━━━
-💰 *المقبوضات والمصروفات:*
+💰 *المقبوضات والمصروفات والسلف:*
 • سندات القبض المحصلة: ${receiptsCollectedYER.toLocaleString()} ر.ي (${filteredReceipts.length} سند)
-• المصروفات التشغيلية: ${expensesPaidYER.toLocaleString()} ر.ي (${filteredExpenses.length} سند)
-• صافي التدفق النقدي اليومي: ${netCashFlowYER.toLocaleString()} ر.ي
+• المصروفات التشغيلية: ${expensesPaidYER.toLocaleString()} ر.ي (${filteredExpenses.length} بند)
+• السلف الشخصية للموظفين: ${advancesPaidYER.toLocaleString()} ر.ي (${filteredAdvances.length} سلفة)
+• صافي التدفق النقدي للوردية: ${netCashFlowYER.toLocaleString()} ر.ي
 
 ━━━━━━━━━━━━━━━━━
 🚚 *المشتريات والتزامات الموردين:*
@@ -317,12 +416,17 @@ _تم الاعتماد والترحيل بنجاح_`;
           {/* Header Controls: Date & Branch Selection */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-950/70 rounded-2xl border border-slate-800">
             <div>
-              <label className="block text-slate-400 font-bold mb-1">تاريخ نهاية الوردية / اليوم:</label>
+              <label className="block text-slate-400 font-bold mb-1">
+                تاريخ نهاية الوردية / اليوم: {isBranchRestricted && <span className="text-amber-400">(اليوم 🔒)</span>}
+              </label>
               <input
                 type="date"
-                value={reportDate}
+                value={isBranchRestricted ? todayStr : reportDate}
+                disabled={isBranchRestricted}
                 onChange={(e) => setReportDate(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
+                className={`w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500 ${
+                  isBranchRestricted ? 'opacity-70 cursor-not-allowed' : ''
+                }`}
               />
             </div>
 
@@ -396,19 +500,19 @@ _تم الاعتماد والترحيل بنجاح_`;
             </div>
           </div>
 
-          {/* Section 2: Receipts, Expenses & Net Cash Flow */}
+          {/* Section 2: Receipts, Expenses, Advances & Net Cash Flow */}
           <div className="p-3.5 bg-slate-950/50 rounded-2xl border border-slate-800 space-y-2">
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-1.5">
               <span className="font-bold text-emerald-400 flex items-center gap-1.5 text-xs">
                 <span>💰</span>
-                <span>2. المقبوضات والمصروفات وصافي التدفق:</span>
+                <span>2. المقبوضات والمصروفات والسلف وصافي التدفق:</span>
               </span>
               <span className="text-[10px] font-mono text-slate-400">
-                سندات قبض: {filteredReceipts.length} • سندات صرف: {filteredExpenses.length}
+                قبض: {filteredReceipts.length} • مصروف: {filteredExpenses.length} • سلف: {filteredAdvances.length}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
               <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
                 <span className="text-[10px] text-slate-400 block">سندات القبض المحصلة</span>
                 <span className="text-xs font-mono font-black text-emerald-400">
@@ -423,8 +527,15 @@ _تم الاعتماد والترحيل بنجاح_`;
                 </span>
               </div>
 
-              <div className="p-2 bg-slate-900 rounded-xl border border-slate-800 col-span-2 sm:col-span-1">
-                <span className="text-[10px] text-slate-400 block">صافي التدفق اليومي</span>
+              <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
+                <span className="text-[10px] text-slate-400 block">سلف الموظفين</span>
+                <span className="text-xs font-mono font-black text-amber-400">
+                  {advancesPaidYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+
+              <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
+                <span className="text-[10px] text-slate-400 block">صافي التدفق للوردية</span>
                 <span className={`text-xs font-mono font-black ${netCashFlowYER >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {netCashFlowYER.toLocaleString()} ر.ي
                 </span>
@@ -537,14 +648,16 @@ _تم الاعتماد والترحيل بنجاح_`;
           {savedReport && (
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-2xl space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-emerald-300">
-                <span>✅ تم اعتماد وترحيل التقرير رقم: {savedReport.reportNumber}</span>
+                <span>✅ تم إغلاق الدوام وترحيل التقرير رقم: {savedReport.reportNumber}</span>
                 <span className="font-mono text-[10px]">{savedReport.createdAt}</span>
               </div>
-              <p className="text-[11px] text-slate-300">
-                تم حفظ التقرير في قاعدة البيانات المحلية وجدولته للمزامنة مع Google Sheets ورقة [إغلاق_نهاية_الدوام].
+              <p className="text-[11px] text-slate-200 leading-relaxed">
+                {closureMeta?.syncedToApi
+                  ? `تم الترحيل الفوري إلى Google Sheets (${closureMeta.totalExported} حركة: ${closureMeta.invoices} فاتورة، ${closureMeta.receipts} سند قبض، ${closureMeta.expenses} مصروف، ${closureMeta.advances} سلفة، ${closureMeta.supplyInvoices} مشتريات) وتصفير واجهة موظف المبيعات لبدء يوم/وردية جديدة.`
+                  : `تم إغلاق الوردية وتصفير واجهة المبيعات فوراً، وجدولة ${closureMeta?.totalExported ?? 0} حركة مع ملخص الإغلاق في طابور المزامنة الآلية لـ Google Sheets مع بقاء الأرشيف كاملاً لدى الإدارة.`}
               </p>
               <div className="flex items-center gap-2 pt-1">
-                {currentSession.role !== 'sales' && (
+                {!isBranchRestricted && (
                   <button
                     type="button"
                     onClick={handleShareWhatsApp}
@@ -576,9 +689,9 @@ _تم الاعتماد والترحيل بنجاح_`;
               className="flex-1 py-3 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-500 hover:to-sky-500 text-white font-black rounded-2xl shadow-xl transition cursor-pointer text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50"
             >
               <span>🌙</span>
-              <span>{isSubmitting ? 'جاري الترحيل...' : 'إغلاق وترحيل نهاية الدوام ومزامنة Google Sheets'}</span>
+              <span>{isSubmitting ? 'جاري الإغلاق والترحيل...' : 'إغلاق الدوام وترحيل الحركات وتصفير الواجهة'}</span>
             </button>
-          ) : currentSession.role !== 'sales' ? (
+          ) : !isBranchRestricted ? (
             <button
               type="button"
               onClick={handleShareWhatsApp}

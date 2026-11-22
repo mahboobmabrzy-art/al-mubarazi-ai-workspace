@@ -34,103 +34,64 @@ export interface RolePermissionRule {
   canExportFinancials: boolean;
 }
 
+export const normalizeRole = (role: UserRole): 'admin' | 'sales' =>
+  role === 'admin' ? 'admin' : 'sales';
+
+const ADMIN_PERMISSIONS: RolePermissionRule = {
+  canAccessDashboard: true,
+  canAccessSales: true,
+  canAccessInsurance: true,
+  canAccessCustomers: true,
+  canAccessSuppliers: true,
+  canAccessExpenses: true,
+  canAccessBranches: true,
+  canAccessStaff: true,
+  canAccessSettings: true,
+  canDeleteInvoices: true,
+  canEditInvoices: true,
+  canEditFinancials: true,
+  canDeleteExpenses: true,
+  canSendWhatsApp: true,
+  canDeleteBranches: true,
+  canDeleteTills: true,
+  canDeleteBanks: true,
+  canDeleteProducts: true,
+  canEditBranches: true,
+  canEditBanks: true,
+  canResetData: true,
+  canExportFinancials: true
+};
+
+const SALES_PERMISSIONS: RolePermissionRule = {
+  canAccessDashboard: false,
+  canAccessSales: true,
+  canAccessInsurance: false,
+  canAccessCustomers: false,
+  canAccessSuppliers: true, // Restricted inside SuppliersView strictly to daily lens/frame purchase entry
+  canAccessExpenses: true, // Restricted inside ExpensesWorkshopView strictly to daily operational expense entry
+  canAccessBranches: false,
+  canAccessStaff: true, // Restricted inside StaffAttendanceAdvancesView strictly to daily personal advances entry
+  canAccessSettings: false,
+  canDeleteInvoices: false,
+  canEditInvoices: false,
+  canEditFinancials: false,
+  canDeleteExpenses: false,
+  canSendWhatsApp: false,
+  canDeleteBranches: false,
+  canDeleteTills: false,
+  canDeleteBanks: false,
+  canDeleteProducts: false,
+  canEditBranches: false,
+  canEditBanks: false,
+  canResetData: false,
+  canExportFinancials: false
+};
+
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissionRule> = {
-  admin: {
-    canAccessDashboard: true,
-    canAccessSales: true,
-    canAccessInsurance: true,
-    canAccessCustomers: true,
-    canAccessSuppliers: true,
-    canAccessExpenses: true,
-    canAccessBranches: true,
-    canAccessStaff: true,
-    canAccessSettings: true,
-    canDeleteInvoices: true,
-    canEditInvoices: true,
-    canEditFinancials: true,
-    canDeleteExpenses: true,
-    canSendWhatsApp: true,
-    canDeleteBranches: true,
-    canDeleteTills: true,
-    canDeleteBanks: true,
-    canDeleteProducts: true,
-    canEditBranches: true,
-    canEditBanks: true,
-    canResetData: true,
-    canExportFinancials: true
-  },
-  branch_manager: {
-    canAccessDashboard: true,
-    canAccessSales: true,
-    canAccessInsurance: true,
-    canAccessCustomers: true,
-    canAccessSuppliers: true,
-    canAccessExpenses: true,
-    canAccessBranches: true,
-    canAccessStaff: true,
-    canAccessSettings: false,
-    canDeleteInvoices: false,
-    canEditInvoices: false,
-    canEditFinancials: false,
-    canDeleteExpenses: false,
-    canSendWhatsApp: true,
-    canDeleteBranches: false,
-    canDeleteTills: false,
-    canDeleteBanks: false,
-    canDeleteProducts: false,
-    canEditBranches: false,
-    canEditBanks: false,
-    canResetData: false,
-    canExportFinancials: true
-  },
-  sales: {
-    canAccessDashboard: false,
-    canAccessSales: true,
-    canAccessInsurance: true,
-    canAccessCustomers: true,
-    canAccessSuppliers: false,
-    canAccessExpenses: true,
-    canAccessBranches: false,
-    canAccessStaff: false,
-    canAccessSettings: false,
-    canDeleteInvoices: false,
-    canEditInvoices: false,
-    canEditFinancials: false,
-    canDeleteExpenses: false,
-    canSendWhatsApp: false,
-    canDeleteBranches: false,
-    canDeleteTills: false,
-    canDeleteBanks: false,
-    canDeleteProducts: false,
-    canEditBranches: false,
-    canEditBanks: false,
-    canResetData: false,
-    canExportFinancials: false
-  },
-  technician: {
-    canAccessDashboard: false,
-    canAccessSales: true,
-    canAccessInsurance: false,
-    canAccessCustomers: true,
-    canAccessSuppliers: false,
-    canAccessExpenses: true,
-    canAccessBranches: false,
-    canAccessStaff: false,
-    canAccessSettings: false,
-    canDeleteInvoices: false,
-    canEditInvoices: false,
-    canEditFinancials: false,
-    canDeleteExpenses: false,
-    canSendWhatsApp: true,
-    canDeleteBranches: false,
-    canDeleteTills: false,
-    canDeleteBanks: false,
-    canDeleteProducts: false,
-    canEditBranches: false,
-    canEditBanks: false,
-    canResetData: false,
-    canExportFinancials: false
-  }
+  admin: ADMIN_PERMISSIONS,
+  branch_manager: SALES_PERMISSIONS,
+  sales: SALES_PERMISSIONS,
+  technician: SALES_PERMISSIONS
 };
 
 export const securityService = {
@@ -174,34 +135,35 @@ export const securityService = {
    * Check permissions for role
    */
   can(role: UserRole, action: keyof RolePermissionRule): boolean {
-    return !!ROLE_PERMISSIONS[role]?.[action];
+    return !!ROLE_PERMISSIONS[normalizeRole(role)]?.[action];
   },
 
   /**
    * Check if role can access tab
    */
   canAccessTab(role: UserRole, tabId: string): boolean {
+    const rule = ROLE_PERMISSIONS[normalizeRole(role)];
     switch (tabId) {
       case 'dashboard':
-        return ROLE_PERMISSIONS[role].canAccessDashboard;
+        return rule.canAccessDashboard;
       case 'sales':
-        return ROLE_PERMISSIONS[role].canAccessSales;
+        return rule.canAccessSales;
       case 'insurance':
-        return ROLE_PERMISSIONS[role].canAccessInsurance;
+        return rule.canAccessInsurance;
       case 'customers':
-        return ROLE_PERMISSIONS[role].canAccessCustomers;
+        return rule.canAccessCustomers;
       case 'suppliers':
-        return ROLE_PERMISSIONS[role].canAccessSuppliers;
+        return rule.canAccessSuppliers;
       case 'expenses':
-        return ROLE_PERMISSIONS[role].canAccessExpenses;
+        return rule.canAccessExpenses;
       case 'branches':
-        return ROLE_PERMISSIONS[role].canAccessBranches;
+        return rule.canAccessBranches;
       case 'staff':
-        return ROLE_PERMISSIONS[role].canAccessStaff;
+        return rule.canAccessStaff;
       case 'settings':
-        return ROLE_PERMISSIONS[role].canAccessSettings;
+        return rule.canAccessSettings;
       default:
-        return true;
+        return false;
     }
   },
 

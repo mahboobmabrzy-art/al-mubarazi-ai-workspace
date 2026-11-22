@@ -17,6 +17,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { AppNavTab, UserRole, CenterInfo, AuthUserSession } from '../../types';
+import { normalizeRole } from '../../services/securityService';
 
 interface SidebarProps {
   currentTab: AppNavTab;
@@ -49,13 +50,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   authSession,
   onOpenAuthModal
 }) => {
-  // Navigation tabs definitions
+  const effectiveRole = normalizeRole(currentUserRole);
+  const isAdmin = effectiveRole === 'admin';
+
+  // Navigation tabs definitions strictly scoped for admin vs sales
   const NAV_ITEMS: {
     id: AppNavTab;
     label: string;
     englishKey: string;
     icon: React.ReactNode;
-    roles: UserRole[];
+    roles: ('admin' | 'sales')[];
     badge?: string;
   }[] = [
     {
@@ -63,35 +67,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'المبيعات والفواتير',
       englishKey: 'Invoices & Sales',
       icon: <Receipt className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin', 'sales']
     },
     {
       id: 'suppliers',
-      label: 'الموردون والمشتريات',
-      englishKey: 'Suppliers Management',
+      label: isAdmin ? 'الموردون والمشتريات' : 'مشتريات عدسات وإطارات',
+      englishKey: 'Suppliers & Purchases',
       icon: <Truck className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
+      roles: ['admin', 'sales']
     },
     {
       id: 'expenses',
-      label: 'المصروفات',
+      label: isAdmin ? 'المصروفات' : 'المصروفات التشغيلية',
       englishKey: 'Expenses',
       icon: <Wrench className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager', 'sales', 'technician']
+      roles: ['admin', 'sales']
     },
     {
       id: 'dashboard',
       label: 'لوحة التحكم',
       englishKey: 'Control Dashboard',
       icon: <LayoutDashboard className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
+      roles: ['admin']
     },
     {
       id: 'staff',
-      label: 'الموظفون والحضور والغياب',
-      englishKey: 'Staff & Attendance',
+      label: isAdmin ? 'الموظفون والحضور والغياب' : 'سلف الموظفين',
+      englishKey: 'Staff & Advances',
       icon: <Users className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'branch_manager']
+      roles: ['admin', 'sales']
     },
     {
       id: 'settings',
@@ -103,14 +107,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const filteredNavItems = NAV_ITEMS.filter((item) =>
-    item.roles.includes(currentUserRole)
+    item.roles.includes(effectiveRole)
   );
 
-  const roleLabels: Record<UserRole, { title: string; color: string }> = {
-    admin: { title: 'مدير عام ومحاسب', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
-    branch_manager: { title: 'مدير فرع', color: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
-    sales: { title: 'موظف مبيعات', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
-    technician: { title: 'فني ورشة وفاحص', color: 'bg-purple-500/15 text-purple-400 border-purple-500/30' }
+  const roleLabels: Record<'admin' | 'sales', { title: string; color: string }> = {
+    admin: { title: 'المدير / المحاسب', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
+    sales: { title: 'موظف المبيعات', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30' }
   };
 
   return (
@@ -190,13 +192,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   الصلاحية الحالية:
                 </span>
                 <span
-                  className={`text-[9.5px] px-2 py-0.5 rounded-md font-bold border ${roleLabels[currentUserRole].color}`}
+                  className={`text-[9.5px] px-2 py-0.5 rounded-md font-bold border ${roleLabels[effectiveRole].color}`}
                 >
-                  {roleLabels[currentUserRole].title}
+                  {isAdmin ? '🛡️ ' : '💼 '}
+                  {roleLabels[effectiveRole].title}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span className="truncate font-bold">{authSession?.name || 'المدير العام (صدى للبصريات)'}</span>
+                <span className="truncate font-bold">{authSession?.name || (isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات')}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">متصل</span>
               </div>
               {authSession?.email && (
@@ -213,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className="w-full mt-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 transition cursor-pointer"
                 >
-                  🔐 تبديل الحساب / تسجيل الدخول
+                  {isAdmin ? '🔐 تبديل الحساب / تسجيل الدخول' : '🔄 تبديل الموظف'}
                 </button>
               )}
             </div>
@@ -257,40 +260,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        {/* Footer Area: Role Switcher & Support Links */}
+        {/* Footer Area: Role Switcher (Admin Only) & Support Links */}
         <div className="p-3 border-t border-slate-800/80 bg-slate-950/40">
           {(!isCollapsed || isMobileOpen) ? (
             <div className="space-y-2.5">
-              {/* Quick Role Switcher */}
-              <div className="space-y-1">
-                <label className="text-[10px] text-slate-400 block font-semibold">
-                  تبديل الصلاحية للمعاينة:
-                </label>
-                <div className="grid grid-cols-2 gap-1 text-[10px]">
-                  {(['admin', 'branch_manager', 'sales', 'technician'] as UserRole[]).map((r) => (
-                    <button
-                      key={r}
-                      onClick={() => onChangeUserRole(r)}
-                      className={`py-1 px-1.5 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
-                        currentUserRole === r
-                          ? 'bg-sky-600 border-sky-500 text-white shadow-sm'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {r === 'admin'
-                        ? 'مدير عام'
-                        : r === 'branch_manager'
-                        ? 'مدير فرع'
-                        : r === 'sales'
-                        ? 'مبيعات'
-                        : 'فني ورشة'}
-                    </button>
-                  ))}
+              {/* Quick Role Switcher - STRICTLY Admin Only */}
+              {isAdmin && (
+                <div className="space-y-1">
+                  <label className="text-[10px] text-slate-400 block font-semibold">
+                    تبديل الصلاحية للمعاينة:
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 text-[10px]">
+                    {(['admin', 'sales'] as const).map((r) => (
+                      <button
+                        key={r}
+                        onClick={() => onChangeUserRole(r)}
+                        className={`py-1 px-1.5 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
+                          effectiveRole === r
+                            ? 'bg-sky-600 border-sky-500 text-white shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {r === 'admin' ? 'المدير / المحاسب' : 'موظف المبيعات'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Smart Audit Alerts Button */}
-              {onOpenAuditModal && (
+              {/* Smart Audit Alerts Button - Admin Only */}
+              {isAdmin && onOpenAuditModal && (
                 <button
                   onClick={onOpenAuditModal}
                   className="w-full py-1.5 px-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-300 text-xs font-bold flex items-center justify-between transition cursor-pointer"
@@ -317,7 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Phone className="w-3 h-3 text-sky-400" />
                   <span className="font-mono text-[10px]">{center.phone}</span>
                 </a>
-                {currentUserRole !== 'sales' && (
+                {isAdmin && (
                   <a
                     href={`https://wa.me/${(center.whatsapp || '967770375650').replace(/[^0-9]/g, '')}`}
                     target="_blank"
@@ -333,13 +332,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <button
-                onClick={() => onSelectTab('settings')}
-                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-                title="الإعدادات والصلاحيات"
-              >
-                <UserCheck className="w-4 h-4 text-sky-400" />
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => onSelectTab('settings')}
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                  title="الإعدادات والصلاحيات"
+                >
+                  <UserCheck className="w-4 h-4 text-sky-400" />
+                </button>
+              )}
             </div>
           )}
         </div>

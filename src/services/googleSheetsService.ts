@@ -15,7 +15,15 @@ import {
   User
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { InvoiceRecord, ReceiptVoucher, BranchItem, ExpenseItem } from '../types';
+import {
+  InvoiceRecord,
+  ReceiptVoucher,
+  BranchItem,
+  ExpenseItem,
+  StaffAdvanceRecord,
+  SupplyInvoice,
+  EndOfDayReport
+} from '../types';
 import { SyncQueueItem, syncQueueService } from './syncQueueService';
 import { fetchWithTimeout } from './networkResilienceService';
 
@@ -508,7 +516,7 @@ export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
  * تصدير فوري ومباشر لعنصر محدد إلى Google Sheets مع ضمان النسخ والتسجيل
  */
 export async function exportImmediateToGoogleSheets(
-  entity: 'invoice' | 'receipt' | 'expense' | 'supply_invoice' | 'staff' | 'eod_report',
+  entity: 'invoice' | 'receipt' | 'expense' | 'supply_invoice' | 'staff' | 'advance' | 'eod_report',
   data: any
 ): Promise<{ success: boolean; message: string; method: 'api' | 'clipboard' }> {
   try {
@@ -580,6 +588,17 @@ export async function exportImmediateToGoogleSheets(
           data.commissionPercentage ? `${data.commissionPercentage}%` : '0%',
           data.phone || '',
           data.shift || ''
+        ];
+      } else if (entity === 'advance') {
+        sheetName = 'السلف_والمسحوبات';
+        rowValues = [
+          data.id || '',
+          data.date || new Date().toISOString().slice(0, 10),
+          data.staffName || '',
+          data.amountYER || 0,
+          data.type || 'سلفة شخصية',
+          data.monthlyDeductionYER || 0,
+          data.repaymentStatus || 'قيد الخصم'
         ];
       } else if (entity === 'eod_report') {
         sheetName = 'إغلاق_نهاية_الدوام';
@@ -709,5 +728,199 @@ export async function exportAllDataToGoogleSheets(
     success: true,
     syncedCount: totalCount,
     message: `تم تصدير ${totalCount} سجلاً بنجاح إلى جدول جوجل المركزي`
+  };
+}
+
+/**
+ * ترحيل وإغلاق كافة حركات الوردية / اليوم دفعة واحدة إلى Google Sheets مع ضمان الجدولة عند عدم توفر اتصال
+ */
+export async function exportShiftClosureToGoogleSheets(payload: {
+  invoices: InvoiceRecord[];
+  receipts: ReceiptVoucher[];
+  expenses: ExpenseItem[];
+  advances: StaffAdvanceRecord[];
+  supplyInvoices: SupplyInvoice[];
+  eodReport: EndOfDayReport;
+}): Promise<{
+  syncedToApi: boolean;
+  exportedCounts: {
+    invoices: number;
+    receipts: number;
+    expenses: number;
+    advances: number;
+    supplyInvoices: number;
+    total: number;
+  };
+  queuedCount: number;
+  message: string;
+}> {
+  const { invoices, receipts, expenses, advances, supplyInvoices, eodReport } = payload;
+  const token = await getAccessToken();
+
+  let syncedInvoices = 0;
+  let syncedReceipts = 0;
+  let syncedExpenses = 0;
+  let syncedAdvances = 0;
+  let syncedSupplies = 0;
+  let queuedCount = 0;
+
+  const tryPushOrQueue = async (
+    entity: SyncQueueItem['entity'],
+    sheetName: string,
+    rowValues: (string | number)[],
+    rawRecord: any
+  ): Promise<boolean> => {
+    if (token && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        await appendRowToSheet(sheetName, rowValues);
+        return true;
+      } catch {
+        syncQueueService.enqueue(entity, 'create', rawRecord);
+        queuedCount++;
+        return false;
+      }
+    } else {
+      syncQueueService.enqueue(entity, 'create', rawRecord);
+      queuedCount++;
+      return false;
+    }
+  };
+
+  for (const inv of invoices) {
+    const ok = await tryPushOrQueue(
+      'invoice',
+      'الفواتير',
+      [
+        inv.invoiceNumber || inv.id,
+        inv.createdAt || eodReport.date,
+        inv.customerName || 'عميل نقدي',
+        inv.customerPhone || '',
+        inv.branchName || eodReport.branchName,
+        inv.paymentTerm || 'نقداً',
+        inv.totalYER || 0,
+        inv.paidYER || 0,
+        inv.remainingYER || 0,
+        inv.status || 'جاهز للتسليم',
+        `إغلاق دوام (${eodReport.reportNumber})`
+      ],
+      inv
+    );
+    if (ok) syncedInvoices++;
+  }
+
+  for (const rec of receipts) {
+    const ok = await tryPushOrQueue(
+      'receipt',
+      'سندات_القبض',
+      [
+        rec.voucherNumber || rec.id,
+        rec.date || eodReport.date,
+        rec.partyName || '',
+        rec.amountYER || 0,
+        rec.branchName || eodReport.branchName,
+        rec.channelDestination || 'الصندوق',
+        rec.receivedBy || eodReport.cashierName,
+        rec.notes || ''
+      ],
+      rec
+    );
+    if (ok) syncedReceipts++;
+  }
+
+  for (const exp of expenses) {
+    const ok = await tryPushOrQueue(
+      'expense',
+      'المصروفات',
+      [
+        exp.id || '',
+        exp.date || eodReport.date,
+        exp.title || '',
+        exp.amountYER || 0,
+        exp.category || 'تشغيلي',
+        exp.branchName || eodReport.branchName,
+        exp.notes || ''
+      ],
+      exp
+    );
+    if (ok) syncedExpenses++;
+  }
+
+  for (const adv of advances) {
+    const ok = await tryPushOrQueue(
+      'advance',
+      'السلف_والمسحوبات',
+      [
+        adv.id || '',
+        adv.date || eodReport.date,
+        adv.staffName || '',
+        adv.amountYER || 0,
+        adv.type || 'سلفة شخصية',
+        adv.monthlyDeductionYER || 0,
+        adv.repaymentStatus || 'قيد الخصم'
+      ],
+      adv
+    );
+    if (ok) syncedAdvances++;
+  }
+
+  for (const sup of supplyInvoices) {
+    const ok = await tryPushOrQueue(
+      'supply_invoice',
+      'فواتير_المشتريات_والموردين',
+      [
+        sup.invoiceNumber || sup.id,
+        sup.date || eodReport.date,
+        sup.supplierName || '',
+        sup.itemsDescription || '',
+        sup.totalAmountYER || 0,
+        sup.paidAmountYER || 0,
+        sup.remainingAmountYER || 0,
+        sup.branchName || eodReport.branchName
+      ],
+      sup
+    );
+    if (ok) syncedSupplies++;
+  }
+
+  const eodOk = await tryPushOrQueue(
+    'eod_report',
+    'إغلاق_نهاية_الدوام',
+    [
+      eodReport.reportNumber,
+      eodReport.date,
+      eodReport.branchName,
+      eodReport.cashierName,
+      eodReport.totalSalesYER,
+      eodReport.cashSalesYER,
+      eodReport.creditSalesYER,
+      eodReport.insuranceSalesYER,
+      eodReport.receiptsCollectedYER,
+      eodReport.expensesPaidYER,
+      eodReport.netCashFlowYER,
+      eodReport.actualCountedCashYER,
+      eodReport.cashVarianceYER,
+      eodReport.varianceStatus
+    ],
+    eodReport
+  );
+
+  const syncedRows = syncedInvoices + syncedReceipts + syncedExpenses + syncedAdvances + syncedSupplies;
+  const totalMovements = invoices.length + receipts.length + expenses.length + advances.length + supplyInvoices.length;
+  const syncedToApi = Boolean(token) && eodOk && queuedCount === 0;
+
+  return {
+    syncedToApi,
+    exportedCounts: {
+      invoices: invoices.length,
+      receipts: receipts.length,
+      expenses: expenses.length,
+      advances: advances.length,
+      supplyInvoices: supplyInvoices.length,
+      total: totalMovements
+    },
+    queuedCount,
+    message: syncedToApi
+      ? `تم إغلاق الدوام وترحيل جميع الحركات (${syncedRows} حركة + تقرير الإغلاق) فوراً إلى Google Sheets وتصفير الواجهة!`
+      : `تم إغلاق الدوام وتصفير الواجهة، وحفظ ${totalMovements} حركة مع تقرير الإغلاق في طابور المزامنة الآلية مع Google Sheets`
   };
 }

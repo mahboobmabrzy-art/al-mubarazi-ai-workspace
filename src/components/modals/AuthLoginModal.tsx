@@ -5,6 +5,7 @@ import {
   CenterInfo,
   UserRole
 } from '../../types';
+import { securityService, normalizeRole } from '../../services/securityService';
 
 interface AuthLoginModalProps {
   isOpen: boolean;
@@ -32,7 +33,11 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const [nameInput, setNameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id || 'all');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('sales');
+  const [selectedRole, setSelectedRole] = useState<'admin' | 'sales'>('sales');
+  const [showAdminPinBox, setShowAdminPinBox] = useState(false);
+  const [adminPinInput, setAdminPinInput] = useState('');
+
+  const currentRoleNormalized = normalizeRole(currentSession.role);
 
   useEffect(() => {
     if (branches.length > 0 && !branches.some((b) => b.id === selectedBranchId)) {
@@ -40,40 +45,68 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     }
   }, [branches, selectedBranchId]);
 
-  const presetAccounts = useMemo(() => {
+  useEffect(() => {
+    if (!isOpen) {
+      setShowAdminPinBox(false);
+      setAdminPinInput('');
+    }
+  }, [isOpen]);
+
+  const { adminPreset, branchCashierPresets } = useMemo(() => {
     const centerShort = center?.shortName || center?.name || 'صدى للبصريات';
-    const adminPreset = {
+    const adminAcc = {
       email: 'admin@sada-optics.ye',
       name: `المدير العام والمحاسب (${centerShort})`,
-      role: 'admin' as UserRole,
+      role: 'admin' as const,
       branchId: 'all',
       branchName: 'كافة الفروع والإدارات',
-      badge: 'مدير عام ومحاسب',
+      badge: 'المدير / المحاسب',
       badgeColor: 'emerald',
-      description: 'صلاحيات كاملة وغير مقيدة: الفروع، الصناديق، الموظفون، الترحيل، والتقارير'
+      description: 'صلاحيات كاملة: الفروع، المعامل، الصناديق، جداول جوجل، والتقارير الشاملة'
     };
 
-    const branchCashierPresets = branches.map((b, idx) => {
+    const cashiers = branches.map((b, idx) => {
       const slug = b.id.replace('br-mabarzi-', '').replace('br-', '') || `branch${idx + 1}`;
       return {
         email: `cashier.${slug}@sada-optics.ye`,
-        name: `كاشير ${b.name}`,
-        role: 'sales' as UserRole,
+        name: `موظف مبيعات ${b.name}`,
+        role: 'sales' as const,
         branchId: b.id,
         branchName: b.name,
-        badge: 'كاشير فرع',
+        badge: 'موظف المبيعات',
         badgeColor: 'amber',
-        description: `مقيد بـ (${b.name}): فواتير المبيعات وسندات القبض الخاصة بالفرع فقط`
+        description: `مقيد بـ (${b.name}): المبيعات، سندات القبض، المصروفات اليومية، السلف، ومشتريات العدسات والإطارات`
       };
     });
 
-    return [adminPreset, ...branchCashierPresets];
+    return { adminPreset: adminAcc, branchCashierPresets: cashiers };
   }, [branches, center]);
 
   if (!isOpen) return null;
 
-  const handleSelectPreset = (acc: typeof presetAccounts[0]) => {
-    const session: AuthUserSession = {
+  const completeLogin = (session: AuthUserSession) => {
+    setAdminPinInput('');
+    setShowAdminPinBox(false);
+    onLoginSuccess(session);
+    onShowToast(`تم تسجيل الدخول بنجاح بحساب: ${session.name}`, 'success');
+    onClose();
+  };
+
+  const handleSelectPreset = (acc: {
+    email: string;
+    name: string;
+    role: 'admin' | 'sales';
+    branchId: string;
+    branchName: string;
+    badge: string;
+    badgeColor: string;
+    description: string;
+  }) => {
+    if (acc.role === 'admin' && currentRoleNormalized !== 'admin') {
+      setShowAdminPinBox(true);
+      return;
+    }
+    completeLogin({
       email: acc.email,
       name: acc.name,
       role: acc.role,
@@ -81,11 +114,30 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       branchName: acc.branchName,
       token: `token-${Date.now()}`,
       loginTime: new Date().toISOString()
-    };
-    onLoginSuccess(session);
-    onShowToast(`تم تسجيل الدخول بنجاح بحساب: ${session.name}`, 'success');
-    onClose();
+    });
   };
+
+  const handleAdminPinUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!securityService.verifyPin(adminPinInput)) {
+      onShowToast('رمز الأمان الإداري غير صحيح ❌', 'error');
+      return;
+    }
+    completeLogin({
+      email: adminPreset.email,
+      name: adminPreset.name,
+      role: 'admin',
+      branchId: 'all',
+      branchName: adminPreset.branchName,
+      token: `token-${Date.now()}`,
+      loginTime: new Date().toISOString()
+    });
+  };
+
+  const customTargetsAdmin =
+    emailInput.trim().toLowerCase() === 'mahboobmabrzy@gmail.com' ||
+    emailInput.trim().toLowerCase().includes('admin') ||
+    selectedRole === 'admin';
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,14 +147,25 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       return;
     }
 
-    const isMasterAdmin = email === 'mahboobmabrzy@gmail.com' || email.includes('admin') || selectedRole === 'admin';
-    const role: UserRole = isMasterAdmin ? 'admin' : selectedRole;
+    const isMasterAdmin =
+      email === 'mahboobmabrzy@gmail.com' ||
+      email.includes('admin') ||
+      selectedRole === 'admin';
+
+    if (isMasterAdmin && currentRoleNormalized !== 'admin') {
+      if (!securityService.verifyPin(adminPinInput)) {
+        onShowToast('يرجى إدخال رمز الأمان الإداري الصحيح لتسجيل دخول المدير / المحاسب 🔒', 'error');
+        return;
+      }
+    }
+
+    const role: UserRole = isMasterAdmin ? 'admin' : 'sales';
     const branchId = isMasterAdmin ? 'all' : selectedBranchId;
     const branchObj = branches.find((b) => b.id === branchId);
     const branchName = isMasterAdmin ? 'كافة الفروع والإدارات' : (branchObj ? branchObj.name : 'فرع محدد');
-    const name = nameInput.trim() || (isMasterAdmin ? `المدير العام (${center?.shortName || center?.name || 'المركز'})` : `كاشير (${email.split('@')[0]})`);
+    const name = nameInput.trim() || (isMasterAdmin ? `المدير / المحاسب (${center?.shortName || center?.name || 'المركز'})` : `موظف مبيعات (${email.split('@')[0]})`);
 
-    const session: AuthUserSession = {
+    completeLogin({
       email,
       name,
       role,
@@ -110,11 +173,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       branchName,
       token: `token-${Date.now()}`,
       loginTime: new Date().toISOString()
-    };
-
-    onLoginSuccess(session);
-    onShowToast(`تم تسجيل الدخول بنجاح: ${name} [${role === 'admin' ? 'صلاحيات شاملة' : 'كاشير فرع'}]`, 'success');
-    onClose();
+    });
   };
 
   return (
@@ -151,7 +210,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
         {/* Scrollable Body */}
         <div
-          className="flex-1 overflow-y-auto p-4 space-y-4 text-xs"
+          className="flex-1 overflow-y-auto p-4 pb-24 space-y-4 text-xs"
           style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
         >
           {/* Current Active Session Card */}
@@ -163,12 +222,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  currentSession.role === 'admin'
+                  currentRoleNormalized === 'admin'
                     ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
                     : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
                 }`}
               >
-                {currentSession.role === 'admin' ? '👑 مدير عام ومحاسب' : '💼 موظف مبيعات وكاشير'}
+                {currentRoleNormalized === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
               </span>
             </div>
 
@@ -180,7 +239,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800 pt-1.5">
               <span>الفرع المخصص: <strong className="text-slate-200">{currentSession.branchName}</strong></span>
               <span className="text-[10px] text-slate-500 font-mono">
-                {currentSession.role === 'sales' ? '🔒 مقيد بالفرع والصندوق' : '🌐 وصول شامل لكافة الفروع'}
+                {currentRoleNormalized === 'sales' ? '🔒 مقيد بالوردية والفرع' : '🌐 صلاحية إدارية شاملة'}
               </span>
             </div>
           </div>
@@ -196,7 +255,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span>⚡ الدخول السريع بالحسابات الرسمية</span>
+              <span>⚡ حسابات الفروع</span>
             </button>
             <button
               type="button"
@@ -207,16 +266,46 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span>✉️ تسجيل دخول بريد إلكتروني مخصص</span>
+              <span>✉️ دخول مخصص</span>
             </button>
           </div>
 
           {/* Mode 1: Presets */}
           {mode === 'presets' && (
-            <div className="space-y-2.5">
-              <label className="text-slate-300 font-bold block">اختر الحساب المصرح به:</label>
+            <div className="space-y-3">
+              <label className="text-slate-300 font-bold block">اختر حساب المبيعات للفرع:</label>
               <div className="space-y-2">
-                {presetAccounts.map((acc) => {
+                {currentRoleNormalized === 'admin' && (
+                  <button
+                    key={adminPreset.email}
+                    type="button"
+                    onClick={() => handleSelectPreset(adminPreset)}
+                    className={`w-full text-right p-3 rounded-2xl border transition cursor-pointer active:scale-98 flex flex-col gap-1.5 ${
+                      currentSession.email === adminPreset.email
+                        ? 'bg-sky-950/40 border-sky-500/60 ring-1 ring-sky-500/50'
+                        : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">🛡️</span>
+                        <span className="font-black text-white text-xs">{adminPreset.name}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                        {adminPreset.badge}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-mono text-sky-400">{adminPreset.email}</span>
+                      <span>{adminPreset.branchName}</span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 border-t border-slate-800/80 pt-1 text-right">
+                      {adminPreset.description}
+                    </p>
+                  </button>
+                )}
+
+                {branchCashierPresets.map((acc) => {
                   const isCurrent = currentSession.email === acc.email;
                   return (
                     <button
@@ -231,16 +320,10 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <span className="text-base">{acc.role === 'admin' ? '👑' : '💼'}</span>
+                          <span className="text-base">💼</span>
                           <span className="font-black text-white text-xs">{acc.name}</span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            acc.badgeColor === 'emerald'
-                              ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
-                              : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
-                          }`}
-                        >
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-500/30 text-amber-300">
                           {acc.badge}
                         </span>
                       </div>
@@ -257,6 +340,61 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   );
                 })}
               </div>
+
+              {/* Protected Admin Elevation via PIN when currently in sales role */}
+              {currentRoleNormalized !== 'admin' && (
+                <div className="pt-2 border-t border-slate-800/80">
+                  {!showAdminPinBox ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPinBox(true)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <span>🔑</span>
+                      <span>دخول الإدارة / المحاسب (برمز الأمان)</span>
+                    </button>
+                  ) : (
+                    <form
+                      onSubmit={handleAdminPinUnlock}
+                      className="p-3 bg-slate-950 rounded-2xl border border-emerald-500/30 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <label className="text-emerald-300 font-bold text-xs">
+                          🔐 أدخل رمز الأمان الإداري لفتح حساب المدير / المحاسب:
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAdminPinBox(false);
+                            setAdminPinInput('');
+                          }}
+                          className="text-slate-400 hover:text-white text-xs px-2 cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          required
+                          autoFocus
+                          value={adminPinInput}
+                          onChange={(e) => setAdminPinInput(e.target.value)}
+                          placeholder="أدخل رمز الأمان..."
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="submit"
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs transition cursor-pointer"
+                        >
+                          تحقق ودخول
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -270,7 +408,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   required
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="admin@sada-optics.ye أو cashier@sada-optics.ye"
+                  placeholder="cashier@sada-optics.ye"
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -281,7 +419,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   type="text"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="مثال: أحمد علي (مدير الفرع)"
+                  placeholder="مثال: أحمد علي"
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -291,12 +429,11 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   <label className="block text-slate-300 font-bold mb-1">نوع الصلاحية (Role):</label>
                   <select
                     value={selectedRole}
-                    onChange={(e) => setSelectedRole(e.target.value as UserRole)}
+                    onChange={(e) => setSelectedRole(e.target.value as 'admin' | 'sales')}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold focus:outline-none focus:border-sky-500 cursor-pointer"
                   >
-                    <option value="sales">موظف مبيعات وكاشير (مقيد بالفرع)</option>
-                    <option value="admin">مدير عام ومحاسب (شامل كافة الفروع)</option>
-                    <option value="branch_manager">مدير فرع</option>
+                    <option value="sales">موظف المبيعات (مقيد بالفرع)</option>
+                    <option value="admin">المدير / المحاسب (كامل الصلاحيات)</option>
                   </select>
                 </div>
 
@@ -320,8 +457,23 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 </div>
               </div>
 
+              {customTargetsAdmin && currentRoleNormalized !== 'admin' && (
+                <div>
+                  <label className="block text-emerald-300 font-bold mb-1">رمز الأمان الإداري (مطلوب لحساب الإدارة) *:</label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    required
+                    value={adminPinInput}
+                    onChange={(e) => setAdminPinInput(e.target.value)}
+                    placeholder="أدخل رمز الأمان..."
+                    className="w-full bg-slate-900 border border-emerald-600/50 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="block text-slate-300 font-bold mb-1">كلمة المرور / الرمز السري:</label>
+                <label className="block text-slate-300 font-bold mb-1">كلمة المرور:</label>
                 <input
                   type="password"
                   value={passwordInput}
@@ -342,9 +494,9 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
           {/* Security & Isolation Notes */}
           <div className="p-3 bg-slate-950/50 rounded-2xl border border-slate-800 space-y-1 text-[11px] text-slate-400">
-            <p className="font-bold text-slate-300">🛡️ ضوابط الأمان والعزل التام بين الفروع:</p>
-            <p>• حسابات الكاشير مقيدة تلقائياً بفرعها فقط؛ لا يمكن للكاشير استعراض أو التعديل على فواتير أو صناديق فروع أخرى.</p>
-            <p>• حساب المدير العام (<span className="text-sky-300 font-mono">mahboobmabrzy@gmail.com</span>) يمتلك حق إدارة الفروع، الصناديق، الموظفين، والتقارير المالية والترحيل.</p>
+            <p className="font-bold text-slate-300">🛡️ ضوابط الصلاحيات وسرية البيانات:</p>
+            <p>• دور <strong className="text-amber-300">موظف المبيعات</strong> مقتصر على إدخال حركة الوردية اليومية فقط (مبيعات، سند قبض، مصروف، سلفة شخصية، مشتريات عدسات/إطارات).</p>
+            <p>• يتم أرشفة سجلات الوردية وتصفير واجهة المبيعات تلقائياً فور إغلاق الدوام مع بقاء كامل السجلات لدى <strong className="text-emerald-300">المدير / المحاسب</strong>.</p>
           </div>
         </div>
 

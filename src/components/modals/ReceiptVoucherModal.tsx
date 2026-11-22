@@ -23,6 +23,8 @@ import {
 } from '../../types';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import { whatsappTemplates, openWhatsAppSafe } from '../../services/whatsappService';
+import { normalizeRole } from '../../services/securityService';
+import { getTodayIsoDate } from '../../utils/shiftFilter';
 
 interface ReceiptVoucherModalProps {
   isOpen: boolean;
@@ -79,7 +81,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   onNavigateToSettings,
   onShowToast
 }) => {
-  const isSalesRole = currentUserRole === 'sales';
+  const isSalesRole = normalizeRole(currentUserRole) !== 'admin';
   const isCashierRestricted = isSalesRole && lockedBranchId !== 'all';
   const allowedBranches = isCashierRestricted
     ? branches.filter((b) => b.id === lockedBranchId)
@@ -104,7 +106,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
   // Form State for New Receipt / Payment Voucher
   const [voucherType, setVoucherType] = useState<'قبض' | 'صرف'>(isSalesRole ? 'قبض' : (initialVoucherType || 'قبض'));
-  const [voucherDate, setVoucherDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [voucherDate, setVoucherDate] = useState(() => getTodayIsoDate());
   const [partyName, setPartyName] = useState('');
   const [amount, setAmount] = useState<number>(0);
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>(activeCurrency);
@@ -126,6 +128,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     if (!isOpen) return;
     if (isSalesRole) {
       setVoucherType('قبض');
+      setVoucherDate(getTodayIsoDate());
       setVoucherCategory('مبيعات نظارات');
       setListTypeFilter('قبض');
       if (isCashierRestricted) {
@@ -201,11 +204,16 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
     const matchedExpCat = expenseCategories.find((c) => c.name === voucherCategory);
 
+    const effectiveType: 'قبض' | 'صرف' = isSalesRole ? 'قبض' : voucherType;
+    const effectiveDate = isSalesRole ? getTodayIsoDate() : (voucherDate || getTodayIsoDate());
+    const nowIso = new Date().toISOString();
+
     const newVoucher: ReceiptVoucher = {
       id: `rcv-${Date.now()}`,
-      voucherNumber: `${voucherType === 'قبض' ? 'RCV' : 'PAY'}-2026-${Math.floor(100 + Math.random() * 900)}`,
-      date: voucherDate || new Date().toISOString().slice(0, 10),
-      type: voucherType,
+      voucherNumber: `${effectiveType === 'قبض' ? 'RCV' : 'PAY'}-2026-${Math.floor(100 + Math.random() * 900)}`,
+      date: effectiveDate,
+      createdAtIso: nowIso,
+      type: effectiveType,
       partyName: partyName.trim(),
       amountYER: amountInYER,
       category: voucherCategory,
@@ -214,10 +222,10 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       channelType,
       channelDestination: destination,
       expenseCategoryId: matchedExpCat?.id,
-      linkedSupplierId: voucherType === 'صرف' && linkedSupplierId ? linkedSupplierId : undefined,
-      linkedStaffId: voucherType === 'صرف' && linkedStaffId ? linkedStaffId : undefined,
+      linkedSupplierId: effectiveType === 'صرف' && linkedSupplierId ? linkedSupplierId : undefined,
+      linkedStaffId: effectiveType === 'صرف' && linkedStaffId ? linkedStaffId : undefined,
       postedToExpenses:
-        voucherType === 'صرف' &&
+        effectiveType === 'صرف' &&
         voucherCategory !== 'قسط للمورد' &&
         voucherCategory !== 'مسحوبات شخصية' &&
         postToExpenses,
@@ -227,7 +235,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
 
     onAddReceipt(newVoucher);
     onShowToast(
-      `تم إصدار سند ${voucherType} (${voucherCategory}) رقم ${newVoucher.voucherNumber} بنجاح`,
+      `تم إصدار سند ${effectiveType} (${voucherCategory}) رقم ${newVoucher.voucherNumber} بنجاح`,
       'success'
     );
     setPrintableVoucher(newVoucher);
@@ -350,13 +358,18 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 font-bold block mb-1">تاريخ السند:</label>
+                <label className="text-[11px] text-slate-400 font-bold block mb-1">
+                  تاريخ السند: {isSalesRole && <span className="text-amber-400">(اليوم فقط 🔒)</span>}
+                </label>
                 <input
                   type="date"
                   required
-                  value={voucherDate}
+                  disabled={isSalesRole}
+                  value={isSalesRole ? getTodayIsoDate() : voucherDate}
                   onChange={(e) => setVoucherDate(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono focus:border-sky-500"
+                  className={`w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono focus:border-sky-500 ${
+                    isSalesRole ? 'opacity-80 cursor-not-allowed' : ''
+                  }`}
                 />
               </div>
 
@@ -530,7 +543,9 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   >
                     {bankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.bankName} - {b.accountNumber} ({b.currentBalanceYER.toLocaleString()} ر.ي)
+                        {isSalesRole
+                          ? `${b.bankName} - ${b.accountNumber}`
+                          : `${b.bankName} - ${b.accountNumber} (${b.currentBalanceYER.toLocaleString()} ر.ي)`}
                       </option>
                     ))}
                   </select>
@@ -864,14 +879,16 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                                 📲
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleExportVoucherToSheets(rcv)}
-                              className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer text-xs"
-                              title="📊 تصدير فوري إلى Google Sheets"
-                            >
-                              📊
-                            </button>
+                            {!isSalesRole && (
+                              <button
+                                type="button"
+                                onClick={() => handleExportVoucherToSheets(rcv)}
+                                className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 transition cursor-pointer text-xs"
+                                title="📊 تصدير فوري إلى Google Sheets"
+                              >
+                                📊
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setPrintableVoucher(rcv)}
@@ -1020,15 +1037,17 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                       <span>واتساب</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleExportVoucherToSheets(printableVoucher)}
-                    className="py-1.5 px-3 rounded-xl bg-emerald-700/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    title="تصدير فوري إلى Google Sheets"
-                  >
-                    <span>📊</span>
-                    <span>Google Sheets</span>
-                  </button>
+                  {!isSalesRole && (
+                    <button
+                      type="button"
+                      onClick={() => handleExportVoucherToSheets(printableVoucher)}
+                      className="py-1.5 px-3 rounded-xl bg-emerald-700/30 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      title="تصدير فوري إلى Google Sheets"
+                    >
+                      <span>📊</span>
+                      <span>Google Sheets</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setPrintableVoucher(null)}

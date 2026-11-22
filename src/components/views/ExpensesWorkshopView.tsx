@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Wrench,
   DollarSign,
@@ -75,9 +75,16 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onShowToast,
   onNavigateToSettings
 }) => {
+  const isAdmin = currentUserRole === 'admin';
   const [activeSubTab, setActiveSubTab] = useState<'expenses' | 'workshop'>('expenses');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+
+  useEffect(() => {
+    if (!isAdmin && activeSubTab !== 'expenses') {
+      setActiveSubTab('expenses');
+    }
+  }, [isAdmin, activeSubTab]);
 
   // Quick Expense Form State (قسم المصروفات التشغيلية الصافي)
   const [quickExpTitle, setQuickExpTitle] = useState('');
@@ -145,14 +152,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: quickExpDate || new Date().toISOString().slice(0, 10),
+      date: isAdmin ? (quickExpDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10),
+      createdAtIso: new Date().toISOString(),
       title: quickExpTitle.trim(),
       category: quickExpCategory,
       amountYER: parsedAmount,
       branchId: b?.id || 'br-mabarzi-main',
       branchName: b?.name || 'المركز الرئيسي - شارع الزبيري',
       paidFromChannel: cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي',
-      recordedBy: 'المحاسب المالي',
+      recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات',
       notes: 'قيد سريع من قسم المصروفات التشغيلية الصافية'
     };
 
@@ -226,14 +234,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: expDate || new Date().toISOString().slice(0, 10),
+      date: isAdmin ? (expDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10),
+      createdAtIso: new Date().toISOString(),
       title: expTitle.trim(),
       category: finalCategory,
       amountYER: expAmount,
       branchId: finalBranchId,
       branchName: finalBranchName,
       paidFromChannel: finalChannel,
-      recordedBy: 'المحاسب المالي',
+      recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات',
       notes: expNotes.trim() || undefined
     };
 
@@ -255,8 +264,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
       {/* Dual Tab Switcher & Quick Counters (Sales restricted strictly to Daily Operational Expenses) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className={`grid ${currentUserRole === 'sales' ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs font-bold w-full sm:w-auto`}>
-          {currentUserRole !== 'sales' && (
+        <div className={`grid ${!isAdmin ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs font-bold w-full sm:w-auto`}>
+          {isAdmin && (
             <button
               onClick={() => setActiveSubTab('workshop')}
               className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
@@ -280,15 +289,15 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           >
             <DollarSign className="w-4 h-4" />
             <span>
-              {currentUserRole === 'sales'
-                ? `المصروفات النثرية اليومية (${expenses.length})`
+              {!isAdmin
+                ? `المصروفات النثرية للوردية (${expenses.length})`
                 : `المصروفات التشغيلية (${expenses.length})`}
             </span>
           </button>
         </div>
 
         <div className="flex items-center gap-2 self-end sm:self-auto">
-          {activeSubTab === 'workshop' ? (
+          {isAdmin && activeSubTab === 'workshop' ? (
             <button
               onClick={() => setShowAddTicketModal(true)}
               className="py-2 px-4 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
@@ -298,16 +307,18 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             </button>
           ) : (
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setShowExportModal(true)}
-                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95"
-                title="تصدير بيانات المصروفات إلى ملف Excel (CSV)"
-              >
-                <span>📊</span>
-                <span className="hidden sm:inline">تصدير Excel (CSV)</span>
-                <span className="sm:hidden">تصدير</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowExportModal(true)}
+                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95"
+                  title="تصدير بيانات المصروفات إلى ملف Excel (CSV)"
+                >
+                  <span>📊</span>
+                  <span className="hidden sm:inline">تصدير Excel (CSV)</span>
+                  <span className="sm:hidden">تصدير</span>
+                </button>
+              )}
               <button
                 onClick={() => setShowAddExpenseModal(true)}
                 className="py-2 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
@@ -320,8 +331,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-tab 1: Workshop Tickets */}
-      {activeSubTab === 'workshop' && (
+      {/* Sub-tab 1: Workshop Tickets (Admin Only) */}
+      {isAdmin && activeSubTab === 'workshop' && (
         <div className="space-y-3">
           {tickets.length === 0 ? (
             <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
@@ -351,8 +362,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     )}
                   </div>
 
-                  {/* Status update buttons (Admin & Technician only) */}
-                  {(currentUserRole === 'admin' || currentUserRole === 'technician') ? (
+                  {/* Status update buttons (Admin only) */}
+                  {isAdmin ? (
                     <div className="flex items-center gap-1 overflow-x-auto">
                       {(
                         [
@@ -419,35 +430,33 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {currentUserRole !== 'sales' && (
-                      <button
-                        onClick={() => {
-                          const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
-                          const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
-                          const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const remaining = Math.max(0, t.costEstimateYER - t.paidYER);
+                        const ticketBranchName = (t.branchId && branches.find((b) => b.id === t.branchId)?.name) || t.branchName || 'المركز الرئيسي';
+                        const msg = `مرحباً أستاذ/ة ${t.customerName} الكريم،
 بخصوص طلب صيانة ${t.itemType} رقم: ${t.ticketNumber} لدى ${center.name} (${ticketBranchName}):
 الحالة الحالية: *${t.status}*
 التكلفة: ${t.costEstimateYER.toLocaleString()} ر.ي | المتبقي: ${remaining.toLocaleString()} ر.ي
 لأي استفسار: ${center.phone} أو واتساب ${center.whatsapp || center.phone}.`;
-                          const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
-                          window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
-                        }}
-                        className="py-1 px-2.5 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>إشعار واتساب</span>
-                      </button>
-                    )}
+                        const target = t.customerPhone.startsWith('967') ? t.customerPhone : `967${t.customerPhone}`;
+                        window.open(`https://wa.me/${target}?text=${encodeURIComponent(msg)}`, '_blank');
+                      }}
+                      className="py-1 px-2.5 bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>إشعار واتساب</span>
+                    </button>
 
-                    {currentUserRole === 'admin' && (
-                      <button
-                        onClick={() => setTicketToDelete(t)}
-                        className="p-1.5 text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition cursor-pointer"
-                        title="حذف أمر الصيانة"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTicketToDelete(t)}
+                      className="p-1.5 text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition cursor-pointer"
+                      title="حذف أمر الصيانة"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -519,9 +528,10 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   <input
                     type="date"
                     value={quickExpDate}
+                    disabled={!isAdmin}
                     onChange={(e) => setQuickExpDate(e.target.value)}
                     title="تاريخ سند المصروف (افتراضي اليوم)"
-                    className="w-full min-h-[46px] p-2.5 px-2 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer font-mono text-center"
+                    className="w-full min-h-[46px] p-2.5 px-2 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer font-mono text-center disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -624,23 +634,27 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleExportExpenseToSheets(exp)}
-                            className="p-1.5 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition cursor-pointer text-xs"
-                            title="📊 تصدير فوري إلى Google Sheets"
-                          >
-                            📊
-                          </button>
-                          {currentUserRole === 'admin' && (
-                            <button
-                              type="button"
-                              onClick={() => setExpenseToDelete(exp)}
-                              className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
-                              title="حذف المصروف"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                          {isAdmin ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleExportExpenseToSheets(exp)}
+                                className="p-1.5 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition cursor-pointer text-xs"
+                                title="📊 تصدير فوري إلى Google Sheets"
+                              >
+                                📊
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExpenseToDelete(exp)}
+                                className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                                title="حذف المصروف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-[10px] text-slate-500 font-mono">مسجل بالوردية</span>
                           )}
                         </div>
                       </td>
@@ -830,8 +844,9 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                 type="date"
                 required
                 value={expDate}
+                disabled={!isAdmin}
                 onChange={(e) => setExpDate(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           </div>

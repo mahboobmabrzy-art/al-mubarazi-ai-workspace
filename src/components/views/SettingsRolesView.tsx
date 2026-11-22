@@ -359,7 +359,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [actualBalance, setActualBalance] = useState<number>(0);
   const [varianceNote, setVarianceNote] = useState('');
 
-  // Roles Matrix Data
+  // Roles Matrix Data (Strictly 2-Role Architecture: Admin/Accountant & Sales Staff)
   const ROLES_INFO: {
     role: UserRole;
     name: string;
@@ -369,51 +369,28 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   }[] = [
     {
       role: 'admin',
-      name: 'مدير عام ومحاسب مالي (Full Admin)',
-      description: 'صلاحيات عليا شاملة لكافة التقارير المالية، الفواتير، الموردين، وإدارة الفروع والموظفين.',
+      name: 'المدير / المحاسب (Full Admin)',
+      description: 'تحكم كامل بجميع الواجهات، الإعدادات، المعامل الخارجية، جداول جوجل، والتقارير المالية الشاملة.',
       badgeColor: 'emerald',
       permissions: [
-        'الوصول الكامل لكافة التقارير المالية والأرباح',
-        'إصدار وتعديل وحذف فواتير المبيعات وسندات القبض',
-        'إدارة أرصدة الصناديق والمصارف وسداد الموردين',
-        'إدارة فروع المركز وإضافة المستخدمين وتعيين الصلاحيات',
-        'تعديل أسعار المنتجات وتحديد نسب الخصم'
-      ]
-    },
-    {
-      role: 'branch_manager',
-      name: 'مدير فرع (Branch Manager)',
-      description: 'إشراف كامل على مبيعات وصندوق وعملاء وفحوصات الفرع التابع له.',
-      badgeColor: 'sky',
-      permissions: [
-        'متابعة مبيعات وحركة صندوق الفرع اليومية',
-        'إصدار الفواتير وسندات القبض ومتابعة المتبقي',
-        'إدارة سجلات العملاء والفحوصات الطبية',
-        'متابعة طلبات ورشة الصيانة وقص العدسات للفرع'
+        'الوصول الكامل لكافة التقارير المالية والأرباح والملخصات الإدارية',
+        'إصدار وتعديل وحذف فواتير المبيعات وسندات القبض والصرف',
+        'إدارة المعامل الخارجية، أرصدة الصناديق والمصارف، وسداد الموردين',
+        'إدارة فروع المركز، المستخدمين، الصلاحيات، وإعدادات Google Sheets',
+        'استعراض كافة السجلات المؤرشفة وكشوفات حسابات العملاء السابقة'
       ]
     },
     {
       role: 'sales',
-      name: 'موظف مبيعات وكاشير (Sales Specialist)',
-      description: 'صلاحيات مقيدة: إصدار فواتير البيع وسندات القبض والمصروفات النثرية اليومية مع الطباعة والتصدير، دون صلاحية التعديل أو الحذف أو الواتساب.',
+      name: 'موظف المبيعات (Sales Staff)',
+      description: 'واجهة إدخال يومية مقيدة بالوردية الحالية فقط لحماية سرية البيانات والتقارير الإدارية.',
       badgeColor: 'amber',
       permissions: [
-        'إصدار فواتير البيع للعملاء واحتساب الأقساط (دون تعديل أو حذف)',
-        'إصدار سندات القبض فقط (محظور إصدار سندات الصرف)',
-        'إدخال المصروفات التشغيلية النثرية اليومية للفرع',
-        'حفظ وتصدير وطباعة الفواتير حرارياً أو PDF (محظور إرسال الواتساب)'
-      ]
-    },
-    {
-      role: 'technician',
-      name: 'فني ورشة وفاحص سريري (Lab & Clinical Technician)',
-      description: 'إجراء فحوصات النظر والسمع وتجهيز العدسات ومتابعة أوامر صيانة النظارات والسماعات.',
-      badgeColor: 'purple',
-      permissions: [
-        'تسجيل قياسات النظر الكمبيوتري (Auto-Refraction)',
-        'تسجيل تخطيط السمع (Audiometry) وتوصيات السماعات',
-        'إدارة أوامر صيانة الورشة وتحديث حالتها (جاهز/بالورشة)',
-        'قيد مصروفات قص وتجهيز العدسات'
+        'تسجيل فواتير المبيعات / الكاشير للعملاء (دون تعديل أو حذف السجلات السابقة)',
+        'إصدار سندات قبض نقدية/بنكية للوردية النشطة فقط',
+        'تسجيل بنود المصروفات التشغيلية اليومية للفرع',
+        'تسجيل السلف الشخصية للموظفين وتسجيل فواتير مشتريات العدسات والإطارات',
+        'إغلاق الدوام اليومي بالترحيل التلقائي إلى Google Sheets وتصفير الواجهة لليوم التالي'
       ]
     }
   ];
@@ -473,8 +450,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       }
       resolvedManager = {
         ...found,
-        role: 'branch_manager',
-        roleLabel: 'مدير فرع'
+        role: found.role === 'admin' ? 'admin' : 'sales',
+        roleLabel: found.role === 'admin' ? 'المدير / المحاسب' : 'موظف المبيعات (مسؤول فرع)'
       };
     } else {
       if (!linkManagerNewName.trim()) {
@@ -497,9 +474,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       : {
           id: `staff-${ts + 3}`,
           name: linkManagerNewName.trim(),
-          role: 'branch_manager',
-          roleLabel: 'مدير فرع',
-          profession: 'مدير فرع واستشاري بصريات',
+          role: 'sales',
+          roleLabel: 'موظف المبيعات (مسؤول فرع)',
+          profession: 'استشاري بصريات ومبيعات',
           hireDate: new Date().toISOString().slice(0, 10),
           branchId: newBranchId,
           branchName: branchName.trim(),
@@ -1184,7 +1161,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 const linkedTill = cashTills.find((t) => t.id === b.cashTillId || t.branchId === b.id);
                 const linkedGroup = customerGroups.find((g) => g.id === b.customerGroupId || g.branchId === b.id);
                 const linkedManager = staff.find(
-                  (s) => s.id === b.managerStaffId || (s.branchId === b.id && s.role === 'branch_manager')
+                  (s) => s.id === b.managerStaffId || (s.branchId === b.id && s.name === b.managerName)
                 );
                 return (
                 <div
@@ -3212,23 +3189,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">نوع الصلاحية:</label>
-                <select
-                  value={staffRole}
-                  onChange={(e) => {
-                    const r = e.target.value as UserRole;
-                    setStaffRole(r);
-                    if (r === 'sales') setStaffRoleLabel('مسؤول مبيعات وكاشير');
-                    if (r === 'technician') setStaffRoleLabel('فني ورشة وتجهيز عدسات');
-                    if (r === 'branch_manager') setStaffRoleLabel('مدير فرع');
-                    if (r === 'admin') setStaffRoleLabel('مدير عام ومحاسب');
-                  }}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
-                >
-                  <option value="sales">موظف مبيعات</option>
-                  <option value="technician">فني ورشة</option>
-                  <option value="branch_manager">مدير فرع</option>
-                  <option value="admin">مدير عام ومحاسب</option>
-                </select>
+                  <select
+                    value={staffRole === 'admin' ? 'admin' : 'sales'}
+                    onChange={(e) => {
+                      const r = (e.target.value === 'admin' ? 'admin' : 'sales') as UserRole;
+                      setStaffRole(r);
+                      if (r === 'sales') setStaffRoleLabel('موظف المبيعات');
+                      if (r === 'admin') setStaffRoleLabel('المدير / المحاسب');
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
+                  >
+                    <option value="sales">موظف المبيعات</option>
+                    <option value="admin">المدير / المحاسب</option>
+                  </select>
               </div>
 
               <div>
@@ -3853,7 +3826,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           onShowToast('تم تحديث وحفظ صلاحيات موظف المبيعات فورياً بنجاح!', 'success');
         }}
         staffName={`موظف المبيعات (${center.name})`}
-        isManager={currentUserRole === 'admin' || currentUserRole === 'branch_manager'}
+        isManager={currentUserRole === 'admin'}
       />
 
       {/* Unified Non-blocking Delete Confirmation Modal */}

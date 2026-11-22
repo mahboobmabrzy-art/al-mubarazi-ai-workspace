@@ -112,6 +112,7 @@ export interface InvoiceRecord {
   id: string;
   invoiceNumber: string;
   createdAt: string;
+  createdAtIso?: string;
   customerName: string;
   customerPhone: string;
   customerGroupId?: string;
@@ -256,6 +257,7 @@ export interface ReceiptVoucher {
   id: string;
   voucherNumber: string;
   date: string;
+  createdAtIso?: string;
   type: 'قبض' | 'صرف';
   partyName: string;
   amountYER: number;
@@ -418,6 +420,7 @@ export interface StaffAdvanceRecord {
   staffName: string;
   type: 'سلفة شخصية' | 'سلفة مدرسية/أعياد' | 'مسحوبات شخصية/شريك';
   date: string;
+  createdAtIso?: string;
   amountYER: number;
   paidFromCashTillId: string;
   paidFromCashTillName: string;
@@ -490,6 +493,7 @@ export interface ExpenseCategoryItem {
 export interface ExpenseItem {
   id: string;
   date: string;
+  createdAtIso?: string;
   title: string;
   category: string;
   amountYER: number;
@@ -632,6 +636,7 @@ export interface SupplyInvoice {
   branchName: string;
   notes?: string;
   createdAt: string;
+  createdAtIso?: string;
 }
 
 // ----------------------------------------------------
@@ -679,6 +684,10 @@ export interface EndOfDayReport {
   supplyPaidYER: number;
   supplyRemainingDueYER: number;
 
+  // 3b. Staff Advances & Personal Drawings
+  advancesCount?: number;
+  advancesPaidYER?: number;
+
   // 4. Cash Till Reconciliation
   openingBalanceYER: number;
   expectedDrawerCashYER: number;
@@ -689,6 +698,7 @@ export interface EndOfDayReport {
   notes?: string;
   syncedToGoogleSheets: boolean;
   syncedAt?: string;
+  closedAtIso?: string;
   createdAt: string;
 }
 

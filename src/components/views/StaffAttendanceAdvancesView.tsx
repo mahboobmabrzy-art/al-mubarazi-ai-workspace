@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   Clock,
@@ -80,7 +80,16 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   onShowToast,
   onNavigateToSettings
 }) => {
-  const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances'>('attendance');
+  const isAdmin = currentUserRole === 'admin';
+  const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances'>(
+    isAdmin ? 'attendance' : 'advances'
+  );
+
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'advances') {
+      setActiveTab('advances');
+    }
+  }, [isAdmin, activeTab]);
 
   // Modals
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
@@ -159,11 +168,9 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [searchTerm, setSearchTerm] = useState('');
   const [branchFilter, setBranchFilter] = useState('all');
 
-  const roleTitles: Record<UserRole, { label: string; badge: string }> = {
-    admin: { label: 'مدير عام ومحاسب', badge: 'emerald' },
-    branch_manager: { label: 'مدير فرع', badge: 'sky' },
-    sales: { label: 'موظف مبيعات وكاشير', badge: 'amber' },
-    technician: { label: 'فني ورشة وفاحص', badge: 'purple' }
+  const roleTitles: Record<'admin' | 'sales', { label: string; badge: string }> = {
+    admin: { label: 'المدير / المحاسب', badge: 'emerald' },
+    sales: { label: 'موظف المبيعات', badge: 'amber' }
   };
 
   // Selected staff for advance ceiling check
@@ -181,11 +188,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     const finalSalary = totalCalculatedSalary > 0 ? totalCalculatedSalary : sSalary;
     const managerNameVal = sManagerName.trim() || center.name || 'الإدارة العامة';
 
+    const normalizedRole = sRole === 'admin' ? 'admin' : 'sales';
     const updated: StaffMember = {
       ...editingStaff,
       name: sName.trim(),
-      role: sRole,
-      roleLabel: roleTitles[sRole].label,
+      role: normalizedRole,
+      roleLabel: roleTitles[normalizedRole].label,
       profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
       hireDate: sHireDate || new Date().toISOString().slice(0, 10),
       branchId: b.id,
@@ -243,15 +251,16 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       staffName: selectedAdvanceStaff.name,
       type: advType,
       date: new Date().toISOString().slice(0, 10),
+      createdAtIso: new Date().toISOString(),
       amountYER: advAmount,
       paidFromCashTillId: till.id,
       paidFromCashTillName: till.name,
       repaymentStatus: 'قيد الخصم',
       monthlyDeductionYER: advMonthlyDeduction > 0 ? advMonthlyDeduction : Math.ceil(advAmount / 2),
       totalDeductedYER: 0,
-      approvedBy: currentUserRole === 'admin' ? 'محسن السقاف (المدير والمحاسب)' : 'مدير الفرع المعتمد',
+      approvedBy: isAdmin ? 'المدير والمحاسب العام' : 'موظف المبيعات (الوردية الحالية)',
       notes: isAdvanceExceedingLimit
-        ? `⚠️ سلفة تجاوزت السقف المعتمد (${selectedAdvanceStaff.maxAdvanceLimitYER.toLocaleString()} ر.ي) - تم الاعتماد استثنائياً. ${advNotes}`
+        ? `⚠️ سلفة تجاوزت السقف المعتمد - تم الاعتماد استثنائياً. ${advNotes}`
         : advNotes
     };
 
@@ -422,17 +431,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     <div className="space-y-4">
       {/* Top Segmented Tabs */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto">
-          <button
-            onClick={() => setActiveTab('attendance')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
-              activeTab === 'attendance'
-                ? 'bg-emerald-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white bg-slate-950/60'
-            }`}
-          >
-            <span>الحضور والدوام اليوم ({presentCount}/{staff.length})</span>
-          </button>
+        <div className={`grid ${isAdmin ? 'grid-cols-3' : 'grid-cols-1'} gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto`}>
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('attendance')}
+              className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+                activeTab === 'attendance'
+                  ? 'bg-emerald-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white bg-slate-950/60'
+              }`}
+            >
+              <span>الحضور والدوام اليوم ({presentCount}/{staff.length})</span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('advances')}
@@ -442,24 +453,30 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 : 'text-slate-400 hover:text-white bg-slate-950/60'
             }`}
           >
-            <span>السلف والمسحوبات اليومية ({advances.length})</span>
+            <span>
+              {isAdmin
+                ? `السلف والمسحوبات اليومية (${advances.length})`
+                : `السلف الشخصية للوردية (${advances.length})`}
+            </span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('staff_list')}
-            className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
-              activeTab === 'staff_list'
-                ? 'bg-sky-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white bg-slate-950/60'
-            }`}
-          >
-            <span>دليل الموظفين والورديات ({staff.length})</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('staff_list')}
+              className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+                activeTab === 'staff_list'
+                  ? 'bg-sky-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white bg-slate-950/60'
+              }`}
+            >
+              <span>دليل الموظفين والورديات ({staff.length})</span>
+            </button>
+          )}
         </div>
 
         {/* Action Button by Active Tab */}
         <div>
-          {activeTab === 'attendance' && (
+          {isAdmin && activeTab === 'attendance' && (
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
                 {new Date().toLocaleDateString('ar-YE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
@@ -479,11 +496,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               className="py-2 px-4 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95 w-full sm:w-auto"
             >
               <Plus className="w-4 h-4" />
-              <span>تسجيل سلفة / مسحوبات شخصية</span>
+              <span>تسجيل سلفة شخصية</span>
             </button>
           )}
 
-          {activeTab === 'staff_list' && currentUserRole === 'admin' && onNavigateToSettings && (
+          {isAdmin && activeTab === 'staff_list' && onNavigateToSettings && (
             <button
               type="button"
               onClick={onNavigateToSettings}
@@ -497,8 +514,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         </div>
       </div>
 
-      {/* 1. Tab: Daily Attendance & Shifts Tracking (سجل الحضور والغياب - الإدخال اليدوي المباشر) */}
-      {activeTab === 'attendance' && (
+      {/* 1. Tab: Daily Attendance & Shifts Tracking (Admin Only) */}
+      {isAdmin && activeTab === 'attendance' && (
         <div className="space-y-4">
           {/* Header Controls: Attendance Date & Branch Filter & Bulk Sync */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
@@ -743,48 +760,50 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       {/* 2. Tab: Advances, Petty Cash & Daily Personal Drawings */}
       {activeTab === 'advances' && (
         <div className="space-y-4">
-          {/* KPI Cards for Advances */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 block font-semibold">إجمالي السلف والمسحوبات النشطة</span>
-                <span className="text-xl font-black text-amber-400 font-mono">
-                  {totalActiveAdvancesYER.toLocaleString()} ر.ي
-                </span>
+          {/* KPI Cards for Advances (Admin Only) */}
+          {isAdmin && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] text-slate-400 block font-semibold">إجمالي السلف والمسحوبات النشطة</span>
+                  <span className="text-xl font-black text-amber-400 font-mono">
+                    {totalActiveAdvancesYER.toLocaleString()} ر.ي
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
+                  <Wallet className="w-5 h-5" />
+                </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
-                <Wallet className="w-5 h-5" />
-              </div>
-            </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 block font-semibold">موظفون قاربوا/تجاوزوا السقف</span>
-                <span className="text-xl font-black text-rose-400 font-mono">
-                  {staffExceedingLimitCount} موظفين
-                </span>
+              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] text-slate-400 block font-semibold">موظفون قاربوا/تجاوزوا السقف</span>
+                  <span className="text-xl font-black text-rose-400 font-mono">
+                    {staffExceedingLimitCount} موظفين
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-            </div>
 
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] text-slate-400 block font-semibold">الاستقطاع الشهري المجدول</span>
-                <span className="text-xl font-black text-emerald-400 font-mono">
-                  {advances
-                    .filter((a) => a.repaymentStatus === 'قيد الخصم')
-                    .reduce((sum, a) => sum + a.monthlyDeductionYER, 0)
-                    .toLocaleString()}{' '}
-                  ر.ي
-                </span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400">
-                <CreditCard className="w-5 h-5" />
+              <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] text-slate-400 block font-semibold">الاستقطاع الشهري المجدول</span>
+                  <span className="text-xl font-black text-emerald-400 font-mono">
+                    {advances
+                      .filter((a) => a.repaymentStatus === 'قيد الخصم')
+                      .reduce((sum, a) => sum + a.monthlyDeductionYER, 0)
+                      .toLocaleString()}{' '}
+                    ر.ي
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400">
+                  <CreditCard className="w-5 h-5" />
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Advances Table */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
@@ -800,14 +819,14 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                     <th className="py-3 px-3">القسط الشهري للخصم</th>
                     <th className="py-3 px-3">المخصوم / المتبقي</th>
                     <th className="py-3 px-3">حالة السداد</th>
-                    <th className="py-3 px-3 text-center">أتمتة الخصم</th>
+                    {isAdmin && <th className="py-3 px-3 text-center">أتمتة الخصم</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {advances.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-slate-500">
-                        لا توجد سلف أو مسحوبات شخصية مسجلة
+                      <td colSpan={isAdmin ? 9 : 8} className="py-8 text-center text-slate-500">
+                        {isAdmin ? 'لا توجد سلف أو مسحوبات شخصية مسجلة' : 'لا توجد سلف شخصية مسجلة في الوردية النشطة حالياً'}
                       </td>
                     </tr>
                   ) : (
@@ -840,32 +859,34 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                               {adv.repaymentStatus}
                             </Badge>
                           </td>
-                          <td className="py-3 px-3 text-center whitespace-nowrap">
-                            {!isFullyRepaid ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  onClick={() => onDeductAdvanceInstallment(adv.id)}
-                                  className="py-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition cursor-pointer active:scale-95 inline-flex items-center gap-1"
-                                  title="خصم القسط الشهري تلقائياً من الراتب"
-                                >
-                                  <ArrowDownLeft className="w-3.5 h-3.5" />
-                                  <span>خصم القسط</span>
-                                </button>
-                                <button
-                                  onClick={() => onSettleAdvanceFull(adv.id)}
-                                  className="py-1 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] transition cursor-pointer"
-                                  title="سداد نقدي فوري كامل"
-                                >
-                                  سداد كامل
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-emerald-400 flex items-center justify-center gap-1 font-semibold">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                مكتمل السداد
-                              </span>
-                            )}
-                          </td>
+                          {isAdmin && (
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                              {!isFullyRepaid ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => onDeductAdvanceInstallment(adv.id)}
+                                    className="py-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition cursor-pointer active:scale-95 inline-flex items-center gap-1"
+                                    title="خصم القسط الشهري تلقائياً من الراتب"
+                                  >
+                                    <ArrowDownLeft className="w-3.5 h-3.5" />
+                                    <span>خصم القسط</span>
+                                  </button>
+                                  <button
+                                    onClick={() => onSettleAdvanceFull(adv.id)}
+                                    className="py-1 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] transition cursor-pointer"
+                                    title="سداد نقدي فوري كامل"
+                                  >
+                                    سداد كامل
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-emerald-400 flex items-center justify-center gap-1 font-semibold">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  مكتمل السداد
+                                </span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })
@@ -877,8 +898,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         </div>
       )}
 
-      {/* 3. Tab: Staff Directory & Shifts */}
-      {activeTab === 'staff_list' && (
+      {/* 3. Tab: Staff Directory & Shifts (Admin Only) */}
+      {isAdmin && activeTab === 'staff_list' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
           {staff.map((s) => {
             const hasExceeded = s.currentAdvanceBalanceYER > s.maxAdvanceLimitYER;
@@ -894,14 +915,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                       <h4 className="font-bold text-white text-sm sm:text-base">{s.name}</h4>
                       <p className="text-xs text-sky-400 mt-0.5">{s.roleLabel}</p>
                     </div>
-                    <Badge variant={roleTitles[s.role]?.badge as any || 'sky'}>
-                      {s.role === 'admin'
-                        ? 'إدارة عليا'
-                        : s.role === 'branch_manager'
-                        ? 'مدير فرع'
-                        : s.role === 'sales'
-                        ? 'مبيعات'
-                        : 'فني ورشة'}
+                    <Badge variant={(roleTitles[s.role === 'admin' ? 'admin' : 'sales']?.badge as any) || 'sky'}>
+                      {s.role === 'admin' ? 'المدير / المحاسب' : 'موظف المبيعات'}
                     </Badge>
                   </div>
 
@@ -1118,14 +1133,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             <div>
               <label className="block text-slate-300 font-bold mb-1">المسمى الإداري والصلاحية:</label>
               <select
-                value={sRole}
-                onChange={(e) => setSRole(e.target.value as UserRole)}
+                value={sRole === 'admin' ? 'admin' : 'sales'}
+                onChange={(e) => setSRole(e.target.value as 'admin' | 'sales')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
               >
-                <option value="sales">موظف مبيعات وكاشير</option>
-                <option value="technician">فني ورشة وفاحص</option>
-                <option value="branch_manager">مدير فرع</option>
-                <option value="admin">مدير عام ومحاسب مالي</option>
+                <option value="sales">موظف المبيعات</option>
+                <option value="admin">المدير / المحاسب</option>
               </select>
             </div>
           </div>
@@ -1287,7 +1300,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               >
                 {cashTills.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} (الرصيد: {t.currentBalanceYER.toLocaleString()} ر.ي)
+                    {isAdmin ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)` : t.name}
                   </option>
                 ))}
               </select>
@@ -1319,8 +1332,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
           </div>
 
-          {/* Smart Limit Evaluation Banner */}
-          {selectedAdvanceStaff && (
+          {/* Smart Limit Evaluation Banner (Full balance details shown strictly to Admin) */}
+          {selectedAdvanceStaff && isAdmin && (
             <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${
               isAdvanceExceedingLimit
                 ? 'bg-rose-950/30 border-rose-800/60 text-rose-300'
@@ -1349,6 +1362,15 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                   </span>
                 </div>
               )}
+            </div>
+          )}
+
+          {selectedAdvanceStaff && !isAdmin && isAdvanceExceedingLimit && (
+            <div className="p-3 rounded-xl border bg-rose-950/30 border-rose-800/60 text-rose-300 text-xs font-semibold flex items-start gap-1.5">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                ⚠️ هذا المبلغ يتجاوز الحد المسموح به لصرف السلف ويستلزم موافقة المدير / المحاسب.
+              </span>
             </div>
           )}
 

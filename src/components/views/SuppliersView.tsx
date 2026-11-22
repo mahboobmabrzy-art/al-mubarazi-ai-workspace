@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Truck,
   Plus,
@@ -77,9 +77,18 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onNavigateToSettings,
   activeBranchName
 }) => {
-  const [activeTab, setActiveTab] = useState<'suppliers' | 'external_orders' | 'invoices'>('suppliers');
+  const isAdmin = currentUserRole === 'admin';
+  const [activeTab, setActiveTab] = useState<'suppliers' | 'external_orders' | 'invoices'>(
+    isAdmin ? 'suppliers' : 'invoices'
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+
+  useEffect(() => {
+    if (!isAdmin && activeTab !== 'invoices') {
+      setActiveTab('invoices');
+    }
+  }, [isAdmin, activeTab]);
   const [labStatusFilter, setLabStatusFilter] = useState<string>('all');
   const [selectedLabOrderForPrint, setSelectedLabOrderForPrint] = useState<ExternalLabOrder | null>(null);
 
@@ -245,7 +254,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       invoiceNumber: invoiceNum,
       supplierId: sup.id,
       supplierName: sup.name,
-      date: invDate || new Date().toISOString().split('T')[0],
+      date: isAdmin ? (invDate || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
       itemsDescription: invItemsDesc.trim(),
       category: invCategory,
       totalAmountYER: invTotalAmount,
@@ -255,7 +264,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       tillOrBankName: invChannelName,
       branchName: activeBranchName || center.shortName,
       notes: invNotes.trim() || undefined,
-      createdAt: new Date().toLocaleString('ar-YE')
+      createdAt: new Date().toLocaleString('ar-YE'),
+      createdAtIso: new Date().toISOString()
     };
 
     if (onAddSupplyInvoice) {
@@ -283,36 +293,45 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-white">إدارة الموردين والمشتريات</h2>
+              <h2 className="text-base sm:text-lg font-bold text-white">
+                {isAdmin ? 'إدارة الموردين والمشتريات' : 'مشتريات العدسات والإطارات'}
+              </h2>
               <span className="bg-sky-500/20 text-sky-300 text-[11px] px-2.5 py-0.5 rounded-full font-bold border border-sky-400/20">
-                شاشة مستقلة شاملة
+                {isAdmin ? 'شاشة مستقلة شاملة' : 'إدخال مشتريات الوردية'}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              كل ما يخص الموردين: السجلات، فواتير التوريد، الدفعات، وسندات الصرف الرسمية
+              {isAdmin
+                ? 'كل ما يخص الموردين: السجلات، فواتير التوريد، الدفعات، وسندات الصرف الرسمية'
+                : 'تسجيل فواتير مشتريات العدسات والإطارات للوردية الحالية فقط'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Total balance due chip */}
-          <div className="bg-slate-950/80 border border-slate-800 px-3.5 py-2 rounded-2xl flex items-baseline gap-2">
-            <span className="text-xs text-slate-400">إجمالي مستحقات الموردين:</span>
-            <span className="text-base sm:text-lg font-black text-rose-400 font-mono">
-              {totalBalanceDue.toLocaleString()}
-            </span>
-            <span className="text-xs text-slate-400 font-sans">ر.ي</span>
-          </div>
+          {/* Total balance due chip - Admin Only */}
+          {isAdmin && (
+            <div className="bg-slate-950/80 border border-slate-800 px-3.5 py-2 rounded-2xl flex items-baseline gap-2">
+              <span className="text-xs text-slate-400">إجمالي مستحقات الموردين:</span>
+              <span className="text-base sm:text-lg font-black text-rose-400 font-mono">
+                {totalBalanceDue.toLocaleString()}
+              </span>
+              <span className="text-xs text-slate-400 font-sans">ر.ي</span>
+            </div>
+          )}
 
           <button
-            onClick={() => setShowSupplyInvoiceModal(true)}
+            onClick={() => {
+              setInvCategory('عدسات طبية ورقمية');
+              setShowSupplyInvoiceModal(true);
+            }}
             className="min-h-[46px] px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-2xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/30 transition cursor-pointer active:scale-95"
           >
             <PackageCheck className="w-4 h-4 stroke-[2.5]" />
-            <span>فاتورة توريد</span>
+            <span>{isAdmin ? 'فاتورة توريد' : '+ تسجيل فاتورة عدسات / إطارات'}</span>
           </button>
 
-          {onOpenNewLabOrder && (
+          {isAdmin && onOpenNewLabOrder && (
             <button
               onClick={onOpenNewLabOrder}
               className="min-h-[46px] px-3.5 py-2 bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 text-white font-bold rounded-2xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg shadow-amber-900/30 transition cursor-pointer active:scale-95"
@@ -323,7 +342,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </button>
           )}
 
-          {onNavigateToSettings && currentUserRole === 'admin' && (
+          {isAdmin && onNavigateToSettings && (
             <button
               type="button"
               onClick={onNavigateToSettings}
@@ -337,36 +356,40 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </div>
       </div>
 
-      {/* Main Tabs (الموردون / الطلبيات الخارجية للموردين / فواتير التوريد) */}
+      {/* Main Tabs (Admin: all 3 tabs; Sales: strictly supply invoices for lenses/frames) */}
       <div className="flex items-center gap-2 border-b border-slate-800 pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('suppliers')}
-          className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-            activeTab === 'suppliers'
-              ? 'bg-sky-600 text-white shadow-md'
-              : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-          <span>قائمة الموردين والشركات ({suppliers.length})</span>
-        </button>
+        {isAdmin && (
+          <>
+            <button
+              onClick={() => setActiveTab('suppliers')}
+              className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                activeTab === 'suppliers'
+                  ? 'bg-sky-600 text-white shadow-md'
+                  : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              <Truck className="w-4 h-4" />
+              <span>قائمة الموردين والشركات ({suppliers.length})</span>
+            </button>
 
-        <button
-          onClick={() => setActiveTab('external_orders')}
-          className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-            activeTab === 'external_orders'
-              ? 'bg-sky-600 text-white shadow-md'
-              : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <span>🔬</span>
-          <span>الطلبيات الخارجية للموردين ({labOrders.length})</span>
-          {overdueCount > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold flex items-center justify-center animate-pulse">
-              {overdueCount}
-            </span>
-          )}
-        </button>
+            <button
+              onClick={() => setActiveTab('external_orders')}
+              className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                activeTab === 'external_orders'
+                  ? 'bg-sky-600 text-white shadow-md'
+                  : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              <span>🔬</span>
+              <span>الطلبيات الخارجية للموردين ({labOrders.length})</span>
+              {overdueCount > 0 && (
+                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold flex items-center justify-center animate-pulse">
+                  {overdueCount}
+                </span>
+              )}
+            </button>
+          </>
+        )}
 
         <button
           onClick={() => setActiveTab('invoices')}
@@ -377,7 +400,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
           }`}
         >
           <FileText className="w-4 h-4" />
-          <span>فواتير التوريد والمشتريات ({supplyInvoices.length})</span>
+          <span>
+            {isAdmin
+              ? `فواتير التوريد والمشتريات (${supplyInvoices.length})`
+              : `فواتير مشتريات العدسات والإطارات للوردية (${supplyInvoices.length})`}
+          </span>
         </button>
       </div>
 
@@ -421,8 +448,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         )}
       </div>
 
-      {/* TAB 1: SUPPLIERS GRID */}
-      {activeTab === 'suppliers' && (
+      {/* TAB 1: SUPPLIERS GRID (Admin Only) */}
+      {isAdmin && activeTab === 'suppliers' && (
         <>
           {filteredSuppliers.length === 0 ? (
             <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
@@ -613,15 +640,17 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                     </p>
                   ) : <span />}
 
-                  <button
-                    type="button"
-                    onClick={() => handleExportSupplyInvToSheets(inv)}
-                    className="min-h-[36px] py-1 px-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-end sm:self-auto"
-                    title="تصدير فوري إلى Google Sheets"
-                  >
-                    <span>📊</span>
-                    <span>تصدير لـ Google Sheets</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => handleExportSupplyInvToSheets(inv)}
+                      className="min-h-[36px] py-1 px-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-end sm:self-auto"
+                      title="تصدير فوري إلى Google Sheets"
+                    >
+                      <span>📊</span>
+                      <span>تصدير لـ Google Sheets</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -629,8 +658,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </div>
       )}
 
-      {/* TAB 3: EXTERNAL LAB & SUPPLIER ORDERS (الطلبيات الخارجية للموردين) */}
-      {activeTab === 'external_orders' && (
+      {/* TAB 3: EXTERNAL LAB & SUPPLIER ORDERS (Admin Only) */}
+      {isAdmin && activeTab === 'external_orders' && (
         <div className="space-y-4">
           {/* External Orders Status Filter Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1">
@@ -893,7 +922,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
               >
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.company}) - رصيد: {s.balanceDueYER.toLocaleString()} ر.ي
+                    {isAdmin
+                      ? `${s.name} (${s.company}) - رصيد: ${s.balanceDueYER.toLocaleString()} ر.ي`
+                      : `${s.name} (${s.company})`}
                   </option>
                 ))}
               </select>
@@ -905,8 +936,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 type="date"
                 required
                 value={invDate}
+                disabled={!isAdmin}
                 onChange={(e) => setInvDate(e.target.value)}
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-mono focus:border-emerald-500"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-mono focus:border-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
 
@@ -919,8 +951,12 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
               >
                 <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
                 <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                {isAdmin && (
+                  <>
+                    <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
+                    <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                  </>
+                )}
               </select>
             </div>
           </div>

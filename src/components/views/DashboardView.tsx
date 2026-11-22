@@ -41,6 +41,7 @@ import {
   InsuranceClaimRecord
 } from '../../types';
 import { generateCombinedFinancialCSV, downloadCSV } from '../../services/csvExportService';
+import { normalizeRole } from '../../services/securityService';
 
 interface DashboardViewProps {
   center?: CenterInfo;
@@ -409,7 +410,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const bInsuranceGroups = bGroups.filter((g) => g.isInsuranceGroup || g.name.includes('تأمين'));
       const bManager =
         staff.find((s) => s.id === branch.managerStaffId) ||
-        staff.find((s) => s.branchId === branch.id && s.role === 'branch_manager');
+        staff.find((s) => s.branchId === branch.id && s.name === branch.managerName);
 
       const totalBilledYER = bInvoices.reduce((s, i) => s + (i.totalYER || 0), 0);
       const totalReceivedYER = bInvoices.reduce((s, i) => s + (i.paidYER || 0), 0);
@@ -483,18 +484,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Recent Operations Transparency Log (Price Changes, Invoice Deletions, User Filtering)
   const activityLogs = useMemo(() => {
     const getRoleLabel = (role?: UserRole) => {
-      switch (role) {
-        case 'admin':
-          return 'مدير عام / محاسب';
-        case 'branch_manager':
-          return 'مدير فرع';
-        case 'sales':
-          return 'موظف مبيعات';
-        case 'technician':
-          return 'فني ورشة';
-        default:
-          return 'النظام';
-      }
+      if (!role) return 'النظام';
+      return normalizeRole(role) === 'admin' ? 'مدير عام / محاسب' : 'موظف مبيعات';
     };
 
     const inferCategory = (a: AuditAlert): 'price_change' | 'invoice_delete' | 'other' => {

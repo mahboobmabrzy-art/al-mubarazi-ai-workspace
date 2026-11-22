@@ -15,14 +15,21 @@ import {
 } from 'lucide-react';
 import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode, AuthUserSession } from '../../types';
 import { CloudSyncState } from '../../services/firestoreSyncService';
-import { securityService } from '../../services/securityService';
+import { normalizeRole } from '../../services/securityService';
 
-const HEADER_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
+const ADMIN_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
   { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
   { id: 'expenses', label: 'المصروفات', shortLabel: 'المصروفات', icon: '💸' },
   { id: 'suppliers', label: 'الموردون والمشتريات', shortLabel: 'الموردون', icon: '🚚' },
   { id: 'dashboard', label: 'لوحة التحكم', shortLabel: 'اللوحة', icon: '📊' },
   { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
+];
+
+const SALES_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
+  { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
+  { id: 'expenses', label: 'المصروفات التشغيلية', shortLabel: 'المصروفات', icon: '💸' },
+  { id: 'suppliers', label: 'مشتريات عدسات وإطارات', shortLabel: 'مشتريات', icon: '🚚' },
+  { id: 'staff', label: 'سلف الموظفين', shortLabel: 'السلف', icon: '💵' }
 ];
 
 interface AppHeaderProps {
@@ -100,7 +107,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   isReceiptModalOpen = false,
   onOpenBankVoucher
 }) => {
-  const isBranchLocked = currentUserRole === 'sales' || authSession?.role === 'sales';
+  const effectiveRole = normalizeRole(currentUserRole);
+  const isAdmin = effectiveRole === 'admin';
+  const isBranchLocked = !isAdmin;
+  const visibleCoreTabs = isAdmin ? ADMIN_CORE_TABS : SALES_CORE_TABS;
   const coreNavScrollRef = useRef<HTMLDivElement>(null);
   const toolsScrollRef = useRef<HTMLDivElement>(null);
 
@@ -111,13 +121,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     }
   }, [currentTab]);
 
-  const activeCoreIndex = HEADER_CORE_TABS.findIndex((t) => t.id === currentTab);
+  const activeCoreIndex = visibleCoreTabs.findIndex((t) => t.id === currentTab);
 
   const handleStepCoreTab = (delta: -1 | 1) => {
     const currentIdx = activeCoreIndex === -1 ? 0 : activeCoreIndex;
     const nextIdx = currentIdx + delta;
-    if (nextIdx >= 0 && nextIdx < HEADER_CORE_TABS.length) {
-      onSelectTab(HEADER_CORE_TABS[nextIdx].id);
+    if (nextIdx >= 0 && nextIdx < visibleCoreTabs.length) {
+      onSelectTab(visibleCoreTabs[nextIdx].id);
     }
   };
 
@@ -130,16 +140,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   const tabTitles: Record<AppNavTab, { title: string; subtitle: string }> = {
     sales: {
-      title: 'المبيعات والفواتير (نقداً • آجل • تأمين)',
-      subtitle: 'مخصصة بالكامل لإنشاء وإدارة فواتير المبيعات وسندات القبض ومطالبات التأمين'
+      title: isAdmin ? 'المبيعات والفواتير (نقداً • آجل • تأمين)' : 'المبيعات والفواتير للوردية الحالية',
+      subtitle: isAdmin
+        ? 'مخصصة بالكامل لإنشاء وإدارة فواتير المبيعات وسندات القبض ومطالبات التأمين'
+        : 'إدخال فواتير المبيعات وسندات القبض للوردية الحالية فقط'
     },
     suppliers: {
-      title: 'الموردون والمشتريات',
-      subtitle: 'إدارة الموردين وعمليات التوريد والمشتريات وتتبع الأرصدة وسندات الصرف'
+      title: isAdmin ? 'الموردون والمشتريات' : 'مشتريات العدسات والإطارات',
+      subtitle: isAdmin
+        ? 'إدارة الموردين وعمليات التوريد والمشتريات وتتبع الأرصدة وسندات الصرف'
+        : 'تسجيل فواتير مشتريات العدسات والإطارات للوردية الحالية'
     },
     expenses: {
       title: 'المصروفات التشغيلية البحتة',
-      subtitle: 'مخصصة للمصروفات التشغيلية (إيجارات، رواتب، ونثريات ورشة) وخالية تماماً من فواتير المبيعات'
+      subtitle: 'مخصصة للمصروفات التشغيلية اليومية وخالية تماماً من فواتير المبيعات'
     },
     dashboard: {
       title: 'لوحة التحكم والملخصات المالية',
@@ -162,8 +176,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       subtitle: 'إدارة الصناديق النقدية والحسابات المصرفية'
     },
     staff: {
-      title: 'الموظفون والرواتب والسلف',
-      subtitle: 'سجلات العاملين والورديات والسلف'
+      title: isAdmin ? 'الموظفون والرواتب والسلف' : 'سلف الموظفين الشخصية',
+      subtitle: isAdmin ? 'سجلات العاملين والورديات والسلف' : 'تسجيل السلف الشخصية اليومية للوردية الحالية'
     }
   };
 
@@ -222,7 +236,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         {/* Always-visible right-edge quick status + Primary CTA */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {currentUserRole !== 'sales' && (
+          {isAdmin && (
             <button
               type="button"
               onClick={onOpenDailyExportHub}
@@ -270,7 +284,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Exclusive 5-Core Navigation Tabs in Header (سحب أفقي سلس + أزرار أسهم يمين/يسار بديلة) */}
+      {/* Row 2: Role-Aware Core Navigation Tabs in Header (سحب أفقي سلس + أزرار أسهم يمين/يسار بديلة) */}
       <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-950/80 border border-slate-800/90 rounded-2xl p-1">
         <button
           type="button"
@@ -285,12 +299,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         <div
           ref={coreNavScrollRef}
-          className="flex-1 flex sm:grid sm:grid-cols-5 items-center gap-1.5 overflow-x-auto scrollbar-none horizontal-scroll-bar"
+          className={`flex-1 flex sm:grid ${
+            isAdmin ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+          } items-center gap-1.5 overflow-x-auto scrollbar-none horizontal-scroll-bar`}
         >
-          {HEADER_CORE_TABS.map((item) => {
+          {visibleCoreTabs.map((item) => {
             const isActive = currentTab === item.id && !isReceiptModalOpen;
-            const isLockedForSales =
-              currentUserRole === 'sales' && !securityService.canAccessTab(currentUserRole, item.id);
             return (
               <button
                 key={item.id}
@@ -300,15 +314,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 className={`h-10 min-w-[96px] sm:min-w-0 shrink-0 whitespace-nowrap px-2.5 sm:px-3 rounded-xl font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
                   isActive
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-1 ring-sky-300/40'
-                    : isLockedForSales
-                    ? 'bg-slate-900/50 text-slate-500 border border-slate-800/50 opacity-60'
                     : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
                 }`}
-                title={isLockedForSales ? 'مقيد بصلاحية المدير / المحاسب 🔒' : item.label}
+                title={item.label}
               >
-                <span className="text-sm sm:text-base shrink-0">
-                  {isLockedForSales ? '🔒' : item.icon}
-                </span>
+                <span className="text-sm sm:text-base shrink-0">{item.icon}</span>
                 <span className="text-[11px] sm:text-xs hidden sm:inline">{item.label}</span>
                 <span className="text-[11px] sm:hidden">{item.shortLabel}</span>
               </button>
@@ -319,7 +329,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           type="button"
           onClick={() => handleStepCoreTab(1)}
-          disabled={activeCoreIndex >= HEADER_CORE_TABS.length - 1}
+          disabled={activeCoreIndex >= visibleCoreTabs.length - 1}
           className="h-10 w-8 sm:w-9 shrink-0 flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
           aria-label="التبويب التالي (يسار)"
           title="التالي"
@@ -371,15 +381,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               type="button"
               onClick={onOpenBankVoucher}
               className="h-9 px-2.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/35 text-indigo-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
-              title={currentUserRole === 'sales' ? 'إصدار سند قبض للفرع' : 'إصدار سند قبض أو سند صرف بنكي مصنف'}
+              title={!isAdmin ? 'إصدار سند قبض للفرع' : 'إصدار سند قبض أو سند صرف بنكي مصنف'}
             >
-              <span>{currentUserRole === 'sales' ? '💵' : '🏦'}</span>
-              <span>{currentUserRole === 'sales' ? 'سند قبض' : 'سند صرف/قبض'}</span>
+              <span>{!isAdmin ? '💵' : '🏦'}</span>
+              <span>{!isAdmin ? 'سند قبض' : 'سند صرف/قبض'}</span>
             </button>
           )}
 
-        {/* 1-Click Daily Branch Export & WhatsApp Hub (Hidden for sales role) */}
-        {onOpenDailyExportHub && currentUserRole !== 'sales' && (
+        {/* 1-Click Daily Branch Export & WhatsApp Hub (Admin Only) */}
+        {isAdmin && onOpenDailyExportHub && (
           <button
             type="button"
             onClick={onOpenDailyExportHub}
@@ -391,8 +401,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* Google Sheets & Offline Sync Button */}
-        {onOpenGoogleSheetsModal && (
+        {/* Google Sheets & Offline Sync Button (Admin Only) */}
+        {isAdmin && onOpenGoogleSheetsModal && (
           <button
             type="button"
             onClick={onOpenGoogleSheetsModal}
@@ -427,8 +437,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* External Rx Lab Orders Button */}
-        {onOpenLabOrdersModal && (
+        {/* External Rx Lab Orders Button (Admin Only) */}
+        {isAdmin && onOpenLabOrdersModal && (
           <button
             type="button"
             onClick={onOpenLabOrdersModal}
@@ -449,8 +459,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* Currency Switcher & Rates Button */}
-        {onOpenCurrencyModal && (
+        {/* Currency Switcher & Rates Button (Admin Only) */}
+        {isAdmin && onOpenCurrencyModal && (
           <button
             type="button"
             onClick={onOpenCurrencyModal}
@@ -475,8 +485,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* Smart Control & Audit Alerts Bell */}
-        {onOpenAuditModal && (
+        {/* Smart Control & Audit Alerts Bell (Admin Only) */}
+        {isAdmin && onOpenAuditModal && (
           <button
             type="button"
             onClick={onOpenAuditModal}
@@ -497,21 +507,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* User Account / RBAC Status Badge & Switcher */}
+        {/* User Account / RBAC Status Badge & Switcher (No Manager Crown in Sales mode) */}
         {onOpenAuthModal && (
           <button
             type="button"
             onClick={onOpenAuthModal}
             className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
-              authSession?.role === 'admin'
+              isAdmin
                 ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
                 : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
             }`}
-            title="إدارة الحساب وتسجيل الدخول المعتمد وتحديد الصلاحيات"
+            title={isAdmin ? 'إدارة الحساب وتسجيل الدخول المعتمد' : 'تبديل حساب الموظف'}
           >
-            <span>{authSession?.role === 'admin' ? '👑' : '💼'}</span>
+            <span>{isAdmin ? '🛡️' : '💼'}</span>
             <span className="max-w-[100px] truncate">
-              {authSession?.name.split(' ')[0] || 'الحساب'}
+              {isAdmin ? (authSession?.name.split(' ')[0] || 'المدير') : 'تبديل الموظف'}
             </span>
           </button>
         )}
