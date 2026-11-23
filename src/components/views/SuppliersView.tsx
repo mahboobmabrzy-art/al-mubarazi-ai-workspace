@@ -171,11 +171,18 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   useEffect(() => {
     if (invPaymentChannel === 'صندوق_نقدي') {
       const targetTillName = allowedBranchTills[0]?.name || branchPrimaryTill?.name;
-      if (targetTillName && (isBranchRestricted || !invChannelName)) {
+      if (targetTillName && (isBranchRestricted || !invChannelName) && invChannelName !== targetTillName) {
         setInvChannelName(targetTillName);
       }
-    } else if (invPaymentChannel === 'حساب_مصرفي' && bankAccounts.length > 0 && !bankAccounts.some((b) => invChannelName.includes(b.bankName))) {
-      setInvChannelName(`${bankAccounts[0].bankName} (${bankAccounts[0].accountNumber})`);
+    } else if (
+      invPaymentChannel === 'حساب_مصرفي' &&
+      bankAccounts.length > 0 &&
+      !bankAccounts.some((b) => invChannelName.includes(b.bankName))
+    ) {
+      const nextBankLabel = `${bankAccounts[0].bankName} (${bankAccounts[0].accountNumber})`;
+      if (invChannelName !== nextBankLabel) {
+        setInvChannelName(nextBankLabel);
+      }
     }
   }, [invPaymentChannel, isBranchRestricted, allowedBranchTills, branchPrimaryTill, bankAccounts, invChannelName]);
 

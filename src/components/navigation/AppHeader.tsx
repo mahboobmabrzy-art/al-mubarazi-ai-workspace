@@ -61,6 +61,8 @@ interface AppHeaderProps {
   onOpenLabOrdersModal?: () => void;
   onQuickLock?: () => void;
   onRequestSupervisor?: () => void;
+  onReturnToAdmin?: () => void;
+  onQuickToggleRole?: () => void;
   authSession?: AuthUserSession;
   onOpenAuthModal?: () => void;
   onOpenEndOfDayModal?: () => void;
@@ -99,6 +101,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   labOrdersOverdueCount = 0,
   onOpenLabOrdersModal,
   onRequestSupervisor,
+  onReturnToAdmin,
+  onQuickToggleRole,
   authSession,
   onOpenAuthModal,
   onOpenEndOfDayModal,
@@ -508,13 +512,25 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* User Account / RBAC Switcher (Admin Only — Staff switching hidden from branch employees) */}
+        {/* User Account & 1-Click Role Switcher */}
+        {isAdmin && onQuickToggleRole && (
+          <button
+            type="button"
+            onClick={onQuickToggleRole}
+            className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25"
+            title="التبديل بضغطة زر إلى واجهة موظف المبيعات / الفرع"
+          >
+            <span>💼</span>
+            <span>وضع المبيعات</span>
+          </button>
+        )}
+
         {isAdmin && onOpenAuthModal && (
           <button
             type="button"
             onClick={onOpenAuthModal}
             className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
-            title="إدارة الحسابات وتبديل الموظفين (صلاحية الإدارة)"
+            title="إدارة الحسابات وتبديل الموظفين"
           >
             <span>🛡️</span>
             <span className="max-w-[100px] truncate">
@@ -523,15 +539,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {!isAdmin && onRequestSupervisor && (
+        {!isAdmin && onReturnToAdmin && (
           <button
             type="button"
-            onClick={onRequestSupervisor}
+            onClick={onReturnToAdmin}
+            className="h-9 px-3 rounded-xl border text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400/50 text-white shadow-md hover:from-emerald-500 hover:to-teal-500"
+            title="العودة الفورية إلى لوحة المدير / المحاسب"
+          >
+            <span>🛡️</span>
+            <span>العودة إلى لوحة المدير</span>
+          </button>
+        )}
+
+        {!isAdmin && (onOpenAuthModal || onRequestSupervisor) && (
+          <button
+            type="button"
+            onClick={onOpenAuthModal || onRequestSupervisor}
             className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-emerald-500/40"
-            title="دخول الإدارة / المحاسب برمز الأمان"
+            title="نافذة الدخول وتبديل الحسابات"
           >
             <span>🔐</span>
-            <span className="hidden sm:inline">دخول الإدارة</span>
+            <span className="hidden sm:inline">الحسابات</span>
           </button>
         )}
 

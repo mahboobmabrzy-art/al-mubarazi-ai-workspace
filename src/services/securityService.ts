@@ -108,27 +108,51 @@ export const securityService = {
   },
 
   /**
+   * Check whether default PIN is still active
+   */
+  isDefaultPinActive(): boolean {
+    return this.getSupervisorPin().trim() === DEFAULT_SUPERVISOR_PIN;
+  },
+
+  /**
    * Verify entered PIN
    */
   verifyPin(enteredPin: string): boolean {
     const current = this.getSupervisorPin();
-    return enteredPin.trim() === current.trim();
+    return String(enteredPin || '').trim() === current.trim();
   },
 
   /**
-   * Update supervisor PIN
+   * Update supervisor PIN (takes effect immediately in RBAC login verification)
    */
   setSupervisorPin(oldPin: string, newPin: string): { success: boolean; message: string } {
     if (!this.verifyPin(oldPin)) {
       return { success: false, message: 'رمز الأمان الحالي غير صحيح' };
     }
-    if (!newPin || newPin.trim().length < 4) {
-      return { success: false, message: 'يجب ألا يقل رمز الأمان الجديد عن 4 أرقام' };
+    const cleanedNew = String(newPin || '').trim();
+    if (cleanedNew.length < 4) {
+      return { success: false, message: 'يجب ألا يقل رمز الأمان الجديد عن 4 أرقام أو أحرف' };
+    }
+    if (cleanedNew.length > 20) {
+      return { success: false, message: 'يجب ألا يتجاوز رمز الأمان الجديد 20 خانة' };
     }
     try {
-      localStorage.setItem(PIN_STORAGE_KEY, newPin.trim());
+      localStorage.setItem(PIN_STORAGE_KEY, cleanedNew);
     } catch {}
-    return { success: true, message: 'تم تحديث رمز أمان المشرف بنجاح' };
+    return { success: true, message: 'تم تحديث وتفعيل رمز الدخول الإداري الجديد بنجاح' };
+  },
+
+  /**
+   * Restore default supervisor PIN (Admin backup recovery option)
+   */
+  resetSupervisorPinToDefault(): { success: boolean; message: string } {
+    try {
+      localStorage.setItem(PIN_STORAGE_KEY, DEFAULT_SUPERVISOR_PIN);
+    } catch {}
+    return {
+      success: true,
+      message: 'تمت استعادة رمز الدخول الإداري الافتراضي بنجاح'
+    };
   },
 
   /**

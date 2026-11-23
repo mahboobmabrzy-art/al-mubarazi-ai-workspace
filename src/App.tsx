@@ -1,81 +1,63 @@
-import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import { X, Plus, RotateCcw, ChevronDown, Layers, LayoutGrid, Pin } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
 import { NetworkResilienceBanner } from './components/ui/NetworkResilienceBanner';
 import { SalesInvoicesView } from './components/views/SalesInvoicesView';
+import { DashboardView } from './components/views/DashboardView';
+import { CustomersView } from './components/views/CustomersView';
+import { SuppliersView } from './components/views/SuppliersView';
+import { ExpensesWorkshopView } from './components/views/ExpensesWorkshopView';
+import { BranchesBanksView } from './components/views/BranchesBanksView';
+import { StaffAttendanceAdvancesView } from './components/views/StaffAttendanceAdvancesView';
+import { SettingsRolesView } from './components/views/SettingsRolesView';
+import { InsuranceClaimsView } from './components/views/InsuranceClaimsView';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const DashboardView = lazy(() =>
-  import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView }))
-);
-const CustomersView = lazy(() =>
-  import('./components/views/CustomersView').then((m) => ({ default: m.CustomersView }))
-);
-const SuppliersView = lazy(() =>
-  import('./components/views/SuppliersView').then((m) => ({ default: m.SuppliersView }))
-);
-const ExpensesWorkshopView = lazy(() =>
-  import('./components/views/ExpensesWorkshopView').then((m) => ({ default: m.ExpensesWorkshopView }))
-);
-const BranchesBanksView = lazy(() =>
-  import('./components/views/BranchesBanksView').then((m) => ({ default: m.BranchesBanksView }))
-);
-const StaffAttendanceAdvancesView = lazy(() =>
-  import('./components/views/StaffAttendanceAdvancesView').then((m) => ({
-    default: m.StaffAttendanceAdvancesView
-  }))
-);
-const SettingsRolesView = lazy(() =>
-  import('./components/views/SettingsRolesView').then((m) => ({ default: m.SettingsRolesView }))
-);
-const InsuranceClaimsView = lazy(() =>
-  import('./components/views/InsuranceClaimsView').then((m) => ({ default: m.InsuranceClaimsView }))
-);
-
-const AuditControlCenterModal = lazy(() =>
+const AuditControlCenterModal = lazyWithRetry(() =>
   import('./components/modals/AuditControlCenterModal').then((m) => ({
     default: m.AuditControlCenterModal
   }))
 );
-const CurrencyManagerModal = lazy(() =>
+const CurrencyManagerModal = lazyWithRetry(() =>
   import('./components/modals/CurrencyManagerModal').then((m) => ({
     default: m.CurrencyManagerModal
   }))
 );
-const ReceiptVoucherModal = lazy(() =>
+const ReceiptVoucherModal = lazyWithRetry(() =>
   import('./components/modals/ReceiptVoucherModal').then((m) => ({
     default: m.ReceiptVoucherModal
   }))
 );
-const ThermalReceiptModal = lazy(() =>
+const ThermalReceiptModal = lazyWithRetry(() =>
   import('./components/ThermalReceiptModal').then((m) => ({ default: m.ThermalReceiptModal }))
 );
-const PWAInstallModal = lazy(() =>
+const PWAInstallModal = lazyWithRetry(() =>
   import('./components/PWAInstallModal').then((m) => ({ default: m.PWAInstallModal }))
 );
-const GoogleSheetsSyncModal = lazy(() =>
+const GoogleSheetsSyncModal = lazyWithRetry(() =>
   import('./components/modals/GoogleSheetsSyncModal').then((m) => ({
     default: m.GoogleSheetsSyncModal
   }))
 );
-const ExternalLabOrdersModal = lazy(() =>
+const ExternalLabOrdersModal = lazyWithRetry(() =>
   import('./components/modals/ExternalLabOrdersModal').then((m) => ({
     default: m.ExternalLabOrdersModal
   }))
 );
-const AuthLoginModal = lazy(() =>
+const AuthLoginModal = lazyWithRetry(() =>
   import('./components/modals/AuthLoginModal').then((m) => ({ default: m.AuthLoginModal }))
 );
-const EndOfDayReportModal = lazy(() =>
+const EndOfDayReportModal = lazyWithRetry(() =>
   import('./components/modals/EndOfDayReportModal').then((m) => ({
     default: m.EndOfDayReportModal
   }))
 );
-const StaffChatBotModal = lazy(() =>
+const StaffChatBotModal = lazyWithRetry(() =>
   import('./components/modals/StaffChatBotModal').then((m) => ({ default: m.StaffChatBotModal }))
 );
-const DailyExportHubModal = lazy(() =>
+const DailyExportHubModal = lazyWithRetry(() =>
   import('./components/modals/DailyExportHubModal').then((m) => ({
     default: m.DailyExportHubModal
   }))
@@ -280,10 +262,12 @@ export default function App() {
     storageService.getPurchaseReferenceItems()
   );
 
-  // Navigation & User Role State (strictly normalized to 'admin' | 'sales')
-  const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
+  // Navigation & User Role State (default to 'admin' and open Admin Dashboard on startup)
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>(() =>
     normalizeRole(storageService.getUserRole())
+  );
+  const [currentTab, setCurrentTab] = useState<AppNavTab>(() =>
+    normalizeRole(storageService.getUserRole()) === 'admin' ? 'dashboard' : 'sales'
   );
   const [selectedBranchId, setSelectedBranchId] = useState<string>(storageService.getBranchFilter());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -893,14 +877,29 @@ export default function App() {
     }
   }, [isAdmin, currentTab]);
 
-  // User Role Switcher - strictly 'admin' | 'sales', admin elevation requires Supervisor PIN
+  // User Role Switcher - seamless 1-click switch for owner between 'admin' and 'sales'
   const handleRoleChange = (role: UserRole) => {
     const normalized = normalizeRole(role);
     if (normalized === normalizeRole(currentUserRole)) return;
 
-    if (normalized === 'admin' && !isAdmin) {
-      setShowAuthModal(true);
-      showToast('🔑 يرجى إدخال رمز الأمان الإداري للانتقال إلى وضع المدير / المحاسب', 'info');
+    if (normalized === 'admin') {
+      const adminSession: AuthUserSession = {
+        email: 'mahboobmabrzy@gmail.com',
+        name: `المدير العام والمحاسب المالي (${centerInfo.shortName || centerInfo.name || 'صدى للبصريات'})`,
+        role: 'admin',
+        branchId: 'all',
+        branchName: 'كافة الفروع والإدارات',
+        token: authSession.token || `master-token-${Date.now()}`,
+        loginTime: new Date().toISOString()
+      };
+      setCurrentUserRole('admin');
+      storageService.saveUserRole('admin');
+      setAuthSession(adminSession);
+      storageService.saveAuthSession(adminSession);
+      setSelectedBranchId('all');
+      storageService.saveBranchFilter('all');
+      openTabDirectly('dashboard');
+      showToast('تمت العودة الفورية إلى لوحة المدير / المحاسب بنجاح 🛡️', 'success');
       return;
     }
 
@@ -923,7 +922,7 @@ export default function App() {
       storageService.saveBranchFilter(targetBranch.id);
     }
     openTabDirectly('sales');
-    showToast('تم التحويل إلى وضع موظف المبيعات المحدود بنجاح 🔒', 'info');
+    showToast('تم التبديل إلى وضع موظف المبيعات — يمكنك العودة للوحة المدير بضغطة زر في أي وقت 💼', 'info');
   };
 
   // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
@@ -2605,6 +2604,8 @@ export default function App() {
           onOpenLabOrdersModal={isAdmin ? () => setShowLabOrdersModal(true) : undefined}
           onQuickLock={handleQuickLockSession}
           onRequestSupervisor={handleRequestSupervisor}
+          onReturnToAdmin={() => handleRoleChange('admin')}
+          onQuickToggleRole={() => handleRoleChange(isAdmin ? 'sales' : 'admin')}
           authSession={authSession}
           onOpenAuthModal={() => setShowAuthModal(true)}
           onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
@@ -2668,6 +2669,13 @@ export default function App() {
                   className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/30 font-bold cursor-pointer active:scale-95"
                 >
                   🌙 إغلاق الدوام
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRoleChange('admin')}
+                  className="px-3 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 font-black cursor-pointer active:scale-95 shadow"
+                >
+                  🛡️ العودة إلى لوحة المدير / المحاسب
                 </button>
               </div>
             </div>
@@ -2993,6 +3001,22 @@ export default function App() {
                   onAddInsuranceCompany={handleAddInsuranceCompany}
                   onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
                   onDeleteInsuranceCompany={handleDeleteInsuranceCompany}
+                  onAdminPinChanged={(action) => {
+                    recordAuditLog({
+                      type: 'security_event',
+                      actionCategory: 'security',
+                      title:
+                        action === 'reset'
+                          ? 'استعادة رمز الدخول الإداري الافتراضي'
+                          : 'تحديث رمز الدخول الإداري (RBAC)',
+                      description:
+                        action === 'reset'
+                          ? 'قام المدير العام باستعادة رمز الأمان الإداري الافتراضي من الإعدادات'
+                          : 'قام المدير العام بتحديث رمز الأمان الإداري وتفعيله على شاشة الدخول',
+                      severity: 'warning',
+                      referenceId: 'RBAC-PIN'
+                    });
+                  }}
                 />
               )}
             </Suspense>

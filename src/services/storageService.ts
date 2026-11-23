@@ -100,7 +100,8 @@ export const STORAGE_KEYS = {
   PRINTER_SETTINGS: 'mabarzi_printer_settings_v2',
   STAFF_CHAT: 'sada_staff_chat_v2',
   SHIFT_CUTOFF_AT: 'mabarzi_shift_cutoff_at_v2',
-  PURCHASE_REF_ITEMS: 'mabarzi_purchase_ref_items_v2'
+  PURCHASE_REF_ITEMS: 'mabarzi_purchase_ref_items_v2',
+  OWNER_BOOT_UNLOCK: 'mabarzi_owner_boot_unlock_v1'
 };
 
 // IndexedDB Dual Storage Engine
@@ -407,7 +408,29 @@ export const storageService = {
     return safeSet(STORAGE_KEYS.EXPENSES, expenses);
   },
 
+  ensureOwnerDefaultAdminBoot(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const unlocked = localStorage.getItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK);
+      if (!unlocked) {
+        safeSet(STORAGE_KEYS.USER_ROLE, 'admin');
+        safeSet(STORAGE_KEYS.BRANCH_FILTER, 'all');
+        safeSet(STORAGE_KEYS.AUTH_SESSION, {
+          email: 'mahboobmabrzy@gmail.com',
+          name: 'المدير العام والمحاسب المالي (صدى للبصريات)',
+          role: 'admin',
+          branchId: 'all',
+          branchName: 'كافة الفروع والإدارات',
+          token: 'master-token-sada',
+          loginTime: new Date().toISOString()
+        });
+        localStorage.setItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK, '1');
+      }
+    } catch {}
+  },
+
   getUserRole(): UserRole {
+    this.ensureOwnerDefaultAdminBoot();
     const raw = safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'admin');
     return raw === 'admin' ? 'admin' : 'sales';
   },
@@ -503,8 +526,9 @@ export const storageService = {
   },
 
   getAuthSession(): AuthUserSession {
+    this.ensureOwnerDefaultAdminBoot();
     const session = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
-      email: 'admin@sada-optics.ye',
+      email: 'mahboobmabrzy@gmail.com',
       name: 'المدير العام والمحاسب المالي (صدى للبصريات)',
       role: 'admin',
       branchId: 'all',

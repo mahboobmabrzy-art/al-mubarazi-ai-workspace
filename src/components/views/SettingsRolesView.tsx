@@ -40,6 +40,7 @@ import {
   InsuranceCompanyItem
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG, DEFAULT_PRINTER_CONFIG } from '../../data/mockData';
+import { securityService } from '../../services/securityService';
 import {
   SalesPermissionsModal,
   SalesStaffPermissions,
@@ -114,6 +115,7 @@ interface SettingsRolesViewProps {
   onAddInsuranceCompany?: (c: InsuranceCompanyItem) => void;
   onUpdateInsuranceCompany?: (c: InsuranceCompanyItem) => void;
   onDeleteInsuranceCompany?: (id: string) => void;
+  onAdminPinChanged?: (action: 'updated' | 'reset') => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -166,7 +168,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   insuranceCompanies = [],
   onAddInsuranceCompany,
   onUpdateInsuranceCompany,
-  onDeleteInsuranceCompany
+  onDeleteInsuranceCompany,
+  onAdminPinChanged
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
   const subContentRef = useRef<HTMLDivElement>(null);
@@ -247,6 +250,65 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   // Modals state
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const [showSalesPermsModal, setShowSalesPermsModal] = useState(false);
+
+  // Admin Security PIN management state (Admin-Only)
+  const [currentStoredPin, setCurrentStoredPin] = useState<string>(() =>
+    securityService.getSupervisorPin()
+  );
+  const [showCurrentPin, setShowCurrentPin] = useState(false);
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmNewPinInput, setConfirmNewPinInput] = useState('');
+  const [showNewPinFields, setShowNewPinFields] = useState(false);
+  const [showRestoreDefaultPinModal, setShowRestoreDefaultPinModal] = useState(false);
+
+  const handleUpdateAdminPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentUserRole !== 'admin') {
+      onShowToast('عذراً، تعديل رمز الأمان الإداري مخصص للمدير / المحاسب فقط', 'error');
+      return;
+    }
+    const cleanNew = newPinInput.trim();
+    const cleanConfirm = confirmNewPinInput.trim();
+    if (!currentPinInput.trim()) {
+      onShowToast('يرجى إدخال رمز الأمان الحالي للتحقق', 'error');
+      return;
+    }
+    if (cleanNew.length < 4) {
+      onShowToast('يجب ألا يقل الرمز الجديد عن 4 أرقام أو أحرف', 'error');
+      return;
+    }
+    if (cleanNew !== cleanConfirm) {
+      onShowToast('الرمز الجديد وتأكيد الرمز الجديد غير متطابقين ❌', 'error');
+      return;
+    }
+    const res = securityService.setSupervisorPin(currentPinInput, cleanNew);
+    if (!res.success) {
+      onShowToast(res.message, 'error');
+      return;
+    }
+    setCurrentStoredPin(securityService.getSupervisorPin());
+    setCurrentPinInput('');
+    setNewPinInput('');
+    setConfirmNewPinInput('');
+    onAdminPinChanged?.('updated');
+    onShowToast('تم حفظ الرمز الجديد وتفعيله فوراً على شاشة الدخول الإدارية ✅', 'success');
+  };
+
+  const handleConfirmRestoreDefaultPin = () => {
+    if (currentUserRole !== 'admin') {
+      onShowToast('عذراً، استعادة الرمز الافتراضي متاحة للمدير العام فقط', 'error');
+      return;
+    }
+    const res = securityService.resetSupervisorPinToDefault();
+    setCurrentStoredPin(securityService.getSupervisorPin());
+    setCurrentPinInput('');
+    setNewPinInput('');
+    setConfirmNewPinInput('');
+    setShowRestoreDefaultPinModal(false);
+    onAdminPinChanged?.('reset');
+    onShowToast(`${res.message} — يمكنك عرضه من زر الإظهار أعلاه 🔄`, 'info');
+  };
 
   // Sales permissions
   const [salesPermissions, setSalesPermissions] = useState<SalesStaffPermissions>(() => {
@@ -1013,6 +1075,138 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               })}
             </div>
           </div>
+
+          {/* Admin Security PIN Management Section (Admin Only) */}
+          {currentUserRole === 'admin' && (
+            <div className="bg-slate-900/95 border border-emerald-500/30 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">🔐</span>
+                  <div>
+                    <h3 className="font-bold text-white text-base">الأمان ورمز الدخول الإداري</h3>
+                    <p className="text-xs text-slate-400">
+                      إدارة وتغيير رمز الدخول الخاص بحساب المدير العام / المحاسب في نافذة التحقق (RBAC)
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border self-start sm:self-auto ${
+                    currentStoredPin === '1234'
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  }`}
+                >
+                  {currentStoredPin === '1234' ? '⚠️ الرمز الافتراضي مفعل' : '🛡️ رمز مخصّص ومفعّل'}
+                </span>
+              </div>
+
+              {/* Current PIN Display Box with Show/Hide Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                <div className="space-y-0.5">
+                  <span className="text-[11px] text-slate-400 block">الرمز الإداري الحالي المعتمد:</span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      dir="ltr"
+                      className="font-mono text-base sm:text-lg font-black tracking-widest text-emerald-300"
+                    >
+                      {showCurrentPin ? currentStoredPin : '•'.repeat(Math.max(4, currentStoredPin.length))}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPin((prev) => !prev)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>{showCurrentPin ? '🙈' : '👁️'}</span>
+                    <span>{showCurrentPin ? 'إخفاء الرمز' : 'إظهار الرمز'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowRestoreDefaultPinModal(true)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                    title="استعادة الرمز الافتراضي في حال نسيان الرمز المعدل"
+                  >
+                    <span>🔄</span>
+                    <span>استعادة الرمز الافتراضي</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Change Admin PIN Form */}
+              <form onSubmit={handleUpdateAdminPin} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">الرمز الحالي *</label>
+                    <input
+                      type={showNewPinFields ? 'text' : 'password'}
+                      inputMode="numeric"
+                      autoComplete="current-password"
+                      required
+                      value={currentPinInput}
+                      onChange={(e) => setCurrentPinInput(e.target.value)}
+                      placeholder="أدخل الرمز الحالي..."
+                      className="w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">الرمز الجديد *</label>
+                    <input
+                      type={showNewPinFields ? 'text' : 'password'}
+                      inputMode="numeric"
+                      autoComplete="new-password"
+                      required
+                      minLength={4}
+                      maxLength={20}
+                      value={newPinInput}
+                      onChange={(e) => setNewPinInput(e.target.value)}
+                      placeholder="4 أرقام على الأقل..."
+                      className="w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 font-bold mb-1">تأكيد الرمز الجديد *</label>
+                    <input
+                      type={showNewPinFields ? 'text' : 'password'}
+                      inputMode="numeric"
+                      autoComplete="new-password"
+                      required
+                      minLength={4}
+                      maxLength={20}
+                      value={confirmNewPinInput}
+                      onChange={(e) => setConfirmNewPinInput(e.target.value)}
+                      placeholder="أعد كتابة الرمز الجديد..."
+                      className="w-full min-h-[44px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPinFields((prev) => !prev)}
+                    className="text-[11px] font-bold text-slate-400 hover:text-sky-300 transition cursor-pointer flex items-center gap-1"
+                  >
+                    <span>{showNewPinFields ? '🙈' : '👁️'}</span>
+                    <span>{showNewPinFields ? 'إخفاء الحقول' : 'إظهار الأرقام أثناء الكتابة'}</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="min-h-[44px] py-2.5 px-6 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl text-xs shadow-lg transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>💾</span>
+                    <span>حفظ الرمز الجديد</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
 
           {/* Center Details */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
@@ -3809,6 +4003,39 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
                 تأكيد الاستعادة
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Restore Default Admin PIN Confirmation Modal (Admin Only) */}
+      {showRestoreDefaultPinModal && (
+        <Modal
+          isOpen={showRestoreDefaultPinModal}
+          onClose={() => setShowRestoreDefaultPinModal(false)}
+          title="استعادة رمز الدخول الإداري الافتراضي"
+          size="sm"
+        >
+          <div className="space-y-4 text-xs text-right">
+            <div className="p-3 bg-amber-950/30 border border-amber-500/30 rounded-2xl text-amber-200 leading-relaxed">
+              🔄 سيتم إعادة تعيين رمز الدخول الإداري لحساب المدير / المحاسب إلى الرمز الافتراضي المعتمد احتياطياً، وتفعيله فوراً على شاشة تسجيل الدخول (RBAC).
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowRestoreDefaultPinModal(false)}
+                className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                إلغاء وتراجع
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRestoreDefaultPin}
+                className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-black rounded-xl text-xs cursor-pointer shadow-lg"
+              >
+                تأكيد استعادة الرمز الافتراضي
               </button>
             </div>
           </div>

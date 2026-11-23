@@ -55,7 +55,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const { adminPreset, branchCashierPresets } = useMemo(() => {
     const centerShort = center?.shortName || center?.name || 'صدى للبصريات';
     const adminAcc = {
-      email: 'admin@sada-optics.ye',
+      email: 'mahboobmabrzy@gmail.com',
       name: `المدير العام والمحاسب (${centerShort})`,
       role: 'admin' as const,
       branchId: 'all',
@@ -102,10 +102,6 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     badgeColor: string;
     description: string;
   }) => {
-    if (acc.role === 'admin' && currentRoleNormalized !== 'admin') {
-      setShowAdminPinBox(true);
-      return;
-    }
     completeLogin({
       email: acc.email,
       name: acc.name,
@@ -113,6 +109,18 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       branchId: acc.branchId,
       branchName: acc.branchName,
       token: `token-${Date.now()}`,
+      loginTime: new Date().toISOString()
+    });
+  };
+
+  const handleDirectOwnerAdminLogin = () => {
+    completeLogin({
+      email: adminPreset.email,
+      name: adminPreset.name,
+      role: 'admin',
+      branchId: 'all',
+      branchName: adminPreset.branchName,
+      token: `token-owner-${Date.now()}`,
       loginTime: new Date().toISOString()
     });
   };
@@ -244,69 +252,90 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             </div>
           </div>
 
-          {/* Mode Switcher Tabs (Admin Only — Staff switching is strictly restricted to Manager/Accountant) */}
-          {currentRoleNormalized === 'admin' && (
-            <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-2xl border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setMode('presets')}
-                className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
-                  mode === 'presets'
-                    ? 'bg-sky-600 text-white shadow-md'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <span>⚡ حسابات الفروع</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('custom')}
-                className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
-                  mode === 'custom'
-                    ? 'bg-sky-600 text-white shadow-md'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <span>✉️ دخول مخصص</span>
-              </button>
-            </div>
-          )}
+          {/* Mode Switcher Tabs */}
+          <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-2xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setMode('presets')}
+              className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
+                mode === 'presets'
+                  ? 'bg-sky-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <span>⚡ تبديل سريع (المدير / الفروع)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('custom')}
+              className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
+                mode === 'custom'
+                  ? 'bg-sky-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <span>✉️ دخول مخصص</span>
+            </button>
+          </div>
 
-          {/* Sales Role: Admin PIN Elevation ONLY (Zero employee switching allowed) */}
+          {/* Quick 1-Click Return to Manager / Accountant + Optional PIN Box when in Sales Mode */}
           {currentRoleNormalized !== 'admin' && (
-            <div className="space-y-3">
-              <div className="p-3 bg-amber-950/25 border border-amber-500/30 rounded-2xl text-[11px] text-amber-200 leading-relaxed">
-                🔒 صلاحية تبديل حسابات الموظفين محصورة بالإدارة العامة / المحاسب فقط. يمكنك فتح وضع الإدارة برمز الأمان أدناه.
+            <div className="space-y-2.5 p-3 bg-emerald-950/25 border border-emerald-500/35 rounded-2xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-[11px] text-emerald-200 leading-relaxed">
+                  <strong className="block text-emerald-300">🛡️ دخول مباشر للمالك / المحاسب</strong>
+                  <span>يمكنك العودة فوراً إلى لوحة المدير / المحاسب بضغطة زر دون أي قفل.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDirectOwnerAdminLogin}
+                  className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs shadow-lg transition cursor-pointer active:scale-95 shrink-0 flex items-center justify-center gap-1.5"
+                >
+                  <span>⚡</span>
+                  <span>العودة إلى لوحة المدير / المحاسب</span>
+                </button>
               </div>
 
               {!showAdminPinBox ? (
                 <button
                   type="button"
                   onClick={() => setShowAdminPinBox(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-emerald-500/40 text-emerald-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-2"
                 >
                   <span>🔐</span>
-                  <span>دخول الإدارة / المحاسب (برمز الأمان)</span>
+                  <span>أو التحقق برمز الأمان (الرمز الافتراضي: 1234)</span>
                 </button>
               ) : (
                 <form
                   onSubmit={handleAdminPinUnlock}
                   className="p-3 bg-slate-950 rounded-2xl border border-emerald-500/30 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-emerald-300 font-bold text-xs">
-                      🔐 أدخل رمز الأمان الإداري لفتح حساب المدير / المحاسب:
+                      🔐 رمز الأمان الإداري:
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAdminPinBox(false);
-                        setAdminPinInput('');
-                      }}
-                      className="text-slate-400 hover:text-white text-xs px-2 cursor-pointer"
-                    >
-                      إلغاء
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold">
+                        الرمز الافتراضي: 1234
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAdminPinInput('1234')}
+                        className="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold hover:bg-sky-500/25 cursor-pointer"
+                      >
+                        تعبئة 1234
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAdminPinBox(false);
+                          setAdminPinInput('');
+                        }}
+                        className="text-slate-400 hover:text-white text-xs px-1.5 cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <input
@@ -316,7 +345,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                       autoFocus
                       value={adminPinInput}
                       onChange={(e) => setAdminPinInput(e.target.value)}
-                      placeholder="أدخل رمز الأمان..."
+                      placeholder="الرمز الافتراضي: 1234"
                       className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
                     />
                     <button
@@ -331,19 +360,19 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             </div>
           )}
 
-          {/* Mode 1: Presets (Admin Only) */}
-          {currentRoleNormalized === 'admin' && mode === 'presets' && (
+          {/* Mode 1: Presets (1-Click Switch between Manager and Branch Sales) */}
+          {mode === 'presets' && (
             <div className="space-y-3">
-              <label className="text-slate-300 font-bold block">تبديل الحساب / فرع التشغيل (صلاحية الإدارة):</label>
+              <label className="text-slate-300 font-bold block">تبديل فوري بضغطة زر بين المدير والفروع:</label>
               <div className="space-y-2">
                 <button
                   key={adminPreset.email}
                   type="button"
                   onClick={() => handleSelectPreset(adminPreset)}
                   className={`w-full text-right p-3 rounded-2xl border transition cursor-pointer active:scale-98 flex flex-col gap-1.5 ${
-                    currentSession.email === adminPreset.email
+                    currentRoleNormalized === 'admin'
                       ? 'bg-sky-950/40 border-sky-500/60 ring-1 ring-sky-500/50'
-                      : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950'
+                      : 'bg-emerald-950/25 border-emerald-500/40 hover:border-emerald-400 hover:bg-emerald-950/40'
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -352,7 +381,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                       <span className="font-black text-white text-xs">{adminPreset.name}</span>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
-                      {adminPreset.badge}
+                      {currentRoleNormalized === 'admin' ? 'نشط حالياً' : '⚡ دخول بضغطة زر'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -402,8 +431,8 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             </div>
           )}
 
-          {/* Mode 2: Custom Email Form (Admin Only) */}
-          {currentRoleNormalized === 'admin' && mode === 'custom' && (
+          {/* Mode 2: Custom Email Form */}
+          {mode === 'custom' && (
             <form onSubmit={handleCustomSubmit} className="space-y-3 p-3 bg-slate-950/60 rounded-2xl border border-slate-800">
               <div>
                 <label className="block text-slate-300 font-bold mb-1">البريد الإلكتروني المعتمد *:</label>
