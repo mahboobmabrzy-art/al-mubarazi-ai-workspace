@@ -25,6 +25,7 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import {
   BranchItem,
   CashTillItem,
@@ -35,7 +36,8 @@ import {
   UserRole,
   CenterInfo,
   CurrencyCode,
-  CurrencyConfig
+  CurrencyConfig,
+  DocumentArchiveRecord
 } from '../../types';
 
 interface BranchesBanksViewProps {
@@ -67,6 +69,7 @@ interface BranchesBanksViewProps {
   onDeleteExpenseCategory?: (id: string) => void;
   onResetAllDropdowns?: () => void;
   onRegisterTillVariance?: (tillName: string, expected: number, actual: number, note: string) => void;
+  onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
   onOpenBankPaymentVoucher?: () => void;
@@ -105,6 +108,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onDeleteExpenseCategory,
   onResetAllDropdowns,
   onRegisterTillVariance,
+  onArchiveDocument,
   onShowToast,
   onNavigateToSettings,
   onOpenBankPaymentVoucher
@@ -151,6 +155,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   const [depositorName, setDepositorName] = useState('');
   const [depositInvoiceNum, setDepositInvoiceNum] = useState('');
   const [depositNotes, setDepositNotes] = useState('');
+  const [depositAttachmentImage, setDepositAttachmentImage] = useState<string | null>(null);
 
   // Branch Form Fields
   const [bName, setBName] = useState('');
@@ -410,20 +415,37 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     if (!depositorName.trim() || depositAmount <= 0) return;
 
     const b = bankAccounts.find((acc) => acc.id === depositBankId) || bankAccounts[0];
+    const resolvedRef = depositRef.trim() || `REF-${Math.floor(100000 + Math.random() * 900000)}`;
     const newDep: BankDepositConfirmation = {
       id: `dep-${Date.now()}`,
       date: new Date().toISOString().slice(0, 16).replace('T', ' '),
       bankAccountId: b?.id || 'bank-kuraimi',
       bankName: b?.bankName || 'بنك الكريمي',
-      referenceNumber: depositRef.trim() || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
+      referenceNumber: resolvedRef,
       amountYER: depositAmount,
       depositorName: depositorName.trim(),
       invoiceNumber: depositInvoiceNum.trim() || undefined,
       status: 'بانتظار التأكيد',
-      notes: depositNotes.trim() || undefined
+      notes: depositNotes.trim() || undefined,
+      attachmentImageUrl: depositAttachmentImage || undefined
     };
 
     onAddBankDeposit(newDep);
+    if (depositAttachmentImage && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'سند إيداع بنكي',
+        title: `إشعار إيداع بنكي - ${b?.bankName || 'بنك'}`,
+        referenceNumber: resolvedRef,
+        branchId: branches[0]?.id || 'br-main',
+        branchName: b?.bankName || center.shortName,
+        partyName: depositorName.trim(),
+        amountYER: depositAmount,
+        date: new Date().toISOString().slice(0, 10),
+        imageDataUrl: depositAttachmentImage,
+        notes: depositInvoiceNum.trim() ? `فاتورة: ${depositInvoiceNum.trim()}` : depositNotes.trim() || undefined,
+        recordedBy: currentUserRole === 'admin' ? 'المدير / المحاسب' : 'موظف الفرع'
+      });
+    }
     onShowToast(`تم تسجيل إشعار الإيداع للعميل ${newDep.depositorName} بانتظار التأكيد والمطابقة`, 'info');
     setShowAddDepositModal(false);
     setDepositorName('');
@@ -431,6 +453,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     setDepositRef('');
     setDepositInvoiceNum('');
     setDepositNotes('');
+    setDepositAttachmentImage(null);
   };
 
   // Filtered deposits
@@ -638,7 +661,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       </div>
                       <div>
                         <h4 className="font-bold text-white text-sm">{b.name}</h4>
-                        <span className="text-[10px] text-slate-400 font-mono">{b.code}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {b.code} · {center.shortName || center.name} ({b.city || center.city})
+                        </span>
                       </div>
                     </div>
                     {b.isMain && <Badge variant="sky">الفرع الرئيسي</Badge>}
@@ -1676,6 +1701,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             />
           </div>
+
+          <DocumentCaptureField
+            label="📷 تصوير إشعار الإيداع / التحويل البنكي (اختياري)"
+            imageUrl={depositAttachmentImage}
+            onImageChange={(url) => setDepositAttachmentImage(url)}
+            compact
+          />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
             <button

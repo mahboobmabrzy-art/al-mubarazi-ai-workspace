@@ -4,16 +4,39 @@ import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
 import { NetworkResilienceBanner } from './components/ui/NetworkResilienceBanner';
-import { SalesInvoicesView } from './components/views/SalesInvoicesView';
-import { DashboardView } from './components/views/DashboardView';
-import { CustomersView } from './components/views/CustomersView';
-import { SuppliersView } from './components/views/SuppliersView';
-import { ExpensesWorkshopView } from './components/views/ExpensesWorkshopView';
-import { BranchesBanksView } from './components/views/BranchesBanksView';
-import { StaffAttendanceAdvancesView } from './components/views/StaffAttendanceAdvancesView';
-import { SettingsRolesView } from './components/views/SettingsRolesView';
-import { InsuranceClaimsView } from './components/views/InsuranceClaimsView';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+
+const SalesInvoicesView = lazyWithRetry(() =>
+  import('./components/views/SalesInvoicesView').then((m) => ({ default: m.SalesInvoicesView }))
+);
+const DashboardView = lazyWithRetry(() =>
+  import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const CustomersView = lazyWithRetry(() =>
+  import('./components/views/CustomersView').then((m) => ({ default: m.CustomersView }))
+);
+const SuppliersView = lazyWithRetry(() =>
+  import('./components/views/SuppliersView').then((m) => ({ default: m.SuppliersView }))
+);
+const ExpensesWorkshopView = lazyWithRetry(() =>
+  import('./components/views/ExpensesWorkshopView').then((m) => ({
+    default: m.ExpensesWorkshopView
+  }))
+);
+const BranchesBanksView = lazyWithRetry(() =>
+  import('./components/views/BranchesBanksView').then((m) => ({ default: m.BranchesBanksView }))
+);
+const StaffAttendanceAdvancesView = lazyWithRetry(() =>
+  import('./components/views/StaffAttendanceAdvancesView').then((m) => ({
+    default: m.StaffAttendanceAdvancesView
+  }))
+);
+const SettingsRolesView = lazyWithRetry(() =>
+  import('./components/views/SettingsRolesView').then((m) => ({ default: m.SettingsRolesView }))
+);
+const InsuranceClaimsView = lazyWithRetry(() =>
+  import('./components/views/InsuranceClaimsView').then((m) => ({ default: m.InsuranceClaimsView }))
+);
 
 const AuditControlCenterModal = lazyWithRetry(() =>
   import('./components/modals/AuditControlCenterModal').then((m) => ({
@@ -60,6 +83,16 @@ const StaffChatBotModal = lazyWithRetry(() =>
 const DailyExportHubModal = lazyWithRetry(() =>
   import('./components/modals/DailyExportHubModal').then((m) => ({
     default: m.DailyExportHubModal
+  }))
+);
+const DocumentArchiveModal = lazyWithRetry(() =>
+  import('./components/modals/DocumentArchiveModal').then((m) => ({
+    default: m.DocumentArchiveModal
+  }))
+);
+const BackupRestoreModal = lazyWithRetry(() =>
+  import('./components/modals/BackupRestoreModal').then((m) => ({
+    default: m.BackupRestoreModal
   }))
 );
 import { storageService } from './services/storageService';
@@ -121,7 +154,9 @@ import {
   ThermalPrinterConfig,
   StaffChatMessage,
   StaffChatReply,
-  PurchaseReferenceItem
+  PurchaseReferenceItem,
+  SalesReturnRecord,
+  DocumentArchiveRecord
 } from './types';
 
 export type TabKey = AppNavTab | 'receipt';
@@ -232,34 +267,40 @@ function usePWAInstall() {
 }
 
 export default function App() {
-  // Core Entities State from storageService
-  const [centerInfo, setCenterInfo] = useState<CenterInfo>(storageService.getCenterInfo());
-  const [products, setProducts] = useState<ProductItem[]>(storageService.getProducts());
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(storageService.getInvoices());
-  const [exams, setExams] = useState<PatientExamRecord[]>(storageService.getExams());
-  const [receipts, setReceipts] = useState<ReceiptVoucher[]>(storageService.getReceipts());
-  const [tickets, setTickets] = useState<MaintenanceTicket[]>(storageService.getMaintenance());
-  const [branches, setBranches] = useState<BranchItem[]>(storageService.getBranches());
-  const [cashTills, setCashTills] = useState<CashTillItem[]>(storageService.getCashTills());
-  const [bankAccounts, setBankAccounts] = useState<BankAccountItem[]>(storageService.getBankAccounts());
-  const [customerGroups, setCustomerGroups] = useState<CustomerGroupItem[]>(storageService.getCustomerGroups());
-  const [customers, setCustomers] = useState<CustomerItem[]>(storageService.getCustomers());
-  const [suppliers, setSuppliers] = useState<SupplierItem[]>(storageService.getSuppliers());
-  const [staff, setStaff] = useState<StaffMember[]>(storageService.getStaff());
-  const [expenses, setExpenses] = useState<ExpenseItem[]>(storageService.getExpenses());
-  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>(storageService.getExpenseCategories());
-  const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>(storageService.getAttendance());
-  const [advances, setAdvances] = useState<StaffAdvanceRecord[]>(storageService.getAdvances());
-  const [bankDeposits, setBankDeposits] = useState<BankDepositConfirmation[]>(storageService.getBankDeposits());
-  const [auditAlerts, setAuditAlerts] = useState<AuditAlert[]>(storageService.getAuditAlerts());
-  const [insuranceCompanies, setInsuranceCompanies] = useState<InsuranceCompanyItem[]>(storageService.getInsuranceCompanies());
-  const [insuranceClaims, setInsuranceClaims] = useState<InsuranceClaimRecord[]>(storageService.getInsuranceClaims());
-  const [labOrders, setLabOrders] = useState<ExternalLabOrder[]>(storageService.getLabOrders());
-  const [supplyInvoices, setSupplyInvoices] = useState<SupplyInvoice[]>(storageService.getSupplyInvoices());
-  const [opticalCatalog, setOpticalCatalog] = useState<OpticalCatalogSettings>(storageService.getOpticalCatalog());
-  const [printerSettings, setPrinterSettings] = useState<ThermalPrinterConfig>(storageService.getPrinterSettings());
-  const [purchaseReferenceItems, setPurchaseReferenceItems] = useState<PurchaseReferenceItem[]>(
+  // Core Entities State from storageService (lazy initializers so JSON.parse runs strictly once on mount)
+  const [centerInfo, setCenterInfo] = useState<CenterInfo>(() => storageService.getCenterInfo());
+  const [products, setProducts] = useState<ProductItem[]>(() => storageService.getProducts());
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() => storageService.getInvoices());
+  const [exams, setExams] = useState<PatientExamRecord[]>(() => storageService.getExams());
+  const [receipts, setReceipts] = useState<ReceiptVoucher[]>(() => storageService.getReceipts());
+  const [tickets, setTickets] = useState<MaintenanceTicket[]>(() => storageService.getMaintenance());
+  const [branches, setBranches] = useState<BranchItem[]>(() => storageService.getBranches());
+  const [cashTills, setCashTills] = useState<CashTillItem[]>(() => storageService.getCashTills());
+  const [bankAccounts, setBankAccounts] = useState<BankAccountItem[]>(() => storageService.getBankAccounts());
+  const [customerGroups, setCustomerGroups] = useState<CustomerGroupItem[]>(() => storageService.getCustomerGroups());
+  const [customers, setCustomers] = useState<CustomerItem[]>(() => storageService.getCustomers());
+  const [suppliers, setSuppliers] = useState<SupplierItem[]>(() => storageService.getSuppliers());
+  const [staff, setStaff] = useState<StaffMember[]>(() => storageService.getStaff());
+  const [expenses, setExpenses] = useState<ExpenseItem[]>(() => storageService.getExpenses());
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>(() => storageService.getExpenseCategories());
+  const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>(() => storageService.getAttendance());
+  const [advances, setAdvances] = useState<StaffAdvanceRecord[]>(() => storageService.getAdvances());
+  const [bankDeposits, setBankDeposits] = useState<BankDepositConfirmation[]>(() => storageService.getBankDeposits());
+  const [auditAlerts, setAuditAlerts] = useState<AuditAlert[]>(() => storageService.getAuditAlerts());
+  const [insuranceCompanies, setInsuranceCompanies] = useState<InsuranceCompanyItem[]>(() => storageService.getInsuranceCompanies());
+  const [insuranceClaims, setInsuranceClaims] = useState<InsuranceClaimRecord[]>(() => storageService.getInsuranceClaims());
+  const [labOrders, setLabOrders] = useState<ExternalLabOrder[]>(() => storageService.getLabOrders());
+  const [supplyInvoices, setSupplyInvoices] = useState<SupplyInvoice[]>(() => storageService.getSupplyInvoices());
+  const [opticalCatalog, setOpticalCatalog] = useState<OpticalCatalogSettings>(() => storageService.getOpticalCatalog());
+  const [printerSettings, setPrinterSettings] = useState<ThermalPrinterConfig>(() => storageService.getPrinterSettings());
+  const [purchaseReferenceItems, setPurchaseReferenceItems] = useState<PurchaseReferenceItem[]>(() =>
     storageService.getPurchaseReferenceItems()
+  );
+  const [salesReturns, setSalesReturns] = useState<SalesReturnRecord[]>(() =>
+    storageService.getSalesReturns()
+  );
+  const [documentArchives, setDocumentArchives] = useState<DocumentArchiveRecord[]>(() =>
+    storageService.getDocumentArchives()
   );
 
   // Navigation & User Role State (default to 'admin' and open Admin Dashboard on startup)
@@ -269,7 +310,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<AppNavTab>(() =>
     normalizeRole(storageService.getUserRole()) === 'admin' ? 'dashboard' : 'sales'
   );
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(storageService.getBranchFilter());
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => storageService.getBranchFilter());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -286,6 +327,9 @@ export default function App() {
   const [showEndOfDayModal, setShowEndOfDayModal] = useState(false);
   const [showStaffChatModal, setShowStaffChatModal] = useState(false);
   const [showDailyExportHubModal, setShowDailyExportHubModal] = useState(false);
+  const [showDocumentArchiveModal, setShowDocumentArchiveModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+  const [staffInitialSubTab, setStaffInitialSubTab] = useState<'staff_list' | 'attendance' | 'advances' | 'performance' | undefined>(undefined);
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>('local');
   const [networkIssue, setNetworkIssue] = useState<NetworkIssueState | null>(null);
   const [isRetryingNetwork, setIsRetryingNetwork] = useState(false);
@@ -355,6 +399,10 @@ export default function App() {
     () => filterRecordsForActiveShift(supplyInvoices, shiftCutoffAt),
     [supplyInvoices, shiftCutoffAt]
   );
+  const activeSalesReturns = useMemo(
+    () => filterRecordsForActiveShift(salesReturns, shiftCutoffAt),
+    [salesReturns, shiftCutoffAt]
+  );
 
   const handleShiftClosed = (closedAtIso: string) => {
     storageService.saveShiftCutoffAt(closedAtIso);
@@ -371,8 +419,8 @@ export default function App() {
   };
 
   // Multi-Currency & Exchange Rates State
-  const [currencies, setCurrencies] = useState<CurrencyConfig[]>(storageService.getCurrencySettings());
-  const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>(storageService.getActiveCurrency());
+  const [currencies, setCurrencies] = useState<CurrencyConfig[]>(() => storageService.getCurrencySettings());
+  const [activeCurrency, setActiveCurrency] = useState<CurrencyCode>(() => storageService.getActiveCurrency());
 
   const handleSaveCurrencySettings = (newConfigs: CurrencyConfig[], newActiveCode: CurrencyCode) => {
     setCurrencies(newConfigs);
@@ -392,7 +440,7 @@ export default function App() {
 
   // Google Sheets & Offline Sync Queue State
   const [showGoogleSheetsModal, setShowGoogleSheetsModal] = useState(false);
-  const [pendingSyncCount, setPendingSyncCount] = useState<number>(syncQueueService.getPendingCount());
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => syncQueueService.getPendingCount());
 
   useEffect(() => {
     const unsub = syncQueueService.subscribe((q) => {
@@ -404,37 +452,52 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      window.__SADA_BOOT_STAGE__ = 'app-mounted';
-      if (typeof window.__SADA_MARK_BOOTED__ === 'function') {
-        window.__SADA_MARK_BOOTED__();
-      }
+      try {
+        window.__SADA_BOOT_STAGE__ = 'app-mounted';
+        if (typeof window.__SADA_MARK_BOOTED__ === 'function') {
+          window.__SADA_MARK_BOOTED__();
+        }
+      } catch {}
     }
     return subscribeNetworkIssues((issue) => setNetworkIssue(issue));
   }, []);
 
   useEffect(() => {
-    // Run dual-tier IndexedDB hydration and pending background sync AFTER first paint so startup is instantaneous
-    const bgTimer = setTimeout(() => {
+    // Run dual-tier IndexedDB hydration and pending background sync AFTER first paint/idle so startup is instantaneous
+    let cancelled = false;
+    const runDeferredInit = () => {
+      if (cancelled) return;
       try {
-        storageService.initDualPersistence();
+        storageService.initDualPersistence().catch((err) => {
+          console.warn('Dual persistence background init warning:', err);
+        });
       } catch (err) {
         console.warn('Dual persistence background init warning:', err);
       }
-      if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
-        syncQueueService.processQueue().catch((err) => {
-          console.warn('Background queue sync deferred:', err);
-        });
+      try {
+        if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
+          syncQueueService.processQueue().catch((err) => {
+            console.warn('Background queue sync deferred:', err);
+          });
+        }
+      } catch (err) {
+        console.warn('Background queue sync check warning:', err);
       }
-    }, 350);
-    return () => clearTimeout(bgTimer);
+    };
+    const bgTimer = setTimeout(runDeferredInit, 1200);
+    return () => {
+      cancelled = true;
+      clearTimeout(bgTimer);
+    };
   }, []);
 
   // Integrated Relational Cloud Firestore Real-time Sync (non-blocking background task with 4.5s timeout guard)
   useEffect(() => {
     let unsubFirestore: (() => void) | null = null;
     const startTimer = setTimeout(() => {
-      unsubFirestore = startFirestoreRealtimeSync({
-        onSyncStateChange: (st) => {
+      try {
+        unsubFirestore = startFirestoreRealtimeSync({
+          onSyncStateChange: (st) => {
           setCloudSyncState(st);
           if (st === 'synced') {
             clearNetworkIssue();
@@ -574,10 +637,22 @@ export default function App() {
             setPurchaseReferenceItems(items);
             storageService.savePurchaseReferenceItems(items);
             break;
+          case 'salesReturns':
+            setSalesReturns(items);
+            storageService.saveSalesReturns(items);
+            break;
+          case 'documentArchives':
+            setDocumentArchives(items);
+            storageService.saveDocumentArchives(items);
+            break;
         }
       }
-      });
-    }, 450);
+        });
+      } catch (syncErr) {
+        console.warn('Firestore realtime startup deferred safely:', syncErr);
+        setCloudSyncState('local');
+      }
+    }, 1000);
 
     return () => {
       clearTimeout(startTimer);
@@ -662,7 +737,9 @@ export default function App() {
         auditAlerts,
         eodReports: storageService.getEndOfDayReports(),
         staffChat: staffChatMessages,
-        purchaseReferenceItems
+        purchaseReferenceItems,
+        salesReturns,
+        documentArchives
       });
       setCloudSyncState('synced');
       showToast(`تمت مزامنة ${count} سجل مع قاعدة البيانات المركزية بنجاح ☁️`, 'success');
@@ -672,21 +749,24 @@ export default function App() {
     }
   };
 
-  // Dynamic Global Brand & Document Title Sync (ينعكس فوراً في التبويب وعند التعديل من الإعدادات)
+  // Dynamic Global Brand & Document Title/Meta Sync (ينعكس فوراً في التبويب وعند التعديل من الإعدادات)
   useEffect(() => {
     if (typeof document !== 'undefined' && centerInfo?.name) {
-      document.title = `${centerInfo.name} - النظام المؤسسي VIP`;
+      const fullTitle = `${centerInfo.name} - النظام المؤسسي VIP`;
+      const shortBrand = centerInfo.shortName || centerInfo.name;
+      const descContent = `النظام المحاسبي المركزي الموحد - ${centerInfo.name} (${centerInfo.city || 'صنعاء'} - ${centerInfo.address}). هاتف: ${centerInfo.phone}`;
+
+      document.title = fullTitle;
       const ogTitle = document.querySelector('meta[property="og:title"]');
-      if (ogTitle) {
-        ogTitle.setAttribute('content', `${centerInfo.name} - النظام المؤسسي VIP`);
-      }
+      if (ogTitle) ogTitle.setAttribute('content', fullTitle);
       const metaDesc = document.querySelector('meta[name="description"]');
-      if (metaDesc) {
-        metaDesc.setAttribute(
-          'content',
-          `النظام المحاسبي المركزي الموحد - ${centerInfo.name} (${centerInfo.address}). هاتف: ${centerInfo.phone}`
-        );
-      }
+      if (metaDesc) metaDesc.setAttribute('content', descContent);
+      const ogDesc = document.querySelector('meta[property="og:description"]');
+      if (ogDesc) ogDesc.setAttribute('content', descContent);
+      const appNameMeta = document.querySelector('meta[name="application-name"]');
+      if (appNameMeta) appNameMeta.setAttribute('content', shortBrand);
+      const appleTitleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (appleTitleMeta) appleTitleMeta.setAttribute('content', shortBrand);
     }
   }, [centerInfo]);
 
@@ -877,29 +957,15 @@ export default function App() {
     }
   }, [isAdmin, currentTab]);
 
-  // User Role Switcher - seamless 1-click switch for owner between 'admin' and 'sales'
+  // User Role Switcher - admin can lock into branch sales mode; unlocking back to admin requires Admin PIN
   const handleRoleChange = (role: UserRole) => {
     const normalized = normalizeRole(role);
     if (normalized === normalizeRole(currentUserRole)) return;
 
     if (normalized === 'admin') {
-      const adminSession: AuthUserSession = {
-        email: 'mahboobmabrzy@gmail.com',
-        name: `المدير العام والمحاسب المالي (${centerInfo.shortName || centerInfo.name || 'صدى للبصريات'})`,
-        role: 'admin',
-        branchId: 'all',
-        branchName: 'كافة الفروع والإدارات',
-        token: authSession.token || `master-token-${Date.now()}`,
-        loginTime: new Date().toISOString()
-      };
-      setCurrentUserRole('admin');
-      storageService.saveUserRole('admin');
-      setAuthSession(adminSession);
-      storageService.saveAuthSession(adminSession);
-      setSelectedBranchId('all');
-      storageService.saveBranchFilter('all');
-      openTabDirectly('dashboard');
-      showToast('تمت العودة الفورية إلى لوحة المدير / المحاسب بنجاح 🛡️', 'success');
+      // Strictly gate switching back to Manager / Accountant behind Admin PIN modal
+      setShowAuthModal(true);
+      showToast('🔒 يتطلب الدخول إلى واجهة المدير / المحاسب إدخال رمز الأمان الإداري', 'info');
       return;
     }
 
@@ -1555,6 +1621,17 @@ export default function App() {
       return;
     }
 
+    // Immutability guard: prevent deletion of approved or return-linked invoices
+    if (
+      target.status === 'تم الاستلام بالكامل' ||
+      target.isApprovedLocked ||
+      target.hasReturns ||
+      salesReturns.some((r) => r.originalInvoiceId === id)
+    ) {
+      showToast('🔒 لا يمكن حذف فاتورة معتمدة أو مرتبطة بمردود — يرجى إصدار فاتورة مردود مبيعات مستقلة', 'error');
+      return;
+    }
+
     const updated = invoices.filter((i) => i.id !== id);
     setInvoices(updated);
     storageService.saveInvoices(updated);
@@ -1581,6 +1658,17 @@ export default function App() {
       return;
     }
     const previousInv = invoices.find((inv) => inv.id === id);
+    if (
+      previousInv &&
+      (previousInv.status === 'تم الاستلام بالكامل' ||
+        previousInv.isApprovedLocked ||
+        previousInv.hasReturns ||
+        salesReturns.some((r) => r.originalInvoiceId === id)) &&
+      status !== 'تم الاستلام بالكامل'
+    ) {
+      showToast('🔒 الفاتورة معتمدة ولا يمكن التراجع عن حالتها — استخدم فاتورة المردود المستقلة', 'error');
+      return;
+    }
     let targetInv: InvoiceRecord | undefined;
     const updated = invoices.map((inv) => {
       if (inv.id === id) {
@@ -1605,6 +1693,117 @@ export default function App() {
         newValue: status
       });
     }
+  };
+
+  // Sales Returns & Refunds Handler (محصور بصلاحية أو اعتماد المدير/المحاسب برمز الأمان، ويخصم من الصندوق/المصرف ويحفظ الفاتورة الأصلية)
+  const handleAddSalesReturn = (ret: SalesReturnRecord) => {
+    if (!isAdmin && !ret.approvedByPinVerified) {
+      showToast('🔒 غير مصرح: اعتماد فاتورة المردود مقتصر على المدير / المحاسب برمز الأمان', 'error');
+      return;
+    }
+    const sanitizedReturn: SalesReturnRecord = {
+      ...ret,
+      approvedBy: ret.approvedBy || (isAdmin ? authSession.name || 'المدير / المحاسب' : undefined)
+    };
+    setSalesReturns((prev) => {
+      const updated = [sanitizedReturn, ...prev];
+      storageService.saveSalesReturns(updated);
+      return updated;
+    });
+    syncRelationalDoc('salesReturns', sanitizedReturn).catch(() => {});
+    syncQueueService.enqueue('sales_return', 'create', sanitizedReturn);
+
+    // Lock original invoice immutably and accumulate returnedAmountYER without altering totalYER or items
+    let updatedOrigInv: InvoiceRecord | undefined;
+    const nextInvoices = invoices.map((inv) => {
+      if (inv.id === ret.originalInvoiceId) {
+        updatedOrigInv = {
+          ...inv,
+          hasReturns: true,
+          isApprovedLocked: true,
+          returnedAmountYER: (inv.returnedAmountYER || 0) + ret.returnAmountYER
+        };
+        return updatedOrigInv;
+      }
+      return inv;
+    });
+    if (updatedOrigInv) {
+      setInvoices(nextInvoices);
+      storageService.saveInvoices(nextInvoices);
+      syncTypedDoc('invoices', updatedOrigInv).catch(() => {});
+    }
+
+    // Deduct refund from selected branch Cash Till or Bank Account
+    if (ret.refundChannelType === 'صندوق_نقدي' && ret.cashTillId) {
+      let nextTill: CashTillItem | undefined;
+      const nextTills = cashTills.map((t) => {
+        if (t.id === ret.cashTillId) {
+          nextTill = applyAccountDeltaYER(t, -ret.returnAmountYER, true);
+          return nextTill;
+        }
+        return t;
+      });
+      setCashTills(nextTills);
+      storageService.saveCashTills(nextTills);
+      if (nextTill) syncTypedDoc('cashTills', nextTill).catch(() => {});
+    } else if (ret.refundChannelType === 'حساب_مصرفي' && ret.bankAccountId) {
+      let nextBank: BankAccountItem | undefined;
+      const nextBanks = bankAccounts.map((b) => {
+        if (b.id === ret.bankAccountId) {
+          nextBank = applyAccountDeltaYER(b, -ret.returnAmountYER, true);
+          return nextBank;
+        }
+        return b;
+      });
+      setBankAccounts(nextBanks);
+      storageService.saveBankAccounts(nextBanks);
+      if (nextBank) syncTypedDoc('bankAccounts', nextBank).catch(() => {});
+    }
+
+    recordAuditLog({
+      type: 'security_event',
+      actionCategory: 'invoice_edit',
+      title: `فاتورة مردود مبيعات (${sanitizedReturn.returnNumber})`,
+      description: `مرتبطة بالفاتورة ${sanitizedReturn.originalInvoiceNumber} (${sanitizedReturn.customerName}) بمبلغ ${sanitizedReturn.returnAmountYER.toLocaleString()} ر.ي — المعتمد: ${sanitizedReturn.approvedBy || authSession.name} — السبب: ${sanitizedReturn.reason}`,
+      severity: 'warning',
+      referenceId: sanitizedReturn.returnNumber,
+      branchName: sanitizedReturn.branchName,
+      newValue: `${sanitizedReturn.returnAmountYER.toLocaleString()} ر.ي`
+    });
+
+    showToast(
+      `تم اعتماد فاتورة المردود ${ret.returnNumber} وخصم ${ret.returnAmountYER.toLocaleString('ar-YE')} ر.ي من ${ret.refundChannelType === 'صندوق_نقدي' ? (ret.cashTillName || 'الصندوق') : (ret.bankAccountName || 'المصرف')}`,
+      'success'
+    );
+  };
+
+  // Document Archiving Handlers (أرشفة الصور الفورية للمستندات والفواتير والسندات)
+  const handleAddDocumentArchive = (docInput: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => {
+    const newDoc: DocumentArchiveRecord = {
+      ...docInput,
+      id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      createdAtIso: new Date().toISOString()
+    };
+    setDocumentArchives((prev) => {
+      const updated = [newDoc, ...prev];
+      storageService.saveDocumentArchives(updated);
+      return updated;
+    });
+    syncRelationalDoc('documentArchives', newDoc).catch(() => {});
+  };
+
+  const handleDeleteDocumentArchive = (id: string) => {
+    if (!isAdmin) {
+      showToast('عذراً، حذف المستندات المؤرشفة مخصص للمدير العام فقط', 'error');
+      return;
+    }
+    setDocumentArchives((prev) => {
+      const updated = prev.filter((d) => d.id !== id);
+      storageService.saveDocumentArchives(updated);
+      return updated;
+    });
+    deleteCloudDoc('documentArchives', id).catch(() => {});
+    showToast('تم حذف المستند من الأرشيف المصور بنجاح', 'info');
   };
 
   // Customers Handlers
@@ -2394,9 +2593,147 @@ export default function App() {
   };
 
   const handleUpdateCenterInfo = (info: CenterInfo) => {
+    const prevName = centerInfo.name;
+    const prevShort = centerInfo.shortName || centerInfo.name;
+    const nextShort = info.shortName?.trim() || info.name;
+
     setCenterInfo(info);
     storageService.saveCenterInfo(info);
     syncWorkspaceSettingsToFirestore(info, activeCurrency, currencies, opticalCatalog, printerSettings).catch(() => {});
+
+    // Cascade updated center name to bank accounts whose holder matched the previous center name
+    const hasMatchingHolder = bankAccounts.some(
+      (b) => b.accountHolder === prevName || b.accountHolder === prevShort
+    );
+    if (hasMatchingHolder) {
+      const updatedBanks = bankAccounts.map((b) =>
+        b.accountHolder === prevName || b.accountHolder === prevShort
+          ? { ...b, accountHolder: info.name }
+          : b
+      );
+      setBankAccounts(updatedBanks);
+      storageService.saveBankAccounts(updatedBanks);
+    }
+
+    // Cascade updated shortName to active admin session label if it's the master admin
+    if (isAdmin && authSession.email === 'mahboobmabrzy@gmail.com') {
+      const nextSession: AuthUserSession = {
+        ...authSession,
+        name: `المدير العام والمحاسب المالي (${nextShort})`
+      };
+      setAuthSession(nextSession);
+      storageService.saveAuthSession(nextSession);
+    }
+  };
+
+  const handleRestoreFullBackup = (restoredCenterName: string) => {
+    if (normalizeRole(currentUserRole) !== 'admin') {
+      showToast('⛔ استعادة النسخة الاحتياطية مقصورة على المدير العام فقط', 'error');
+      return;
+    }
+    const nextCenter = storageService.getCenterInfo();
+    const nextCurrency = storageService.getActiveCurrency();
+    const nextCurrencies = storageService.getCurrencySettings();
+    const nextCatalog = storageService.getOpticalCatalog();
+    const nextPrinter = storageService.getPrinterSettings();
+    const nextBranches = storageService.getBranches();
+    const nextTills = storageService.getCashTills();
+    const nextBanks = storageService.getBankAccounts();
+    const nextGroups = storageService.getCustomerGroups();
+    const nextCats = storageService.getExpenseCategories();
+    const nextProds = storageService.getProducts();
+    const nextCustomers = storageService.getCustomers();
+    const nextExams = storageService.getExams();
+    const nextInvoices = storageService.getInvoices();
+    const nextReceipts = storageService.getReceipts();
+    const nextExpenses = storageService.getExpenses();
+    const nextSuppliers = storageService.getSuppliers();
+    const nextSupplyInvoices = storageService.getSupplyInvoices();
+    const nextStaff = storageService.getStaff();
+    const nextAttendance = storageService.getAttendance();
+    const nextAdvances = storageService.getAdvances();
+    const nextTickets = storageService.getMaintenance();
+    const nextLabs = storageService.getLabOrders();
+    const nextInsCompanies = storageService.getInsuranceCompanies();
+    const nextClaims = storageService.getInsuranceClaims();
+    const nextDeposits = storageService.getBankDeposits();
+    const nextAlerts = storageService.getAuditAlerts();
+    const nextChat = storageService.getStaffChatMessages();
+    const nextPurchaseRefs = storageService.getPurchaseReferenceItems();
+    const nextReturns = storageService.getSalesReturns();
+    const nextArchives = storageService.getDocumentArchives();
+
+    setCenterInfo(nextCenter);
+    setActiveCurrency(nextCurrency);
+    setCurrencies(nextCurrencies);
+    setOpticalCatalog(nextCatalog);
+    setPrinterSettings(nextPrinter);
+    setBranches(nextBranches);
+    setCashTills(nextTills);
+    setBankAccounts(nextBanks);
+    setCustomerGroups(nextGroups);
+    setExpenseCategories(nextCats);
+    setProducts(nextProds);
+    setCustomers(nextCustomers);
+    setExams(nextExams);
+    setInvoices(nextInvoices);
+    setReceipts(nextReceipts);
+    setExpenses(nextExpenses);
+    setSuppliers(nextSuppliers);
+    setSupplyInvoices(nextSupplyInvoices);
+    setStaff(nextStaff);
+    setAttendance(nextAttendance);
+    setAdvances(nextAdvances);
+    setTickets(nextTickets);
+    setLabOrders(nextLabs);
+    setInsuranceCompanies(nextInsCompanies);
+    setInsuranceClaims(nextClaims);
+    setBankDeposits(nextDeposits);
+    setAuditAlerts(nextAlerts);
+    setStaffChatMessages(nextChat);
+    setPurchaseReferenceItems(nextPurchaseRefs);
+    setSalesReturns(nextReturns);
+    setDocumentArchives(nextArchives);
+    setShiftCutoffAt(storageService.getShiftCutoffAt());
+
+    if (auth.currentUser) {
+      pushAllLocalSnapshotToFirestore({
+        center: nextCenter,
+        activeCurrency: nextCurrency,
+        currencies: nextCurrencies,
+        opticalCatalog: nextCatalog,
+        printerSettings: nextPrinter,
+        branches: nextBranches,
+        cashTills: nextTills,
+        bankAccounts: nextBanks,
+        customerGroups: nextGroups,
+        expenseCategories: nextCats,
+        products: nextProds,
+        customers: nextCustomers,
+        exams: nextExams,
+        invoices: nextInvoices,
+        receipts: nextReceipts,
+        expenses: nextExpenses,
+        suppliers: nextSuppliers,
+        supplyInvoices: nextSupplyInvoices,
+        staff: nextStaff,
+        attendance: nextAttendance,
+        advances: nextAdvances,
+        maintenance: nextTickets,
+        labOrders: nextLabs,
+        insuranceCompanies: nextInsCompanies,
+        insuranceClaims: nextClaims,
+        bankDeposits: nextDeposits,
+        auditAlerts: nextAlerts,
+        eodReports: storageService.getEndOfDayReports(),
+        staffChat: nextChat,
+        purchaseReferenceItems: nextPurchaseRefs,
+        salesReturns: nextReturns,
+        documentArchives: nextArchives
+      }).catch(() => {});
+    }
+
+    showToast(`✅ تمت استعادة النسخة الاحتياطية لـ "${restoredCenterName}" وتحديث النظام فوراً`, 'success');
   };
 
   // Reset to Defaults
@@ -2426,6 +2763,8 @@ export default function App() {
     setOpticalCatalog(storageService.getOpticalCatalog());
     setPrinterSettings(storageService.getPrinterSettings());
     setPurchaseReferenceItems(storageService.getPurchaseReferenceItems());
+    setSalesReturns(storageService.getSalesReturns());
+    setDocumentArchives(storageService.getDocumentArchives());
     setShiftCutoffAt(null);
     setCurrentUserRole('admin');
     setSelectedBranchId('all');
@@ -2482,7 +2821,9 @@ export default function App() {
       showAuthModal ||
       showEndOfDayModal ||
       showStaffChatModal ||
-      showDailyExportHubModal;
+      showDailyExportHubModal ||
+      showDocumentArchiveModal ||
+      showBackupModal;
 
     const target = e.target as HTMLElement | null;
     const isInteractiveZone = Boolean(
@@ -2611,6 +2952,9 @@ export default function App() {
           onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
           onOpenStaffChat={() => setShowStaffChatModal(true)}
           staffChatCount={staffChatMessages.length}
+          onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
+          documentArchiveCount={documentArchives.length}
+          onOpenBackupModal={isAdmin ? () => setShowBackupModal(true) : undefined}
           onSelectTab={(tab) => openTab(tab)}
           isReceiptModalOpen={showReceiptModal}
           onOpenBankVoucher={() => {
@@ -2670,43 +3014,20 @@ export default function App() {
                 >
                   🌙 إغلاق الدوام
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleRoleChange('admin')}
-                  className="px-3 py-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 font-black cursor-pointer active:scale-95 shadow"
-                >
-                  🛡️ العودة إلى لوحة المدير / المحاسب
-                </button>
               </div>
-            </div>
-          )}
-
-          {/* Compact Centralized Notifications Strip (Admin only) */}
-          {isAdmin && totalActiveAlertsCount > 0 && currentTab !== 'dashboard' && (
-            <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl px-3 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => openTab('dashboard')}
-                className="flex items-center gap-2 text-amber-200 font-bold hover:text-white transition cursor-pointer active:scale-95"
-              >
-                <span className="animate-pulse">🔔</span>
-                <span>لديك {totalActiveAlertsCount} إشعارات منظمة في لوحة التحكم</span>
-                <span className="text-[11px] text-sky-300 underline">عرض وتنظيم الإشعارات 📊</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowAuditModal(true)}
-                className="py-1 px-3 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white rounded-xl font-bold whitespace-nowrap flex items-center gap-1 transition cursor-pointer active:scale-95 shadow text-xs"
-              >
-                <span>مركز المتابعة والتسوية ←</span>
-              </button>
             </div>
           )}
 
           {/* Active Content Container */}
           <div id={`content-${currentTab}`} className="tab-content w-full">
-
+            <Suspense
+              fallback={
+                <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-8 text-center space-y-2">
+                  <div className="text-2xl">⏳</div>
+                  <p className="text-sky-300 font-bold text-sm">جاري تجهيز الشاشة...</p>
+                </div>
+              }
+            >
           {currentTab === 'sales' && (
             <SalesInvoicesView
               invoices={isAdmin ? invoices : activeSalesInvoices}
@@ -2750,17 +3071,16 @@ export default function App() {
               onOpenReceiptModal={() => setShowReceiptModal(true)}
               opticalCatalog={opticalCatalog}
               onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
+              salesReturns={isAdmin ? salesReturns : activeSalesReturns}
+              onAddSalesReturn={handleAddSalesReturn}
+              onArchiveDocument={handleAddDocumentArchive}
+              onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
+              documentArchivesCount={documentArchives.length}
             />
           )}
 
           {currentTab !== 'sales' && (
-            <Suspense
-              fallback={
-                <div className="p-8 text-center text-sky-300 font-bold text-sm">
-                  ⏳ جاري فتح الشاشة...
-                </div>
-              }
-            >
+            <>
               {isAdmin && currentTab === 'dashboard' && (
                 <DashboardView
                   center={centerInfo}
@@ -2788,6 +3108,10 @@ export default function App() {
                   onOpenStaffChat={() => setShowStaffChatModal(true)}
                   onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
                   onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
+                  onOpenStaffPerformance={() => {
+                    setStaffInitialSubTab('performance');
+                    openTabDirectly('staff');
+                  }}
                   onResolveAlert={handleResolveAlert}
                   onConfirmDeposit={handleConfirmDeposit}
                   onShowToast={showToast}
@@ -2862,6 +3186,7 @@ export default function App() {
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
                   activeBranchName={effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId)?.name : undefined}
+                  onArchiveDocument={handleAddDocumentArchive}
                 />
               )}
 
@@ -2884,6 +3209,7 @@ export default function App() {
                   onDeleteExpense={handleDeleteExpense}
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
+                  onArchiveDocument={handleAddDocumentArchive}
                 />
               )}
 
@@ -2925,6 +3251,7 @@ export default function App() {
                     setReceiptModalInitialChannel('bank');
                     setShowReceiptModal(true);
                   }}
+                  onArchiveDocument={handleAddDocumentArchive}
                 />
               )}
 
@@ -2939,6 +3266,7 @@ export default function App() {
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
                   invoices={isAdmin ? invoices : activeSalesInvoices}
+                  initialSubTab={staffInitialSubTab}
                   onAddStaff={handleAddStaff}
                   onUpdateStaff={handleUpdateStaff}
                   onUpdateAttendance={handleUpdateAttendance}
@@ -3017,10 +3345,12 @@ export default function App() {
                       referenceId: 'RBAC-PIN'
                     });
                   }}
+                  onOpenBackupModal={() => setShowBackupModal(true)}
                 />
               )}
-            </Suspense>
+            </>
           )}
+            </Suspense>
           </div>
         </main>
       </div>
@@ -3072,6 +3402,7 @@ export default function App() {
             isInstallable={isInstallable}
             isInstalled={isInstalled}
             isIOS={isIOS}
+            center={centerInfo}
           />
         </Suspense>
       )}
@@ -3230,6 +3561,41 @@ export default function App() {
             shiftCutoffAt={shiftCutoffAt}
             onShiftClosed={handleShiftClosed}
             onAddBankDeposit={handleAddBankDeposit}
+            salesReturns={isAdmin ? salesReturns : activeSalesReturns}
+            currencies={currencies}
+            onArchiveDocument={handleAddDocumentArchive}
+            onShowToast={showToast}
+            center={centerInfo}
+          />
+        </Suspense>
+      )}
+
+      {/* Admin-Only Full JSON Backup & Safe Schema-Validated Restore Modal */}
+      {isAdmin && showBackupModal && (
+        <Suspense fallback={null}>
+          <BackupRestoreModal
+            isOpen={showBackupModal}
+            onClose={() => setShowBackupModal(false)}
+            center={centerInfo}
+            currentUserRole={currentUserRole}
+            onRestoreComplete={handleRestoreFullBackup}
+          />
+        </Suspense>
+      )}
+
+      {/* Document Capture & Visual Archive Modal */}
+      {showDocumentArchiveModal && (
+        <Suspense fallback={null}>
+          <DocumentArchiveModal
+            isOpen={showDocumentArchiveModal}
+            onClose={() => setShowDocumentArchiveModal(false)}
+            documents={documentArchives}
+            branches={branches}
+            selectedBranchId={effectiveActiveBranchId}
+            currentUserRole={isAdmin ? 'admin' : 'sales'}
+            recordedByName={authSession.name || (isAdmin ? 'المدير العام' : 'موظف المبيعات')}
+            onAddDocument={handleAddDocumentArchive}
+            onDeleteDocument={handleDeleteDocumentArchive}
             onShowToast={showToast}
           />
         </Suspense>
@@ -3296,7 +3662,7 @@ export default function App() {
 
       {/* Offline Banner (وضع العمل بدون إنترنت PWA - بعيداً عن أزرار الكاميرا والتحكم) */}
       {!isOnline && (
-        <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/95 border border-amber-500/40 text-amber-200 text-[11px] font-bold shadow-lg backdrop-blur-md">
+        <div className="fixed bottom-16 right-3 sm:bottom-4 sm:right-4 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/95 border border-amber-500/40 text-amber-200 text-[11px] font-bold shadow-lg backdrop-blur-md">
           <span>📴</span>
           <span>وضع عدم الاتصال — حفظ محلي</span>
           <button

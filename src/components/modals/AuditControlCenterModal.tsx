@@ -242,7 +242,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               filterType === 'lab_overdue'
                 ? 'bg-rose-900/40 border-rose-500 ring-2 ring-rose-400'
                 : liveOverdueLabOrders.length > 0
-                ? 'bg-rose-950/20 border-rose-500/50 animate-pulse'
+                ? 'bg-rose-950/20 border-rose-500/50'
                 : 'bg-slate-900/60 border-slate-800'
             }`}
           >
@@ -433,11 +433,12 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                             onChange={(e) => onUpdateLabOrderStatus(order.id, e.target.value as LabOrderStatus)}
                             className="bg-slate-900 border border-slate-700 text-white text-xs rounded-lg py-1 px-2 focus:ring-1 focus:ring-sky-500 cursor-pointer"
                           >
-                            <option value="تم الإرسال للمعمل">تم الإرسال للمعمل</option>
-                            <option value="جاري التجهيز في المعمل">جاري التجهيز في المعمل</option>
-                            <option value="جاهزة في المعمل">جاهزة في المعمل</option>
-                            <option value="جاهزة للاستلام بالفرع">جاهزة للاستلام بالفرع</option>
+                            <option value="مرسلة للمعمل الخارجي">مرسلة للمعمل الخارجي</option>
+                            <option value="قيد التصنيع والقص بالمعمل">قيد التصنيع والقص بالمعمل</option>
+                            <option value="وصلت من المعمل وفحص الجودة">وصلت من المعمل وفحص الجودة</option>
+                            <option value="جاهزة للتسليم للعميل">جاهزة للتسليم للعميل</option>
                             <option value="تم التسليم للعميل">تم التسليم للعميل</option>
+                            <option value="ملغاة">ملغاة</option>
                           </select>
                         )}
 

@@ -1,12 +1,13 @@
 /**
  * securityService.ts
- * نظام حماية الصلاحيات والأمان والرقابة المالية (صدى للبصريات والسمعيات)
+ * نظام حماية الصلاحيات والأمان والرقابة المالية (المبرزي للبصريات والسمعيات)
  * Role-Based Access Control (RBAC), Supervisor PIN verification, and Audit Logging
  */
 
 import { UserRole, AuditAlert, AuditActionCategory } from '../types';
 
-const PIN_STORAGE_KEY = 'mabarzi_supervisor_pin_v1';
+const PIN_STORAGE_KEY = 'sada_supervisor_pin_v2';
+const LEGACY_PIN_STORAGE_KEY = 'mabarzi_supervisor_pin_v1';
 const DEFAULT_SUPERVISOR_PIN = '1234';
 
 export interface RolePermissionRule {
@@ -101,7 +102,14 @@ export const securityService = {
   getSupervisorPin(): string {
     if (typeof window === 'undefined') return DEFAULT_SUPERVISOR_PIN;
     try {
-      return localStorage.getItem(PIN_STORAGE_KEY) || DEFAULT_SUPERVISOR_PIN;
+      const v2 = localStorage.getItem(PIN_STORAGE_KEY);
+      if (v2 && v2.trim().length > 0) return v2;
+      const legacy = localStorage.getItem(LEGACY_PIN_STORAGE_KEY);
+      if (legacy && legacy.trim().length > 0) {
+        localStorage.setItem(PIN_STORAGE_KEY, legacy.trim());
+        return legacy.trim();
+      }
+      return DEFAULT_SUPERVISOR_PIN;
     } catch {
       return DEFAULT_SUPERVISOR_PIN;
     }

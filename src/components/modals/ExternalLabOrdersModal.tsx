@@ -53,6 +53,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<ExternalLabOrder | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // New Order Form State
   const [patientName, setPatientName] = useState('');
@@ -91,7 +92,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       return { status: 'delivered', label: 'تم التسليم للعميل', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
     }
     if (order.expectedDeliveryDate < todayStr) {
-      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-100 text-rose-800 border-rose-400 animate-pulse' };
+      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-100 text-rose-800 border-rose-300' };
     }
     if (order.expectedDeliveryDate === todayStr) {
       return { status: 'due_today', label: '⏰ موعد التسليم اليوم!', color: 'bg-amber-100 text-amber-800 border-amber-400' };
@@ -155,9 +156,10 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!patientName.trim()) {
-      alert('يرجى كتابة اسم المريض');
+      setFormError('⚠️ يرجى كتابة اسم المريض قبل حفظ طلبية المعمل');
       return;
     }
+    setFormError(null);
     const orderNum = `LAB-${new Date().getFullYear()}-${String(orders.length + 101).padStart(3, '0')}`;
     const remaining = Math.max(0, priceYER - paidYER);
 
@@ -254,75 +256,56 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
         
         {/* Pinned Header */}
-        <div className="shrink-0 sticky top-0 z-30 bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-4 sm:p-5 flex items-center justify-between gap-2 shadow-md">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-white/10 flex items-center justify-center text-2xl border border-white/20 shadow-inner shrink-0">
+        <div className="shrink-0 sticky top-0 z-30 bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-3 sm:p-5 flex flex-wrap items-center justify-between gap-2 shadow-md">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/10 flex items-center justify-center text-lg sm:text-2xl border border-white/20 shadow-inner shrink-0">
               🔬
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-xl font-bold tracking-tight truncate">طلبيات تصنيع العدسات بالمعامل الخارجية</h2>
+                <h2 className="text-sm sm:text-xl font-bold tracking-tight truncate">طلبيات المعامل الخارجية</h2>
                 <span className="bg-teal-500/30 text-teal-100 text-xs px-2.5 py-0.5 rounded-full border border-teal-300/30 font-medium hidden sm:inline">
                   متابعة التسليم وتفادي التأخير
                 </span>
               </div>
-              <p className="text-xs text-teal-100/90 mt-0.5 truncate">
-                متابعة دقيقة لكل فحص طبي، إشعار فوري للعميل، وتنبيه تلقائي قبل تأخر مواعيد التسليم
+              <p className="text-[11px] sm:text-xs text-teal-100/90 mt-0.5 truncate">
+                متابعة دقيقة لكل فحص طبي وتنبيه قبل تأخر التسليم
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
             <button
               type="button"
-              onClick={() => setActiveTab(activeTab === 'list' ? 'new' : 'list')}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition shadow-sm cursor-pointer ${
+              onClick={() => {
+                setFormError(null);
+                setActiveTab(activeTab === 'list' ? 'new' : 'list');
+              }}
+              className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap ${
                 activeTab === 'new'
                   ? 'bg-white text-teal-900 hover:bg-teal-50'
                   : 'bg-emerald-500 text-white hover:bg-emerald-600'
               }`}
             >
-              {activeTab === 'new' ? '📋 عرض الطلبيات' : '➕ طلبية جديدة'}
+              {activeTab === 'new' ? '📋 الطلبيات' : '➕ طلبية جديدة'}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap"
             >
               ← رجوع
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer font-bold text-base"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer font-bold text-base shrink-0"
               title="إغلاق (×)"
             >
               ×
             </button>
           </div>
         </div>
-
-        {/* Proactive Delay Warning Banner */}
-        {overdueCount > 0 && (
-          <div className="shrink-0 bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex items-center justify-between text-xs sm:text-sm text-rose-900 animate-pulse">
-            <div className="flex items-center gap-2 font-bold">
-              <span className="text-base">🚨</span>
-              <span>تنبيه هام للمشرف:</span>
-              <span className="font-normal">
-                يوجد <strong className="underline font-black">{overdueCount} طلبيات</strong> متأخرة عن موعد تسليمها المحدد! يرجى التواصل الفوري مع المعمل لتجنب شكاوى وتأخير العملاء.
-              </span>
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('list');
-                setStatusFilter('overdue');
-              }}
-              className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1 rounded-lg text-xs font-bold transition shadow-xs"
-            >
-              عرض المتأخرة فوراً
-            </button>
-          </div>
-        )}
 
         {/* Modal Body */}
         <div
@@ -331,7 +314,19 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
         >
           {activeTab === 'new' ? (
             /* NEW LAB ORDER FORM */
-            <form onSubmit={handleCreateOrder} className="max-w-4xl mx-auto space-y-6">
+            <form onSubmit={handleCreateOrder} className="max-w-4xl mx-auto space-y-5">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-center justify-between gap-2">
+                  <span>{formError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFormError(null)}
+                    className="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
               
               {/* Quick Select Exam Refraction */}
               <div className="bg-cyan-50/70 border border-cyan-200 rounded-2xl p-4">
@@ -592,7 +587,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between pt-3 border-t border-slate-100">
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -603,7 +598,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                     <span className="text-xs font-bold text-rose-700">طلبية عاجلة ومستعجلة (تسليم أقصى سرعة) ⚡</span>
                   </label>
 
-                  <div className="flex-1 max-w-sm mr-4">
+                  <div className="w-full sm:flex-1 sm:max-w-sm sm:mr-4">
                     <input
                       type="text"
                       value={notes}
@@ -872,7 +867,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
         {/* Footer */}
         <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>نظام إدارة طلبيات المعامل الرقمية - {centerInfo.name}</span>
+          <span>نظام إدارة طلبيات المعامل الرقمية - {centerInfo.name || 'المبرزي للبصريات والسمعيات'}</span>
           <button
             onClick={onClose}
             className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold"
@@ -913,7 +908,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
             {/* Printable Content */}
             <div id="printable-lab-work-order" className="text-slate-900 border-2 border-slate-800 p-5 rounded-xl space-y-4">
               <div className="text-center border-b-2 border-slate-800 pb-3">
-                <h2 className="text-xl font-black">{centerInfo.name}</h2>
+                <h2 className="text-xl font-black">{centerInfo.name || 'المبرزي للبصريات والسمعيات'}</h2>
                 <p className="text-xs text-slate-600">{centerInfo.address} - هاتف: {centerInfo.phone}</p>
                 <div className="mt-2 inline-block bg-slate-900 text-white font-mono text-sm px-4 py-1 rounded-md font-bold">
                   أمر تشغيل وقص عدسات - معمل خارجي ({selectedOrderForPrint.orderNumber})

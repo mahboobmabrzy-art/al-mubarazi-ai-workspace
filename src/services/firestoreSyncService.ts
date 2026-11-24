@@ -176,8 +176,8 @@ export async function ensureWorkspaceExists(
         id: WORKSPACE_ID,
         ownerUid: user.uid,
         ownerEmail: clampStr(user.email || ADMIN_EMAIL, 160),
-        name: clampStr(center.name || 'صدى للبصريات والسمعيات', 120),
-        shortName: clampStr(center.shortName || 'صدى للبصريات', 60),
+        name: clampStr(center.name || 'المبرزي للبصريات والسمعيات', 120),
+        shortName: clampStr(center.shortName || 'المبرزي للبصريات', 60),
         phone: clampStr(center.phone, 40),
         whatsapp: clampStr(center.whatsapp, 40),
         city: clampStr(center.city || 'صنعاء', 60),
@@ -225,8 +225,8 @@ export async function syncWorkspaceSettingsToFirestore(
         id: WORKSPACE_ID,
         ownerUid: data.ownerUid || user.uid,
         ownerEmail: data.ownerEmail || user.email || ADMIN_EMAIL,
-        name: clampStr(center.name || 'صدى للبصريات والسمعيات', 120),
-        shortName: clampStr(center.shortName || 'صدى للبصريات', 60),
+        name: clampStr(center.name || 'المبرزي للبصريات والسمعيات', 120),
+        shortName: clampStr(center.shortName || 'المبرزي للبصريات', 60),
         phone: clampStr(center.phone, 40),
         whatsapp: clampStr(center.whatsapp, 40),
         city: clampStr(center.city || 'صنعاء', 60),
@@ -389,7 +389,9 @@ export type RelationalCollectionName =
   | 'auditAlerts'
   | 'eodReports'
   | 'staffChat'
-  | 'purchaseReferenceItems';
+  | 'purchaseReferenceItems'
+  | 'salesReturns'
+  | 'documentArchives';
 
 function buildRelationalDoc(
   collectionName: RelationalCollectionName,
@@ -598,6 +600,8 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
   eodReports: EndOfDayReport[];
   staffChat: StaffChatMessage[];
   purchaseReferenceItems?: PurchaseReferenceItem[];
+  salesReturns?: any[];
+  documentArchives?: any[];
 }): Promise<number> {
   const user = auth.currentUser;
   if (!user || !user.emailVerified) {
@@ -655,7 +659,9 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
     ['auditAlerts', snapshot.auditAlerts],
     ['eodReports', snapshot.eodReports],
     ['staffChat', snapshot.staffChat],
-    ['purchaseReferenceItems', snapshot.purchaseReferenceItems || []]
+    ['purchaseReferenceItems', snapshot.purchaseReferenceItems || []],
+    ['salesReturns', snapshot.salesReturns || []],
+    ['documentArchives', snapshot.documentArchives || []]
   ];
 
   for (const [col, items] of relPairs) {
@@ -866,7 +872,9 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
       'auditAlerts',
       'eodReports',
       'staffChat',
-      'purchaseReferenceItems'
+      'purchaseReferenceItems',
+      'salesReturns',
+      'documentArchives'
     ];
 
     relCols.forEach((colName) => {

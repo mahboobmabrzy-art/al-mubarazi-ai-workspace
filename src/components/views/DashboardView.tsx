@@ -69,6 +69,7 @@ interface DashboardViewProps {
   onOpenStaffChat?: () => void;
   onOpenLabOrdersModal?: () => void;
   onOpenDailyExportHub?: () => void;
+  onOpenStaffPerformance?: () => void;
   onResolveAlert?: (id: string) => void;
   onConfirmDeposit?: (id: string) => void;
   onShowToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -101,6 +102,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenStaffChat,
   onOpenLabOrdersModal,
   onOpenDailyExportHub,
+  onOpenStaffPerformance,
   onResolveAlert,
   onConfirmDeposit,
   onShowToast,
@@ -558,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30 overflow-hidden">
               <img
                 src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
-                alt={center?.name || 'صدى للبصريات والسمعيات'}
+                alt={center?.name || 'المبرزي للبصريات والسمعيات'}
                 className="w-full h-full object-cover rounded-[14px] bg-slate-950"
                 referrerPolicy="no-referrer"
               />
@@ -567,13 +569,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <Badge variant="sky">
                   {selectedBranchId === 'all'
-                    ? `كافة فروع ${center?.shortName || 'صدى للبصريات'} المعتمدة`
+                    ? `كافة فروع ${center?.shortName || center?.name || 'المبرزي للبصريات'} المعتمدة`
                     : activeBranchName}
                 </Badge>
                 <span className="text-xs text-slate-400">· لوحة الإدارة والرقابة المالية للفرع</span>
               </div>
               <h3 className="text-lg sm:text-2xl font-black text-white truncate">
-                {center?.name || 'صدى للبصريات والسمعيات'}
+                {center?.name || 'المبرزي للبصريات والسمعيات'}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5 max-w-xl">
                 متابعة عمل اليوم، التحصيلات، المصروفات، التوريد البنكي، والتقارير الإدارية والمالية لكل فرع.
@@ -587,7 +589,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 onClick={onOpenStaffChat}
                 className="py-2.5 px-3 rounded-2xl bg-sky-950/80 hover:bg-sky-900 text-sky-200 border border-sky-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                title="فتح دردشة الفريق واستفسار الإطارات بالصور وبوت صدى"
+                title={`فتح دردشة الفريق واستفسار الإطارات بالصور وبوت ${center?.shortName || 'المركز'}`}
               >
                 <span>💬</span>
                 <span>الدردشة والـ Bot</span>
@@ -1396,7 +1398,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       rep.bExpenses,
                       rep.branch.name,
                       'كافة الفترات',
-                      center?.name || 'صدى للبصريات والسمعيات'
+                      center?.name || 'المبرزي للبصريات والسمعيات'
                     );
                     downloadCSV(`تقرير_فرع_${rep.branch.code}_${todayStr}.csv`, csv);
                     onShowToast?.(`تم تصدير التقرير المالي لفرع (${rep.branch.name}) بنجاح`, 'success');
@@ -1748,6 +1750,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Staff Performance Enhancement Summary Card */}
+      {staff.length > 0 && (
+        <div className="bg-slate-900/90 border border-indigo-500/30 rounded-3xl p-4 sm:p-5 space-y-3 shadow-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2">
+                <span>🏆</span>
+                <span>لوحة أداء الموظفين وتحسين الأداء</span>
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                متابعة المبيعات والالتزام والسلف لكل موظف مع توصيات تطوير فورية ({selectedBranchId === 'all' ? 'جميع الفروع' : activeBranchName})
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => (onOpenStaffPerformance ? onOpenStaffPerformance() : onNavigateTab('staff'))}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer active:scale-95 shrink-0"
+            >
+              فتح لوحة تحسين الأداء ←
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            {staff
+              .filter((s) => selectedBranchId === 'all' || s.branchId === selectedBranchId)
+              .slice(0, 3)
+              .map((s) => {
+                const branchInvs = invoices.filter((inv) => inv.branchId === s.branchId);
+                const branchTotal = branchInvs.reduce((sum, inv) => sum + (inv.totalYER || 0), 0);
+                const pct = s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5) ?? 0;
+                const estCommission = Math.round((branchTotal * pct) / 100);
+                const advanceRatio =
+                  s.maxAdvanceLimitYER > 0 ? Math.round((s.currentAdvanceBalanceYER / s.maxAdvanceLimitYER) * 100) : 0;
+
+                return (
+                  <div
+                    key={s.id}
+                    className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white truncate">{s.name}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-mono">
+                        عمولة {pct}%
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-400 truncate">{s.branchName}</p>
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/70 font-mono">
+                      <span className="text-emerald-400 font-bold">{estCommission.toLocaleString()} ر.ي</span>
+                      <span className={advanceRatio >= 80 ? 'text-rose-400 font-bold' : 'text-slate-400'}>
+                        سلف: {advanceRatio}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Recent Invoices Table / Feed */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">

@@ -145,7 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30 overflow-hidden">
                 <img
                   src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
-                  alt={center.name || 'صدى للبصريات والسمعيات'}
+                  alt={center.name || 'المبرزي للبصريات والسمعيات'}
                   className="w-full h-full object-cover rounded-[14px] bg-slate-950"
                   referrerPolicy="no-referrer"
                 />
@@ -154,7 +154,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {(!isCollapsed || isMobileOpen) && (
                 <div className="min-w-0">
                   <h1 className="text-sm font-black text-white truncate leading-tight">
-                    {center.name || 'صدى للبصريات والسمعيات'}
+                    {center.name || 'المبرزي للبصريات والسمعيات'}
                   </h1>
                   <p className="text-[10px] text-sky-400/90 truncate font-semibold">
                     النظام الموحد: {center.phone}{center.whatsapp ? ` / ${center.whatsapp}` : ''}
@@ -207,7 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {authSession.email}
                 </div>
               )}
-              {onOpenAuthModal && (
+              {isAdmin && onOpenAuthModal && (
                 <button
                   type="button"
                   onClick={() => {
@@ -264,45 +264,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-3 border-t border-slate-800/80 bg-slate-950/40">
           {(!isCollapsed || isMobileOpen) ? (
             <div className="space-y-2.5">
-              {/* 1-Click Return to Manager/Accountant + Quick Role Toggle */}
-              {!isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeUserRole('admin');
-                    onCloseMobile();
-                  }}
-                  className="w-full py-2 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
-                >
-                  <span>🛡️</span>
-                  <span>العودة إلى لوحة المدير / المحاسب</span>
-                </button>
-              )}
-
-              <div className="space-y-1">
-                <label className="text-[10px] text-slate-400 block font-semibold">
-                  التبديل السريع بضغطة زر:
-                </label>
-                <div className="grid grid-cols-2 gap-1 text-[10px]">
-                  {(['admin', 'sales'] as const).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => {
-                        onChangeUserRole(r);
-                        onCloseMobile();
-                      }}
-                      className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
-                        effectiveRole === r
-                          ? 'bg-sky-600 border-sky-500 text-white shadow-sm'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {r === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
-                    </button>
-                  ))}
+              {/* Admin-Only Quick Role Switcher (Hidden from Sales Staff) */}
+              {isAdmin && (
+                <div className="space-y-1">
+                  <label className="text-[10px] text-slate-400 block font-semibold">
+                    التبديل السريع بضغطة زر:
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 text-[10px]">
+                    {(['admin', 'sales'] as const).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => {
+                          onChangeUserRole(r);
+                          onCloseMobile();
+                        }}
+                        className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
+                          effectiveRole === r
+                            ? 'bg-sky-600 border-sky-500 text-white shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {r === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Smart Audit Alerts Button - Admin Only */}
               {isAdmin && onOpenAuditModal && (
@@ -315,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span>الرقابة الذكية والتنبيهات</span>
                   </span>
                   {alertsCount > 0 && (
-                    <span className="bg-amber-500 text-slate-950 font-black text-[10px] px-1.5 py-0.2 rounded-full font-mono animate-pulse">
+                    <span className="bg-amber-500/25 text-amber-200 border border-amber-400/40 font-bold text-[10px] px-1.5 py-0.2 rounded-full font-mono">
                       {alertsCount}
                     </span>
                   )}

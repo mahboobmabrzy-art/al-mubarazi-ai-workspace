@@ -6,14 +6,14 @@
     <meta name="theme-color" content="#0369a1" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="application-name" content="صدى للبصريات والسمعيات" />
+    <meta name="application-name" content="المبرزي للبصريات والسمعيات" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="صدى للبصريات" />
+    <meta name="apple-mobile-web-app-title" content="المبرزي للبصريات" />
 
-    <title>صدى للبصريات والسمعيات - النظام المؤسسي VIP</title>
-    <meta name="description" content="النظام المحاسبي المركزي الموحد - صدى للبصريات والسمعيات (صنعاء - الزبيري / حدة / شميلة). مبيعات، سندات قبض، مشتريات، مصروفات وسُلف، إدارة فروع متعددة وعملات مع دعم الأوفلاين والطباعة المباشرة." />
-    <meta property="og:title" content="صدى للبصريات والسمعيات - النظام المؤسسي VIP" />
+    <title>المبرزي للبصريات والسمعيات - النظام المؤسسي VIP</title>
+    <meta name="description" content="النظام المحاسبي المركزي الموحد - المبرزي للبصريات والسمعيات (صنعاء - الزبيري / حدة / شميلة). مبيعات، سندات قبض، مشتريات، مصروفات وسُلف، إدارة فروع متعددة وعملات مع دعم الأوفلاين والطباعة المباشرة." />
+    <meta property="og:title" content="المبرزي للبصريات والسمعيات - النظام المؤسسي VIP" />
     <meta property="og:description" content="النظام المحاسبي المركزي الموحد لمبيعات النظارات والسماعات وإدارة الفروع والصناديق النقدية - 733367588 / 770375650" />
     <meta property="og:type" content="website" />
 
@@ -110,7 +110,7 @@
 
     <script>
       (function () {
-        var BOOT_TIMEOUT_MS = 15000;
+        var BOOT_TIMEOUT_MS = 25000;
         window.__SADA_BOOTED__ = false;
         window.__SADA_BOOT_STAGE__ = 'html-parsed';
         window.__SADA_LAST_ERROR__ = null;
@@ -122,23 +122,30 @@
             .replace(/>/g, '&gt;');
         }
 
-        // Silently purge any stale Service Workers and CacheStorage entries without forcing a startup reload loop
-        (async function purgeStaleServiceWorkers() {
-          try {
-            if ('serviceWorker' in navigator) {
-              var regs = await navigator.serviceWorker.getRegistrations();
-              if (regs && regs.length > 0) {
-                await Promise.all(regs.map(function (r) { return r.unregister().catch(function () { return false; }); }));
+        // Silently purge any stale Service Workers and CacheStorage entries AFTER page load so boot is never blocked
+        function scheduleStaleServiceWorkerPurge() {
+          setTimeout(async function () {
+            try {
+              if ('serviceWorker' in navigator) {
+                var regs = await navigator.serviceWorker.getRegistrations();
+                if (regs && regs.length > 0) {
+                  await Promise.all(regs.map(function (r) { return r.unregister().catch(function () { return false; }); }));
+                }
               }
-            }
-            if ('caches' in window) {
-              var keys = await window.caches.keys();
-              if (keys && keys.length > 0) {
-                await Promise.all(keys.map(function (k) { return window.caches.delete(k).catch(function () { return false; }); }));
+              if ('caches' in window) {
+                var keys = await window.caches.keys();
+                if (keys && keys.length > 0) {
+                  await Promise.all(keys.map(function (k) { return window.caches.delete(k).catch(function () { return false; }); }));
+                }
               }
-            }
-          } catch (e) {}
-        })();
+            } catch (e) {}
+          }, 2500);
+        }
+        if (document.readyState === 'complete') {
+          scheduleStaleServiceWorkerPurge();
+        } else {
+          window.addEventListener('load', scheduleStaleServiceWorkerPurge, { once: true });
+        }
 
         window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {
           try {
@@ -202,7 +209,7 @@
             } else {
               showBootError(
                 'استغرق تحميل الواجهة وقتاً أطول من المعتاد',
-                'لم يكتمل تشغيل واجهة React خلال 15 ثانية. يرجى إعادة المحاولة أو تفريغ الكاش المؤقت.',
+                'لم يكتمل تشغيل واجهة React خلال المهلة المحددة. يرجى إعادة المحاولة أو تفريغ الكاش المؤقت.',
                 'Boot timeout after ' + (BOOT_TIMEOUT_MS / 1000) + 's waiting for React mount\nStage: ' + stageInfo + '\nOnline: ' + navigator.onLine
               );
             }
@@ -268,7 +275,7 @@
     <div id="sada-boot-overlay">
       <div class="sada-boot-card">
         <div class="sada-spinner"></div>
-        <h1 style="font-size:17px;margin:0 0 6px;color:#fff;">صدى للبصريات والسمعيات</h1>
+        <h1 style="font-size:17px;margin:0 0 6px;color:#fff;">المبرزي للبصريات والسمعيات</h1>
         <p style="font-size:12.5px;color:#94a3b8;margin:0;">جاري فتح النظام والبيانات المحلية...</p>
       </div>
     </div>

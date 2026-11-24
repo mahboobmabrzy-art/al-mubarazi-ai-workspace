@@ -183,6 +183,12 @@ export interface InvoiceRecord {
   // Standard Optical Order Measurements & Catalog Specs (حصري لفواتير المبيعات والطلبيات النقدية/الدفعات/الأجل - مستثنى من التأمين)
   opticalOrderDetails?: OpticalOrderDetails;
 
+  // Hearing Aid Warranty & Replacement (ضمان وتبديل السماعات الطبية)
+  hearingAidWarranty?: HearingAidWarrantyInfo;
+  hasReturns?: boolean;
+  returnedAmountYER?: number;
+  isApprovedLocked?: boolean;
+
   // Medical & Optical Insurance Fields (عملاء ومطالبات التأمين)
   isInsuranceOrder?: boolean;
   insuranceDetails?: {
@@ -203,6 +209,75 @@ export interface InvoiceRecord {
     insuranceNetClaimYER: number; // الصافي على شركة التأمين
     claimStatus: 'جديدة - بانتظار الرفع' | 'تم الرفع للمطالبة' | 'معتمدة ومطابقة' | 'مسددة من التأمين' | 'مرفوضة' | 'مرفوضة جزئياً';
   };
+}
+
+export type HearingAidOperationType = 'بيع جديد' | 'صيانة تحت الضمان' | 'تبديل ضمن الضمان';
+
+export interface HearingAidWarrantyInfo {
+  deviceModel: string;
+  serialNumber: string;
+  warrantyDurationValue: number;
+  warrantyDurationUnit: 'أشهر' | 'سنوات';
+  warrantyStartDate: string;
+  warrantyEndDate: string;
+  operationType: HearingAidOperationType;
+  notes?: string;
+}
+
+// ----------------------------------------------------
+// Sales Returns & Refunds (فواتير مردود المبيعات المستقلة)
+// ----------------------------------------------------
+export interface SalesReturnRecord {
+  id: string;
+  returnNumber: string;
+  originalInvoiceId: string;
+  originalInvoiceNumber: string;
+  customerName: string;
+  customerPhone?: string;
+  branchId: string;
+  branchName: string;
+  returnAmountYER: number;
+  currency: CurrencyCode;
+  exchangeRate: number;
+  returnAmountInCurrency: number;
+  refundChannelType: 'صندوق_نقدي' | 'حساب_مصرفي';
+  cashTillId?: string;
+  cashTillName?: string;
+  bankAccountId?: string;
+  bankAccountName?: string;
+  bankReferenceNumber?: string;
+  reason: string;
+  recordedBy: string;
+  approvedBy?: string;
+  approvedByPinVerified?: boolean;
+  createdAt: string;
+  createdAtIso?: string;
+}
+
+// ----------------------------------------------------
+// Document Image Archiving (الأرشيف المصور للمستندات)
+// ----------------------------------------------------
+export type DocumentArchiveType =
+  | 'فاتورة مبيعات يدوية'
+  | 'فاتورة مشتريات'
+  | 'مصروف تشغيلي'
+  | 'سند إيداع بنكي';
+
+export interface DocumentArchiveRecord {
+  id: string;
+  docType: DocumentArchiveType;
+  title: string;
+  referenceNumber?: string;
+  partyName?: string;
+  amountYER?: number;
+  date: string;
+  branchId: string;
+  branchName: string;
+  imageDataUrl: string;
+  sizeKB?: number;
+  notes?: string;
+  recordedBy: string;
+  createdAtIso: string;
 }
 
 export interface OpticalRxSpec {
@@ -446,6 +521,7 @@ export interface BankDepositConfirmation {
   status: 'مؤكد ومطابق' | 'بانتظار التأكيد' | 'مرفوض/غير مطابق';
   confirmedBy?: string;
   confirmedAt?: string;
+  attachmentImageUrl?: string;
   notes?: string;
 }
 
@@ -501,6 +577,7 @@ export interface ExpenseItem {
   branchName: string;
   paidFromChannel: string; // صندوق الفرع أو حساب مصرفي
   recordedBy: string;
+  attachmentImageUrl?: string;
   notes?: string;
 }
 
@@ -646,6 +723,7 @@ export interface SupplyInvoice {
   paymentChannel: 'صندوق_نقدي' | 'حساب_مصرفي' | 'آجل';
   tillOrBankName?: string;
   branchName: string;
+  attachmentImageUrl?: string;
   notes?: string;
   createdAt: string;
   createdAtIso?: string;
@@ -684,12 +762,19 @@ export interface EndOfDayReport {
   installmentsSalesYER: number;
   invoicesCount: number;
 
-  // 2. Receipts & Expenses
+  // 2. Receipts, Returns & Expenses
   receiptsCollectedYER: number;
   receiptsCount: number;
+  salesReturnsYER?: number;
+  salesReturnsCashYER?: number;
+  salesReturnsCount?: number;
   expensesPaidYER: number;
   expensesCount: number;
   netCashFlowYER: number;
+  netCashFlowSAR?: number;
+  netCashFlowUSD?: number;
+  sarExchangeRate?: number;
+  usdExchangeRate?: number;
 
   // 3. Purchases & Supplier Obligations
   supplyPurchasesYER: number;

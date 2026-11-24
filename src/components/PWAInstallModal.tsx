@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Smartphone, Download, CheckCircle2, X, ShieldCheck, Zap, Share2 } from 'lucide-react';
+import { CenterInfo } from '../types';
 
 interface PWAInstallModalProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface PWAInstallModalProps {
   isInstallable: boolean;
   isInstalled: boolean;
   isIOS?: boolean;
+  center?: CenterInfo;
 }
 
 export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
@@ -16,8 +18,11 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
   onInstall,
   isInstallable,
   isInstalled,
-  isIOS = false
+  isIOS = false,
+  center
 }) => {
+  const brandFull = center?.name || 'المبرزي للبصريات والسمعيات';
+  const brandShort = center?.shortName || center?.name || 'المبرزي للبصريات';
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -53,13 +58,13 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
             <div className="w-8 h-8 rounded-xl overflow-hidden border border-sky-500/40 shrink-0 bg-slate-950">
               <img
                 src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
-                alt="صدى للبصريات والسمعيات"
+                alt={brandFull}
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"
               />
             </div>
             <div className="min-w-0">
-              <h3 className="font-black text-white text-xs sm:text-sm truncate">تثبيت تطبيق صدى على الهاتف</h3>
+              <h3 className="font-black text-white text-xs sm:text-sm truncate">تثبيت تطبيق {brandShort} على الهاتف</h3>
               <p className="text-[10px] text-slate-400 truncate">تطبيق ويب متقدم (PWA)</p>
             </div>
           </div>
@@ -84,12 +89,12 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950 border border-slate-800">
             <img
               src="/pwa-192x192.png"
-              alt="أيقونة تطبيق صدى"
+              alt={`أيقونة تطبيق ${brandShort}`}
               className="w-12 h-12 rounded-2xl border border-sky-500/40 shadow-md shrink-0"
               referrerPolicy="no-referrer"
             />
             <div className="min-w-0">
-              <p className="font-black text-white text-sm truncate">صدى للبصريات والسمعيات</p>
+              <p className="font-black text-white text-sm truncate">{brandFull}</p>
               <p className="text-[11px] text-sky-300 font-semibold">تثبيت مباشر مثل تطبيقات المتجر</p>
             </div>
           </div>
@@ -143,7 +148,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
                 <ol className="list-decimal list-inside space-y-1 text-slate-300">
                   <li>اضغط على زر <strong>المشاركة (Share)</strong> في شريط Safari السفلي.</li>
                   <li>مرر للأسفل واختر <strong>"إضافة إلى الشاشة الرئيسية" (Add to Home Screen)</strong>.</li>
-                  <li>اضغط <strong>"إضافة" (Add)</strong> لتثبيت أيقونة صدى للبصريات.</li>
+                  <li>اضغط <strong>"إضافة" (Add)</strong> لتثبيت أيقونة {brandShort}.</li>
                 </ol>
               </div>
             ) : (

@@ -159,7 +159,8 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       setVoucherCategory(initialVoucherType === 'صرف' ? 'إيجارات فرع' : 'مبيعات نظارات');
       if (initialChannelType) setChannelType(initialChannelType);
     }
-  }, [isSalesRole, isCashierRestricted, effectiveLockedBranchId, branches, cashTills, isOpen, initialVoucherType, initialChannelType]);
+    setReceivedBy(`أمين الصندوق - ${center.shortName || center.name}`);
+  }, [isSalesRole, isCashierRestricted, effectiveLockedBranchId, branches, cashTills, isOpen, initialVoucherType, initialChannelType, center.shortName, center.name]);
 
   // Merge core bank/cash disbursement classifications + Settings expense categories (without duplicates)
   const settingsExpenseCategoryNames = useMemo(() => {

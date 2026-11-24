@@ -24,7 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Uncaught component error in Sada App:', error, errorInfo);
+    console.error('Uncaught component error in Al-Mubarazi App:', error, errorInfo);
     if (typeof window !== 'undefined' && typeof (window as any).__SADA_MARK_BOOTED__ === 'function') {
       (window as any).__SADA_MARK_BOOTED__();
     }

@@ -116,6 +116,7 @@ interface SettingsRolesViewProps {
   onUpdateInsuranceCompany?: (c: InsuranceCompanyItem) => void;
   onDeleteInsuranceCompany?: (id: string) => void;
   onAdminPinChanged?: (action: 'updated' | 'reset') => void;
+  onOpenBackupModal?: () => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -169,7 +170,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onAddInsuranceCompany,
   onUpdateInsuranceCompany,
   onDeleteInsuranceCompany,
-  onAdminPinChanged
+  onAdminPinChanged,
+  onOpenBackupModal
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
   const subContentRef = useRef<HTMLDivElement>(null);
@@ -1365,7 +1367,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="font-bold text-white text-sm">{b.name}</h4>
-                      <span className="text-[10px] font-mono text-slate-400">{b.code} • {b.city}</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {b.code} • {b.city || center.city} • {center.shortName || center.name}
+                      </span>
                     </div>
                     {b.isMain && <Badge variant="sky">رئيسي</Badge>}
                   </div>
@@ -1442,6 +1446,30 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               })}
             </div>
           </div>
+
+          {/* Full JSON Backup & Safe Restore Card (Admin Only) */}
+          {currentUserRole === 'admin' && onOpenBackupModal && (
+            <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h4 className="font-bold text-emerald-300 text-sm flex items-center gap-2">
+                  <span>💾</span>
+                  <span>النسخ الاحتياطي الشامل والاستعادة الآمنة (JSON)</span>
+                </h4>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  تصدير نسخة احتياطية كاملة لكافة إعدادات وبيانات ({center.name}) أو استعادتها بأمان للمدير العام فقط.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenBackupModal}
+                className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 shadow-md"
+              >
+                <span>💾</span>
+                <span>فتح نافذة النسخ والاستعادة</span>
+              </button>
+            </div>
+          )}
 
           {/* System Defaults & Reset */}
           <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-4">

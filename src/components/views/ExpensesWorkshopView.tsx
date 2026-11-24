@@ -23,6 +23,7 @@ import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   resolveEffectiveBranchId,
@@ -38,7 +39,8 @@ import {
   ExpenseCategoryItem,
   CenterInfo,
   UserRole,
-  InvoiceRecord
+  InvoiceRecord,
+  DocumentArchiveRecord
 } from '../../types';
 
 interface ExpensesWorkshopViewProps {
@@ -57,6 +59,7 @@ interface ExpensesWorkshopViewProps {
   onUpdateTicketStatus: (id: string, status: MaintenanceTicket['status']) => void;
   onAddExpense: (exp: ExpenseItem) => void;
   onDeleteExpense: (id: string) => void;
+  onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
 }
@@ -77,6 +80,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onUpdateTicketStatus,
   onAddExpense,
   onDeleteExpense,
+  onArchiveDocument,
   onShowToast,
   onNavigateToSettings
 }) => {
@@ -107,6 +111,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [quickExpTitle, setQuickExpTitle] = useState('');
   const [quickExpAmount, setQuickExpAmount] = useState('');
   const [quickExpCategory, setQuickExpCategory] = useState(() => expenseCategories[0]?.name || 'إيجار ومرافق المقر');
+  const [quickExpAttachment, setQuickExpAttachment] = useState<string | null>(null);
 
   // Modals
   const [showAddTicketModal, setShowAddTicketModal] = useState(false);
@@ -159,6 +164,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [isCustomExpChannel, setIsCustomExpChannel] = useState(false);
   const [customExpChannel, setCustomExpChannel] = useState('');
   const [expNotes, setExpNotes] = useState('');
+  const [expAttachment, setExpAttachment] = useState<string | null>(null);
 
   const activeExpBranchId = isBranchRestricted ? effectiveBranchId : (expBranchId || effectiveBranchId);
   const allowedExpTills = resolveBranchTills(activeExpBranchId, branches, cashTills, isBranchRestricted);
@@ -186,9 +192,10 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     const b = branches.find((item) => item.id === activeExpBranchId) || branches[0];
     const branchTill = resolveBranchCashTill(b?.id || activeExpBranchId, branches, cashTills);
 
+    const newExpDate = isAdmin ? (quickExpDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: isAdmin ? (quickExpDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10),
+      date: newExpDate,
       createdAtIso: new Date().toISOString(),
       title: quickExpTitle.trim(),
       category: quickExpCategory,
@@ -197,13 +204,29 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       branchName: b?.name || 'المركز الرئيسي - شارع الزبيري',
       paidFromChannel: branchTill?.name || (b?.name ? `صندوق ${b.name}` : 'صندوق الفرع'),
       recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات',
-      notes: 'قيد سريع من قسم المصروفات التشغيلية الصافية'
+      notes: 'قيد سريع من قسم المصروفات التشغيلية الصافية',
+      attachmentImageUrl: quickExpAttachment || undefined
     };
 
     onAddExpense(newExp);
+    if (quickExpAttachment && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'مصروف تشغيلي',
+        title: `${newExp.title} (${newExp.category})`,
+        referenceNumber: newExp.id,
+        branchId: newExp.branchId,
+        branchName: newExp.branchName,
+        amountYER: newExp.amountYER,
+        date: newExpDate,
+        imageDataUrl: quickExpAttachment,
+        notes: newExp.paidFromChannel,
+        recordedBy: newExp.recordedBy
+      });
+    }
     onShowToast(`تم تسجيل المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي بنجاح`, 'success');
     setQuickExpTitle('');
     setQuickExpAmount('');
+    setQuickExpAttachment(null);
   };
 
   const handleExportExpenseToSheets = async (exp: ExpenseItem) => {
@@ -284,9 +307,10 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         ? (lockedTill?.name || expChannel)
         : expChannel;
 
+    const finalExpDate = isAdmin ? (expDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
     const newExp: ExpenseItem = {
       id: `exp-${Date.now()}`,
-      date: isAdmin ? (expDate || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10),
+      date: finalExpDate,
       createdAtIso: new Date().toISOString(),
       title: expTitle.trim(),
       category: finalCategory,
@@ -295,10 +319,25 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       branchName: finalBranchName,
       paidFromChannel: finalChannel,
       recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات',
-      notes: expNotes.trim() || undefined
+      notes: expNotes.trim() || undefined,
+      attachmentImageUrl: expAttachment || undefined
     };
 
     onAddExpense(newExp);
+    if (expAttachment && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'مصروف تشغيلي',
+        title: `${newExp.title} (${newExp.category})`,
+        referenceNumber: newExp.id,
+        branchId: newExp.branchId,
+        branchName: newExp.branchName,
+        amountYER: newExp.amountYER,
+        date: finalExpDate,
+        imageDataUrl: expAttachment,
+        notes: newExp.paidFromChannel,
+        recordedBy: newExp.recordedBy
+      });
+    }
     onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي`, 'success');
     setShowAddExpenseModal(false);
 
@@ -306,6 +345,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     setExpTitle('');
     setExpAmount(5000);
     setExpNotes('');
+    setExpAttachment(null);
     setIsCustomExpBranch(false);
     setCustomExpBranch('');
     setIsCustomExpChannel(false);
@@ -587,6 +627,13 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   />
                 </div>
               </div>
+
+              <DocumentCaptureField
+                label="📷 تصوير فاتورة / سند المصروف (اختياري)"
+                imageUrl={quickExpAttachment}
+                onImageChange={(url) => setQuickExpAttachment(url)}
+                compact
+              />
 
               <div className="flex flex-col sm:flex-row items-center gap-2">
                 <button
@@ -1044,6 +1091,13 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
               )}
             </div>
           </div>
+
+          <DocumentCaptureField
+            label="📷 تصوير سند الصرف / فاتورة المصروف (اختياري)"
+            imageUrl={expAttachment}
+            onImageChange={(url) => setExpAttachment(url)}
+            compact
+          />
 
           <div className="flex gap-2 pt-2 border-t border-slate-800">
             <button

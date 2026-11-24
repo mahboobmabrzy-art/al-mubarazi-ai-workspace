@@ -215,7 +215,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                <h4 className="text-base font-black text-white">{center.name || 'صدى للبصريات والسمعيات'}</h4>
+                <h4 className="text-base font-black text-white">{center.name || 'المبرزي للبصريات والسمعيات'}</h4>
                 <p className="text-[11px] text-slate-300">{center.address || 'مركز الفحص والتجهيز الدقيق'}</p>
 
                 <div className="mt-3 pt-3 border-t border-slate-700/80 flex items-center justify-between text-xs">

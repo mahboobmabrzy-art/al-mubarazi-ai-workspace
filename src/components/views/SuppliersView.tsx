@@ -21,6 +21,7 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import {
   SupplierItem,
   SupplyInvoice,
@@ -33,7 +34,8 @@ import {
   CashTillItem,
   BankAccountItem,
   BranchItem,
-  PurchaseReferenceItem
+  PurchaseReferenceItem,
+  DocumentArchiveRecord
 } from '../../types';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
@@ -65,6 +67,7 @@ interface SuppliersViewProps {
   onSaveLabOrder?: (order: ExternalLabOrder) => void;
   onUpdateLabOrderStatus?: (orderId: string, newStatus: LabOrderStatus) => void;
   onOpenNewLabOrder?: () => void;
+  onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
   activeBranchName?: string;
@@ -93,6 +96,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onSaveLabOrder,
   onUpdateLabOrderStatus,
   onOpenNewLabOrder,
+  onArchiveDocument,
   onShowToast,
   onNavigateToSettings,
   activeBranchName
@@ -157,6 +161,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     branchPrimaryTill?.name || cashTills[0]?.name || 'صندوق كاشير المبيعات الرئيسي'
   );
   const [invNotes, setInvNotes] = useState('');
+  const [invAttachmentImage, setInvAttachmentImage] = useState<string | null>(null);
+  const [previewSupplyImage, setPreviewSupplyImage] = useState<string | null>(null);
 
   // Master Purchases Reference Table states (جدول أصناف المشتريات المرجعي - إضافة/تعديل/حذف للمدير فقط)
   const [refSearchTerm, setRefSearchTerm] = useState('');
@@ -279,7 +285,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       return { status: 'delivered', label: 'تم التسليم للعميل', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
     }
     if (order.expectedDeliveryDate < todayStr) {
-      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse font-black' };
+      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-500/15 text-rose-300 border-rose-500/35 font-bold' };
     }
     if (order.expectedDeliveryDate === todayStr) {
       return { status: 'due_today', label: '⏰ موعد التسليم اليوم!', color: 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold' };
@@ -357,12 +363,13 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     const remaining = Math.max(0, invTotalAmount - invPaidAmount);
     const invoiceNum = `SUP-INV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
 
+    const finalDate = isAdmin ? (invDate || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0];
     const newSupplyInv: SupplyInvoice = {
       id: `sup-inv-${Date.now()}`,
       invoiceNumber: invoiceNum,
       supplierId: sup.id,
       supplierName: sup.name,
-      date: isAdmin ? (invDate || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+      date: finalDate,
       itemsDescription: invItemsDesc.trim(),
       category: invCategory,
       totalAmountYER: invTotalAmount,
@@ -375,12 +382,29 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
           : invChannelName,
       branchName: resolvedBranchName || activeBranchName || center.shortName,
       notes: invNotes.trim() || undefined,
+      attachmentImageUrl: invAttachmentImage || undefined,
       createdAt: new Date().toLocaleString('ar-YE'),
       createdAtIso: new Date().toISOString()
     };
 
     if (onAddSupplyInvoice) {
       onAddSupplyInvoice(newSupplyInv);
+    }
+
+    if (invAttachmentImage && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'فاتورة مشتريات',
+        title: `فاتورة مشتريات (${invCategory}) - ${sup.name}`,
+        referenceNumber: invoiceNum,
+        branchId: effectiveBranchId,
+        branchName: resolvedBranchName || activeBranchName || center.shortName,
+        partyName: sup.name,
+        amountYER: invTotalAmount,
+        date: finalDate,
+        imageDataUrl: invAttachmentImage,
+        notes: invItemsDesc.trim().slice(0, 120),
+        recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات'
+      });
     }
 
     // Update supplier balance if remaining > 0
@@ -392,6 +416,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     setShowSupplyInvoiceModal(false);
     setInvItemsDesc('');
     setInvNotes('');
+    setInvAttachmentImage(null);
   };
 
   return (
@@ -493,11 +518,6 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             >
               <span>🔬</span>
               <span>الطلبيات الخارجية للموردين ({labOrders.length})</span>
-              {overdueCount > 0 && (
-                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold flex items-center justify-center animate-pulse">
-                  {overdueCount}
-                </span>
-              )}
             </button>
           </>
         )}
@@ -944,11 +964,22 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
-                  {inv.notes ? (
-                    <p className="text-xs text-slate-400">
-                      <strong>ملاحظات:</strong> {inv.notes}
-                    </p>
-                  ) : <span />}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {inv.notes && (
+                      <p className="text-xs text-slate-400">
+                        <strong>ملاحظات:</strong> {inv.notes}
+                      </p>
+                    )}
+                    {inv.attachmentImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewSupplyImage(inv.attachmentImageUrl!)}
+                        className="px-2.5 py-1 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[11px] font-bold cursor-pointer"
+                      >
+                        📷 معاينة صورة الفاتورة
+                      </button>
+                    )}
+                  </div>
 
                   {isAdmin && (
                     <button
@@ -1041,7 +1072,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                             {order.orderNumber}
                           </span>
                           {order.isUrgent && (
-                            <span className="text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full font-bold animate-pulse">
+                            <span className="text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full font-bold">
                               🔥 مستعجل VIP
                             </span>
                           )}
@@ -1384,6 +1415,13 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             />
           </div>
 
+          <DocumentCaptureField
+            label="📷 تصوير / إرفاق صورة فاتورة المورد (اختياري)"
+            imageUrl={invAttachmentImage}
+            onImageChange={(url) => setInvAttachmentImage(url)}
+            compact
+          />
+
           <div className="flex gap-2 pt-3 border-t border-slate-800">
             <button
               type="button"
@@ -1400,6 +1438,24 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Supply Invoice Attachment Lightbox */}
+      <Modal
+        isOpen={!!previewSupplyImage}
+        onClose={() => setPreviewSupplyImage(null)}
+        title="📷 صورة فاتورة المشتريات / التوريد"
+        maxWidth="lg"
+      >
+        {previewSupplyImage && (
+          <div className="flex items-center justify-center bg-slate-950 rounded-2xl border border-slate-800 p-2">
+            <img
+              src={previewSupplyImage}
+              alt="صورة فاتورة التوريد"
+              className="max-w-full max-h-[75vh] object-contain rounded-xl"
+            />
+          </div>
+        )}
       </Modal>
 
       {/* MODAL 3: RECORD SUPPLIER PAYMENT */}

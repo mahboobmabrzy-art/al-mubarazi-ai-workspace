@@ -18,7 +18,8 @@ export interface SyncQueueItem {
     | 'supply_invoice'
     | 'attendance'
     | 'eod_report'
-    | 'bank_deposit';
+    | 'bank_deposit'
+    | 'sales_return';
   action: 'create' | 'update' | 'delete';
   payload: any;
   timestamp: string;

@@ -156,7 +156,7 @@ export const ExportAccountingDataModal: React.FC<ExportAccountingDataModalProps>
         downloadCSV(`المصروفات_التشغيلية_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير ${filteredExpenses.length} سند صرف بنجاح إلى ملف Excel (CSV)`, 'success');
       } else if (exportType === 'combined') {
-        const csv = generateCombinedFinancialCSV(filteredInvoices, filteredExpenses, branchNameDisplay, dateRangeLabel);
+        const csv = generateCombinedFinancialCSV(filteredInvoices, filteredExpenses, branchNameDisplay, dateRangeLabel, liveCenter.name);
         downloadCSV(`التقرير_المالي_المحاسبي_الشامل_${systemTag}_${branchTag}_${timestamp}.csv`, csv);
         onShowToast(`تم تصدير التقرير المالي المجمع بنجاح إلى ملف Excel (CSV)`, 'success');
       } else if (exportType === 'erp_journal') {

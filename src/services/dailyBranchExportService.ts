@@ -273,7 +273,7 @@ export function exportDailyBranchToExcel(
 
   // 1. Summary Sheet
   const summaryRows = [
-    { 'البيان المحاسبي': 'اسم المركز', 'القيمة': center.name || 'صدى للبصريات والسمعيات', 'ملاحظات': center.city || 'صنعاء' },
+    { 'البيان المحاسبي': 'اسم المركز', 'القيمة': center.name || 'المبرزي للبصريات والسمعيات', 'ملاحظات': center.city || 'صنعاء' },
     { 'البيان المحاسبي': 'الفرع', 'القيمة': dataset.branchName, 'ملاحظات': `التاريخ: ${dateLabel}` },
     { 'البيان المحاسبي': 'إجمالي المبيعات (فواتير)', 'القيمة': dataset.summary.totalSalesYER, 'ملاحظات': `${dataset.invoices.length} فاتورة` },
     { 'البيان المحاسبي': 'المبالغ المحصلة من الفواتير', 'القيمة': dataset.summary.cashSalesYER, 'ملاحظات': 'نقداً وبنكياً' },
@@ -405,7 +405,10 @@ export function exportDailyBranchToExcel(
   );
 
   const safeBranch = dataset.branchName.replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, '_');
-  const filename = `Sada_Daily_${safeBranch}_${dateLabel}.xlsx`;
+  const safeCenter = (center.shortName || center.name || 'AlMubarazi')
+    .trim()
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, '_');
+  const filename = `${safeCenter}_Daily_${safeBranch}_${dateLabel}.xlsx`;
   XLSX.writeFile(wb, filename);
   return filename;
 }
@@ -428,7 +431,7 @@ export async function exportDailyBranchToGoogleSheets(
   await appendRowToSheet('حركة_اليوم_ملخص', [
     dataset.date,
     dataset.branchName,
-    center.shortName || 'صدى للبصريات',
+    center.shortName || center.name || 'المبرزي للبصريات',
     dataset.summary.totalSalesYER,
     dataset.summary.cashSalesYER,
     dataset.summary.creditRemainingYER,

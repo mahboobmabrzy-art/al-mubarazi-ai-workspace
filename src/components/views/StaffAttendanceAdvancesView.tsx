@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
   Clock,
@@ -38,6 +38,7 @@ import {
   InvoiceRecord
 } from '../../types';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import { openWhatsAppSafe } from '../../services/whatsappService';
 import {
   resolveEffectiveBranchId,
   resolveBranchStaff,
@@ -54,6 +55,7 @@ interface StaffAttendanceAdvancesViewProps {
   currentUserRole: UserRole;
   selectedBranchId?: string;
   invoices?: InvoiceRecord[];
+  initialSubTab?: 'staff_list' | 'attendance' | 'advances' | 'performance';
   onAddStaff: (s: StaffMember) => void;
   onUpdateStaff: (s: StaffMember) => void;
   onUpdateAttendance: (rec: StaffAttendanceRecord) => void;
@@ -76,6 +78,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   currentUserRole,
   selectedBranchId = 'all',
   invoices = [],
+  initialSubTab,
   onAddStaff,
   onUpdateStaff,
   onUpdateAttendance,
@@ -104,9 +107,17 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     ? advances.filter((a) => allowedAdvanceStaffIds.has(a.staffId))
     : advances;
 
-  const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances'>(
-    isAdmin ? 'attendance' : 'advances'
+  const [activeTab, setActiveTab] = useState<'staff_list' | 'attendance' | 'advances' | 'performance'>(
+    isAdmin ? initialSubTab || 'attendance' : 'advances'
   );
+  const [perfBranchFilter, setPerfBranchFilter] = useState<string>(selectedBranchId || 'all');
+  const [perfTierFilter, setPerfTierFilter] = useState<'all' | 'top' | 'improve'>('all');
+
+  useEffect(() => {
+    if (isAdmin && initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [isAdmin, initialSubTab]);
 
   useEffect(() => {
     if (!isAdmin && activeTab !== 'advances') {
@@ -459,11 +470,105 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     (s) => s.currentAdvanceBalanceYER > s.maxAdvanceLimitYER
   ).length;
 
+  const staffPerformanceList = useMemo(() => {
+    return staff
+      .filter((s) => {
+        const matchBranch = perfBranchFilter === 'all' || s.branchId === perfBranchFilter;
+        const matchSearch = !searchTerm.trim() || s.name.toLowerCase().includes(searchTerm.toLowerCase());
+        return matchBranch && matchSearch;
+      })
+      .map((s) => {
+        const memberAtt = attendance.filter((a) => a.staffId === s.id);
+        const presentDays = memberAtt.filter((a) => a.status === 'حاضر').length;
+        const lateDays = memberAtt.filter((a) => a.status === 'متأخر' || a.status === 'نصف دوام').length;
+        const absentDays = memberAtt.filter((a) => a.status === 'غائب').length;
+        const attendanceScore =
+          memberAtt.length === 0
+            ? 85
+            : Math.round(((presentDays + lateDays * 0.6) / memberAtt.length) * 100);
+
+        const branchInvs = invoices.filter((inv) => inv.branchId === s.branchId);
+        const branchSalesYER = branchInvs.reduce((sum, inv) => sum + (inv.totalYER || 0), 0);
+        const estimatedCommissionYER = getStaffCommissionAmount(s);
+        const salesActivityScore =
+          branchInvs.length >= 5 ? 95 : branchInvs.length >= 2 ? 84 : branchInvs.length >= 1 ? 74 : 62;
+
+        const advanceRatioPct =
+          s.maxAdvanceLimitYER > 0
+            ? Math.round((s.currentAdvanceBalanceYER / s.maxAdvanceLimitYER) * 100)
+            : 0;
+        const advanceDisciplineScore = advanceRatioPct > 100 ? 45 : advanceRatioPct >= 80 ? 72 : 100;
+
+        const overallScore = Math.min(
+          100,
+          Math.max(0, Math.round(attendanceScore * 0.45 + salesActivityScore * 0.35 + advanceDisciplineScore * 0.2))
+        );
+
+        let improvementTip = 'أداء متوازن ومتميز — يُنصح بتحفيزه أو إسناد مهام إرشادية له.';
+        let priorityLevel: 'top' | 'good' | 'improve' = 'top';
+        if (absentDays > 0 || lateDays > 1 || attendanceScore < 75) {
+          improvementTip = 'متابعة الالتزام بموعد بدء الوردية وتقليل التأخير لرفع درجة الانضباط.';
+          priorityLevel = 'improve';
+        } else if (advanceRatioPct >= 80) {
+          improvementTip = 'مراجعة جدول خصم السلف وتقييد السلف الإضافية حتى ينخفض الرصيد دون السقف.';
+          priorityLevel = 'improve';
+        } else if (branchInvs.length < 2) {
+          improvementTip = 'تنشيط عروض الفحص والعدسات الطبية المضغوطة لرفع مبيعات الفرع والعمولة.';
+          priorityLevel = 'good';
+        } else if (overallScore < 85) {
+          priorityLevel = 'good';
+        }
+
+        return {
+          member: s,
+          presentDays,
+          lateDays,
+          absentDays,
+          totalAttRecords: memberAtt.length,
+          attendanceScore,
+          branchInvoicesCount: branchInvs.length,
+          branchSalesYER,
+          estimatedCommissionYER,
+          advanceRatioPct,
+          overallScore,
+          improvementTip,
+          priorityLevel
+        };
+      })
+      .sort((a, b) => b.overallScore - a.overallScore);
+  }, [staff, attendance, invoices, perfBranchFilter, searchTerm]);
+
+  const filteredPerformanceList = useMemo(() => {
+    if (perfTierFilter === 'top') return staffPerformanceList.filter((item) => item.overallScore >= 85);
+    if (perfTierFilter === 'improve') return staffPerformanceList.filter((item) => item.overallScore < 85 || item.priorityLevel === 'improve');
+    return staffPerformanceList;
+  }, [staffPerformanceList, perfTierFilter]);
+
+  const handleSendCoachingWhatsApp = (item: (typeof staffPerformanceList)[number]) => {
+    const rawPhone = (item.member.phone || '').replace(/\D/g, '');
+    if (rawPhone.length < 7) {
+      onShowToast(`لا يوجد رقم هاتف صالح مسجل للموظف (${item.member.name})`, 'error');
+      return;
+    }
+    const targetPhone = rawPhone.startsWith('967') ? rawPhone : `967${rawPhone.replace(/^0+/, '')}`;
+    const centerName = center.shortName || center.name || 'المبرزي للبصريات';
+    const msg = `مرحباً ${item.member.name} 🌸
+تقرير متابعة الأداء من إدارة *${centerName}*:
+• مؤشر الأداء العام: *${item.overallScore}%*
+• التزام الحضور: ${item.attendanceScore}%
+• العمولة التقديرية المحتسبة: ${item.estimatedCommissionYER.toLocaleString()} ر.ي
+💡 *توصية التطوير:* ${item.improvementTip}
+
+نشكركم على جهودكم ونتطلع للأفضل دائماً 👓`;
+    openWhatsAppSafe(targetPhone, msg);
+    onShowToast(`تم تجهيز رسالة التوجيه والتحفيز لـ ${item.member.name}`, 'success');
+  };
+
   return (
     <div className="space-y-4">
       {/* Top Segmented Tabs */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className={`grid ${isAdmin ? 'grid-cols-3' : 'grid-cols-1'} gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto`}>
+        <div className={`grid ${isAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1'} gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto`}>
           {isAdmin && (
             <button
               onClick={() => setActiveTab('attendance')}
@@ -474,6 +579,19 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               }`}
             >
               <span>الحضور والدوام اليوم ({presentCount}/{staff.length})</span>
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('performance')}
+              className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
+                activeTab === 'performance'
+                  ? 'bg-indigo-600 text-white shadow-md'
+                  : 'text-slate-400 hover:text-white bg-slate-950/60'
+              }`}
+            >
+              <span>🏆 لوحة تحسين الأداء ({staff.length})</span>
             </button>
           )}
 
@@ -998,7 +1116,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                     </div>
                     <div className="flex justify-between font-mono">
                       <span>رصيد السلف الحالي:</span>
-                      <span className={`font-bold ${hasExceeded ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`}>
+                      <span className={`font-bold ${hasExceeded ? 'text-rose-400' : 'text-amber-400'}`}>
                         {s.currentAdvanceBalanceYER.toLocaleString()} ر.ي
                         {hasExceeded && ' (تجاوز السقف!)'}
                       </span>
@@ -1072,6 +1190,251 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* 4. Tab: Employee Performance Enhancement Board (لوحة الموظفين لتحسين الأداء - Admin Only) */}
+      {isAdmin && activeTab === 'performance' && (
+        <div className="space-y-4">
+          {/* Controls & Filters */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-bold text-xs">📍 الفرع:</span>
+                <select
+                  value={perfBranchFilter}
+                  onChange={(e) => setPerfBranchFilter(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white text-xs font-bold focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="all">كافة الفروع</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px] font-bold">
+                {[
+                  { id: 'all', label: `الكل (${staffPerformanceList.length})` },
+                  { id: 'top', label: `🌟 متميزون (${staffPerformanceList.filter((i) => i.overallScore >= 85).length})` },
+                  { id: 'improve', label: `📈 خطة تحسين (${staffPerformanceList.filter((i) => i.overallScore < 85 || i.priorityLevel === 'improve').length})` }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setPerfTierFilter(f.id as 'all' | 'top' | 'improve')}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      perfTierFilter === f.id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="relative w-full md:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="بحث باسم الموظف..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl pr-8 pl-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Performance Summary KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-3 space-y-1">
+              <span className="text-[11px] text-emerald-300 font-bold block">🏆 أعلى مؤشر أداء</span>
+              <span className="text-sm font-black text-white block truncate">
+                {staffPerformanceList[0]?.member.name || '—'}
+              </span>
+              <span className="text-xs font-mono font-bold text-emerald-400">
+                {staffPerformanceList[0] ? `${staffPerformanceList[0].overallScore}%` : '—'}
+              </span>
+            </div>
+
+            <div className="bg-slate-900/90 border border-sky-500/30 rounded-2xl p-3 space-y-1">
+              <span className="text-[11px] text-sky-300 font-bold block">📅 متوسط انضباط الحضور</span>
+              <span className="text-xl font-black text-sky-400 font-mono">
+                {staffPerformanceList.length > 0
+                  ? `${Math.round(
+                      staffPerformanceList.reduce((sum, i) => sum + i.attendanceScore, 0) /
+                        staffPerformanceList.length
+                    )}%`
+                  : '0%'}
+              </span>
+              <span className="text-[10px] text-slate-400 block">بناءً على سجل الحضور الفعلي</span>
+            </div>
+
+            <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-3 space-y-1">
+              <span className="text-[11px] text-amber-300 font-bold block">📈 بحاجة لخطة تحسين</span>
+              <span className="text-xl font-black text-amber-400 font-mono">
+                {staffPerformanceList.filter((i) => i.overallScore < 85 || i.priorityLevel === 'improve').length}
+              </span>
+              <span className="text-[10px] text-slate-400 block">متابعة حضور أو سلف أو مبيعات</span>
+            </div>
+
+            <div className="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-3 space-y-1">
+              <span className="text-[11px] text-indigo-300 font-bold block">💰 إجمالي العمولات المحتسبة</span>
+              <span className="text-base sm:text-lg font-black text-indigo-300 font-mono">
+                {staffPerformanceList
+                  .reduce((sum, i) => sum + i.estimatedCommissionYER, 0)
+                  .toLocaleString()}{' '}
+                ر.ي
+              </span>
+              <span className="text-[10px] text-slate-400 block">حوافز المبيعات الآلية للطاقم</span>
+            </div>
+          </div>
+
+          {/* Employee Performance Cards */}
+          {filteredPerformanceList.length === 0 ? (
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-xs font-bold">
+              لا توجد بيانات موظفين مطابقة للفلتر المحدد.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {filteredPerformanceList.map((item, idx) => {
+                const s = item.member;
+                const scoreBarColor =
+                  item.overallScore >= 85
+                    ? 'bg-emerald-500'
+                    : item.overallScore >= 70
+                    ? 'bg-sky-500'
+                    : 'bg-amber-500';
+                const tierBadge =
+                  item.overallScore >= 85
+                    ? { label: '🌟 متميز', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' }
+                    : item.overallScore >= 70
+                    ? { label: '✅ جيد جداً', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' }
+                    : { label: '📈 يحتاج متابعة', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' };
+
+                return (
+                  <div
+                    key={s.id}
+                    className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 text-right shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
+                            #{idx + 1}
+                          </span>
+                          <h4 className="font-black text-white text-sm truncate">{s.name}</h4>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                          {s.profession || s.roleLabel} · {s.branchName}
+                        </p>
+                      </div>
+
+                      <span className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold shrink-0 ${tierBadge.cls}`}>
+                        {tierBadge.label}
+                      </span>
+                    </div>
+
+                    {/* Score Progress Bar */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-400 font-semibold">مؤشر الأداء العام:</span>
+                        <span className="font-mono font-black text-white">{item.overallScore}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all ${scoreBarColor}`}
+                          style={{ width: `${item.overallScore}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* 3 Performance Metrics Tiles */}
+                    <div className="grid grid-cols-3 gap-2 text-[11px]">
+                      <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2 text-center">
+                        <span className="text-slate-400 block text-[10px]">التزام الحضور</span>
+                        <span className="font-mono font-black text-sky-300">{item.attendanceScore}%</span>
+                        <span className="block text-[9.5px] text-slate-500">
+                          حاضر {item.presentDays} · تأخير {item.lateDays}
+                        </span>
+                      </div>
+
+                      <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2 text-center">
+                        <span className="text-slate-400 block text-[10px]">العمولة المحتسبة</span>
+                        <span className="font-mono font-black text-emerald-400">
+                          {item.estimatedCommissionYER.toLocaleString()}
+                        </span>
+                        <span className="block text-[9.5px] text-slate-500">
+                          {item.branchInvoicesCount} فواتير بالفرع
+                        </span>
+                      </div>
+
+                      <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-2 text-center">
+                        <span className="text-slate-400 block text-[10px]">استغلال السلف</span>
+                        <span
+                          className={`font-mono font-black ${
+                            item.advanceRatioPct >= 80 ? 'text-rose-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {item.advanceRatioPct}%
+                        </span>
+                        <span className="block text-[9.5px] text-slate-500">من السقف المعتمد</span>
+                      </div>
+                    </div>
+
+                    {/* Actionable Improvement Recommendation */}
+                    <div className="p-2.5 rounded-xl bg-indigo-950/30 border border-indigo-500/25 text-xs text-indigo-100 leading-relaxed">
+                      <span className="font-bold text-indigo-300">💡 خطة التحسين والتوجيه: </span>
+                      <span>{item.improvementTip}</span>
+                    </div>
+
+                    {/* Quick Manager Actions */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                      <button
+                        type="button"
+                        onClick={() => handleSendCoachingWhatsApp(item)}
+                        className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-emerald-200 text-xs font-bold transition cursor-pointer active:scale-95"
+                      >
+                        📲 توجيه / تحفيز واتساب
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStaff(s);
+                          setSName(s.name);
+                          setSProfession(s.profession || s.roleLabel || 'أخصائي بصريات وفاحص نظر');
+                          setSHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
+                          setSCommissionPercentage(
+                            s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5) ?? 5
+                          );
+                          setSRole(s.role);
+                          setSBranchId(s.branchId);
+                          setSPhone(s.phone);
+                          setSEmail(s.email || '');
+                          setSSalary(s.salaryYER);
+                          setSBaseSalary(s.baseSalaryYER || s.salaryYER);
+                          setSAllowances(s.allowancesYER || 0);
+                          setSDeductions(s.deductionsYER || 0);
+                          setSManagerName(s.supervisorManagerName || center.name || 'الإدارة العامة');
+                          setSShift(s.shift);
+                          setSHours(s.workingHours);
+                          setSMaxLimit(s.maxAdvanceLimitYER);
+                          setSCommissionType('percentage');
+                          setSCommissionValue(s.commissionPercentage ?? 5);
+                        }}
+                        className="py-1.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-bold transition cursor-pointer active:scale-95"
+                      >
+                        ✏️ ضبط النسبة / الحافز
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

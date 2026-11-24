@@ -400,7 +400,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    const brandSlug = (center.shortName || center.name || 'صدى').replace(/\s+/g, '_');
+    const brandSlug = (center.shortName || center.name || 'المبرزي').replace(/\s+/g, '_');
     link.setAttribute('download', `كشف_مطالبات_التأمين_${brandSlug}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
@@ -1529,7 +1529,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               <div className="border-b-2 border-slate-900 pb-4 mb-4 flex items-center justify-between">
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-                    {center.name || 'صدى للبصريات والسمعيات'}
+                    {center.name || 'المبرزي للبصريات والسمعيات'}
                   </h1>
                   <p className="text-xs text-slate-700 font-semibold mt-0.5">
                     المركز المتخصص الأول لفحص وتجهيز النظارات الطبية والسماعات الرقمية

@@ -17,23 +17,9 @@ declare global {
   }
 }
 
-// Track entry module execution and clean up lingering Service Workers silently
+// Track entry module execution without blocking React mount with redundant SW/cache sweeps
 if (typeof window !== 'undefined') {
   window.__SADA_BOOT_STAGE__ = 'main-executing';
-  try {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => false))))
-        .catch(() => {});
-    }
-    if ('caches' in window) {
-      window.caches
-        .keys()
-        .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false))))
-        .catch(() => {});
-    }
-  } catch {}
 
   window.addEventListener('vite:preloadError', (event) => {
     event.preventDefault();

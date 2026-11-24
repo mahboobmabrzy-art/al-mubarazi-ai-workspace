@@ -43,7 +43,7 @@ const CHANNEL_TABS: { id: StaffChatChannel | 'all'; label: string }[] = [
   { id: 'branch', label: '💬 الفروع' },
   { id: 'instructions', label: '📢 التعليمات' },
   { id: 'frames_inquiry', label: '👓📷 الإطارات' },
-  { id: 'bot', label: '🤖 بوت صدى' }
+  { id: 'bot', label: '🤖 البوت الذكي' }
 ];
 
 const QUICK_BOT_PROMPTS = [
@@ -255,7 +255,7 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
       const replyText = generateBotResponse(cleanText);
       const botReply: StaffChatReply = {
         id: `rep-bot-${Date.now() + 1}`,
-        senderName: `🤖 بوت ${center.shortName || 'صدى'} التفاعلي`,
+        senderName: `🤖 بوت ${center.shortName || center.name || 'المبرزي'} التفاعلي`,
         statusBadge: '🤖 رد تلقائي',
         text: replyText,
         createdAt: nowTime
@@ -305,16 +305,16 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
     >
       <div className="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
         {/* Sticky Top Header with Back & Close */}
-        <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md border-b border-slate-800 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md border-b border-slate-800 px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold border border-slate-700 cursor-pointer active:scale-95 shrink-0"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold border border-slate-700 cursor-pointer active:scale-95 shrink-0"
             >
               ← رجوع
             </button>
-            <div className="w-8 h-8 rounded-xl overflow-hidden border border-sky-500/40 shrink-0 bg-slate-950">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl overflow-hidden border border-sky-500/40 shrink-0 bg-slate-950">
               <img
                 src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
                 alt={center.name}
@@ -322,12 +322,12 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
                 referrerPolicy="no-referrer"
               />
             </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black text-white truncate">
-                💬 دردشة الموظفين وبوت {center.shortName || 'صدى'}
+            <div className="min-w-0 flex-1">
+              <h3 className="text-xs sm:text-base font-black text-white truncate">
+                💬 دردشة الموظفين وبوت {center.shortName || center.name || 'المبرزي'}
               </h3>
               <p className="text-[10px] text-slate-400 truncate">
-                تبادل الآراء، تعليمات الإدارة، وتصوير الإطارات للاستعلام الفوري بين الفروع
+                تبادل الآراء، تعليمات الإدارة، وتصوير الإطارات بين الفروع
               </p>
             </div>
           </div>
@@ -563,22 +563,23 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <select
               value={composerCategory}
               onChange={(e) => setComposerCategory(e.target.value as StaffChatCategory)}
-              className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white font-bold focus:outline-none focus:border-sky-500"
+              className="w-full sm:w-auto min-w-0 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white font-bold focus:outline-none focus:border-sky-500"
             >
               <option value="opinion">💬 رأي / تنسيق بين الفروع</option>
               <option value="instruction">📢 تعليمة إدارية وتوجيه</option>
               <option value="frame_inquiry">👓 استفسار توفر إطار بالصورة</option>
-              <option value="bot_reply">🤖 سؤال مباشر لبوت صدى</option>
+              <option value="bot_reply">🤖 سؤال مباشر لبوت {center.shortName || 'المركز'}</option>
             </select>
 
             <input
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              capture="environment"
               onChange={handleImagePick}
               className="hidden"
             />
@@ -586,30 +587,30 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
               type="button"
               disabled={isCompressing}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-300 text-xs font-bold cursor-pointer active:scale-95"
+              className="w-full sm:w-auto px-3 py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-300 text-xs font-bold cursor-pointer active:scale-95 text-center"
               title="تصوير إطار أو اختيار صورة من المعرض"
             >
               {isCompressing ? '⏳ جاري المعالجة...' : '📷 إرفاق صورة إطار'}
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
             <input
               type="text"
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
               placeholder={
                 composerCategory === 'bot_reply'
-                  ? 'اسأل بوت صدى: كم مبيعات اليوم؟ ما رصيد الصندوق؟...'
+                  ? `اسأل بوت ${center.shortName || 'المركز'}: كم مبيعات اليوم؟...`
                   : composerCategory === 'frame_inquiry'
-                  ? 'اكتب رقم الموديل أو السؤال عن توفر الإطار بالفروع...'
+                  ? 'رقم الموديل أو الاستفسار بالفروع...'
                   : 'اكتب رسالتك أو تعليمات العمل هنا...'
               }
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-2xl px-3 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
             <button
               type="submit"
-              className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-black text-xs sm:text-sm shadow-lg cursor-pointer active:scale-95 shrink-0"
+              className="px-3 sm:px-4 py-2.5 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-black text-xs sm:text-sm shadow-lg cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
             >
               إرسال 📤
             </button>

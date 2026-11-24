@@ -22,7 +22,8 @@ import {
   ExpenseItem,
   StaffAdvanceRecord,
   SupplyInvoice,
-  EndOfDayReport
+  EndOfDayReport,
+  SalesReturnRecord
 } from '../types';
 import { SyncQueueItem, syncQueueService } from './syncQueueService';
 import { fetchWithTimeout } from './networkResilienceService';
@@ -523,6 +524,24 @@ export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
         p.notes || ''
       ]);
 
+    case 'sales_return':
+      return await appendRowToSheet('مردودات_المبيعات', [
+        p.returnNumber || p.id || '',
+        p.createdAt || new Date().toISOString().slice(0, 16).replace('T', ' '),
+        p.originalInvoiceNumber || '',
+        p.customerName || '',
+        p.branchName || '',
+        p.returnAmountYER || 0,
+        p.currency || 'YER',
+        p.returnAmountInCurrency || p.returnAmountYER || 0,
+        p.refundChannelType === 'حساب_مصرفي'
+          ? `${p.bankAccountName || 'مصرف'} (${p.bankReferenceNumber || ''})`
+          : (p.cashTillName || 'صندوق الفرع'),
+        p.reason || '',
+        p.recordedBy || '',
+        p.approvedBy || ''
+      ]);
+
     default:
       return true;
   }
@@ -532,7 +551,7 @@ export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
  * تصدير فوري ومباشر لعنصر محدد إلى Google Sheets مع ضمان النسخ والتسجيل
  */
 export async function exportImmediateToGoogleSheets(
-  entity: 'invoice' | 'receipt' | 'expense' | 'supply_invoice' | 'staff' | 'advance' | 'eod_report',
+  entity: 'invoice' | 'receipt' | 'expense' | 'supply_invoice' | 'staff' | 'advance' | 'eod_report' | 'sales_return',
   data: any
 ): Promise<{ success: boolean; message: string; method: 'api' | 'clipboard' }> {
   try {
@@ -636,7 +655,30 @@ export async function exportImmediateToGoogleSheets(
           data.depositChannelName || '',
           data.depositReferenceNumber || '',
           data.depositorName || '',
-          data.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
+          data.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار',
+          data.salesReturnsYER || 0,
+          data.netCashFlowSAR || 0,
+          data.netCashFlowUSD || 0,
+          data.advancesPaidYER || 0,
+          data.supplyPurchasesYER || 0
+        ];
+      } else if (entity === 'sales_return') {
+        sheetName = 'مردودات_المبيعات';
+        rowValues = [
+          data.returnNumber || data.id || '',
+          data.createdAt || new Date().toISOString().slice(0, 16).replace('T', ' '),
+          data.originalInvoiceNumber || '',
+          data.customerName || '',
+          data.branchName || '',
+          data.returnAmountYER || 0,
+          data.currency || 'YER',
+          data.returnAmountInCurrency || data.returnAmountYER || 0,
+          data.refundChannelType === 'حساب_مصرفي'
+            ? `${data.bankAccountName || 'مصرف'} (${data.bankReferenceNumber || ''})`
+            : (data.cashTillName || 'صندوق الفرع'),
+          data.reason || '',
+          data.recordedBy || '',
+          data.approvedBy || ''
         ];
       }
 
@@ -760,6 +802,7 @@ export async function exportShiftClosureToGoogleSheets(payload: {
   expenses: ExpenseItem[];
   advances: StaffAdvanceRecord[];
   supplyInvoices: SupplyInvoice[];
+  salesReturns?: SalesReturnRecord[];
   eodReport: EndOfDayReport;
 }): Promise<{
   syncedToApi: boolean;
@@ -769,12 +812,13 @@ export async function exportShiftClosureToGoogleSheets(payload: {
     expenses: number;
     advances: number;
     supplyInvoices: number;
+    salesReturns: number;
     total: number;
   };
   queuedCount: number;
   message: string;
 }> {
-  const { invoices, receipts, expenses, advances, supplyInvoices, eodReport } = payload;
+  const { invoices, receipts, expenses, advances, supplyInvoices, salesReturns = [], eodReport } = payload;
   const token = await getAccessToken();
 
   let syncedInvoices = 0;
@@ -782,6 +826,7 @@ export async function exportShiftClosureToGoogleSheets(payload: {
   let syncedExpenses = 0;
   let syncedAdvances = 0;
   let syncedSupplies = 0;
+  let syncedReturns = 0;
   let queuedCount = 0;
 
   const tryPushOrQueue = async (
@@ -902,6 +947,31 @@ export async function exportShiftClosureToGoogleSheets(payload: {
     if (ok) syncedSupplies++;
   }
 
+  for (const ret of salesReturns) {
+    const ok = await tryPushOrQueue(
+      'sales_return',
+      'مردودات_المبيعات',
+      [
+        ret.returnNumber || ret.id,
+        ret.createdAt || eodReport.date,
+        ret.originalInvoiceNumber || '',
+        ret.customerName || '',
+        ret.branchName || eodReport.branchName,
+        ret.returnAmountYER || 0,
+        ret.currency || 'YER',
+        ret.returnAmountInCurrency || ret.returnAmountYER || 0,
+        ret.refundChannelType === 'حساب_مصرفي'
+          ? `${ret.bankAccountName || 'مصرف'} (${ret.bankReferenceNumber || ''})`
+          : (ret.cashTillName || `صندوق ${ret.branchName || eodReport.branchName}`),
+        ret.reason || '',
+        ret.recordedBy || eodReport.cashierName,
+        ret.approvedBy || ''
+      ],
+      ret
+    );
+    if (ok) syncedReturns++;
+  }
+
   const eodOk = await tryPushOrQueue(
     'eod_report',
     'إغلاق_نهاية_الدوام',
@@ -923,7 +993,12 @@ export async function exportShiftClosureToGoogleSheets(payload: {
       eodReport.depositChannelName || '',
       eodReport.depositReferenceNumber || '',
       eodReport.depositorName || '',
-      eodReport.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
+      eodReport.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار',
+      eodReport.salesReturnsYER || 0,
+      eodReport.netCashFlowSAR || 0,
+      eodReport.netCashFlowUSD || 0,
+      eodReport.advancesPaidYER || 0,
+      eodReport.supplyPurchasesYER || 0
     ],
     eodReport
   );
@@ -955,8 +1030,8 @@ export async function exportShiftClosureToGoogleSheets(payload: {
     );
   }
 
-  const syncedRows = syncedInvoices + syncedReceipts + syncedExpenses + syncedAdvances + syncedSupplies;
-  const totalMovements = invoices.length + receipts.length + expenses.length + advances.length + supplyInvoices.length;
+  const syncedRows = syncedInvoices + syncedReceipts + syncedExpenses + syncedAdvances + syncedSupplies + syncedReturns;
+  const totalMovements = invoices.length + receipts.length + expenses.length + advances.length + supplyInvoices.length + salesReturns.length;
   const syncedToApi = Boolean(token) && eodOk && queuedCount === 0;
 
   return {
@@ -967,6 +1042,7 @@ export async function exportShiftClosureToGoogleSheets(payload: {
       expenses: expenses.length,
       advances: advances.length,
       supplyInvoices: supplyInvoices.length,
+      salesReturns: salesReturns.length,
       total: totalMovements
     },
     queuedCount,

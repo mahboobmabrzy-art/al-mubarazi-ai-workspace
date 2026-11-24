@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { NumericInput } from '../ui/NumericInput';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import {
   InvoiceRecord,
   ReceiptVoucher,
@@ -11,7 +12,11 @@ import {
   BankAccountItem,
   BankDepositConfirmation,
   AuthUserSession,
-  EndOfDayReport
+  EndOfDayReport,
+  SalesReturnRecord,
+  DocumentArchiveRecord,
+  CurrencyConfig,
+  CenterInfo
 } from '../../types';
 import { storageService } from '../../services/storageService';
 import { normalizeRole } from '../../services/securityService';
@@ -33,14 +38,18 @@ interface EndOfDayReportModalProps {
   receipts: ReceiptVoucher[];
   expenses: ExpenseItem[];
   supplyInvoices: SupplyInvoice[];
+  salesReturns?: SalesReturnRecord[];
   advances?: StaffAdvanceRecord[];
   cashTills?: CashTillItem[];
   bankAccounts?: BankAccountItem[];
   branches: BranchItem[];
+  currencies?: CurrencyConfig[];
   shiftCutoffAt?: string | null;
   onShiftClosed?: (closedAtIso: string) => void;
   onAddBankDeposit?: (dep: BankDepositConfirmation) => void;
+  onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  center?: CenterInfo;
 }
 
 export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
@@ -51,14 +60,18 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   receipts,
   expenses,
   supplyInvoices,
+  salesReturns = [],
   advances = [],
   cashTills = [],
   bankAccounts = [],
   branches,
+  currencies,
   shiftCutoffAt = null,
   onShiftClosed,
   onAddBankDeposit,
-  onShowToast
+  onArchiveDocument,
+  onShowToast,
+  center
 }) => {
   const todayStr = getTodayIsoDate();
   const [reportDate, setReportDate] = useState<string>(todayStr);
@@ -73,6 +86,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   const [depositBankAccountId, setDepositBankAccountId] = useState<string>(bankAccounts[0]?.id || '');
   const [depositReferenceNumber, setDepositReferenceNumber] = useState<string>('');
   const [depositorName, setDepositorName] = useState<string>(currentSession.name || '');
+  const [depositAttachmentUrl, setDepositAttachmentUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [savedReport, setSavedReport] = useState<EndOfDayReport | null>(null);
   const [closureMeta, setClosureMeta] = useState<{
@@ -82,6 +96,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     expenses: number;
     advances: number;
     supplyInvoices: number;
+    salesReturns: number;
     syncedToApi: boolean;
   } | null>(null);
 
@@ -104,6 +119,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     setClosureMeta(null);
     setDepositReferenceNumber('');
     setDepositorName(currentSession.name || '');
+    setDepositAttachmentUrl(null);
     if (!depositBankAccountId && bankAccounts.length > 0) {
       setDepositBankAccountId(bankAccounts[0].id);
     }
@@ -219,10 +235,34 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     return filteredSupplies.reduce((sum, s) => sum + (s.remainingAmountYER || 0), 0);
   }, [filteredSupplies]);
 
-  // Net Cash Inflow/Outflow for the Drawer today
+  const filteredSalesReturns = useMemo(() => {
+    return salesReturns.filter((ret) => {
+      if (!matchShiftOrDate(ret, ret.createdAt)) return false;
+      return selectedBranchId === 'all' || ret.branchId === selectedBranchId;
+    });
+  }, [salesReturns, reportDate, selectedBranchId, shiftCutoffAt, isBranchRestricted]);
+
+  const salesReturnsYER = useMemo(() => {
+    return filteredSalesReturns.reduce((sum, r) => sum + (r.returnAmountYER || 0), 0);
+  }, [filteredSalesReturns]);
+
+  const salesReturnsCashYER = useMemo(() => {
+    return filteredSalesReturns
+      .filter((r) => r.refundChannelType === 'صندوق_نقدي')
+      .reduce((sum, r) => sum + (r.returnAmountYER || 0), 0);
+  }, [filteredSalesReturns]);
+
+  // Net Cash Inflow/Outflow for the Drawer today (YER & Multi-Currency Equivalents SAR / USD)
   // Inflows: Cash from invoices + Receipts collected
-  // Outflows: Operational expenses + Staff personal advances paid from cash
-  const netCashFlowYER = (cashSalesYER + receiptsCollectedYER) - expensesPaidYER - advancesPaidYER;
+  // Outflows: Operational expenses + Staff personal advances + Cash sales returns
+  const netCashFlowYER =
+    (cashSalesYER + receiptsCollectedYER) - expensesPaidYER - advancesPaidYER - salesReturnsCashYER;
+
+  const activeCurrencies = currencies && currencies.length > 0 ? currencies : storageService.getCurrencySettings();
+  const sarRate = activeCurrencies.find((c) => c.code === 'SAR')?.rateToYER || 140;
+  const usdRate = activeCurrencies.find((c) => c.code === 'USD')?.rateToYER || 535;
+  const netCashFlowSAR = sarRate > 0 ? Number((netCashFlowYER / sarRate).toFixed(2)) : 0;
+  const netCashFlowUSD = usdRate > 0 ? Number((netCashFlowYER / usdRate).toFixed(2)) : 0;
 
   // Expected Cash Drawer Balance = Opening + Net Cash Flow
   const expectedDrawerCashYER = openingBalanceYER + netCashFlowYER;
@@ -283,7 +323,14 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       expensesCount: filteredExpenses.length,
       advancesPaidYER,
       advancesCount: filteredAdvances.length,
+      salesReturnsYER,
+      salesReturnsCashYER,
+      salesReturnsCount: filteredSalesReturns.length,
       netCashFlowYER,
+      netCashFlowSAR,
+      netCashFlowUSD,
+      sarExchangeRate: sarRate,
+      usdExchangeRate: usdRate,
       supplyPurchasesYER,
       supplyPaidYER,
       supplyRemainingDueYER,
@@ -321,9 +368,26 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       amountYER: effectiveActualCash,
       depositorName: depositorName.trim(),
       status: 'بانتظار التأكيد',
-      notes: `إخلاء عهدة نهاية الوردية (${reportNum}) - ${branchNameDisplay}`
+      notes: `إخلاء عهدة نهاية الوردية (${reportNum}) - ${branchNameDisplay}`,
+      attachmentImageUrl: depositAttachmentUrl || undefined
     };
     onAddBankDeposit?.(custodyDeposit);
+
+    if (depositAttachmentUrl && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'سند إيداع بنكي',
+        title: `سند إخلاء عهدة نهاية الدوام (${reportNum})`,
+        referenceNumber: depositReferenceNumber.trim(),
+        branchId: selectedBranchId,
+        branchName: branchNameDisplay,
+        partyName: depositorName.trim(),
+        amountYER: effectiveActualCash,
+        date: reportDate,
+        imageDataUrl: depositAttachmentUrl,
+        notes: resolvedChannelName,
+        recordedBy: currentSession.name
+      });
+    }
 
     // Save locally and to Cloud Firestore before batch Google Sheets push
     storageService.addEndOfDayReport(report);
@@ -337,12 +401,14 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
         expenses: filteredExpenses.length,
         advances: filteredAdvances.length,
         supplyInvoices: filteredSupplies.length,
+        salesReturns: filteredSalesReturns.length,
         total:
           filteredInvoices.length +
           filteredReceipts.length +
           filteredExpenses.length +
           filteredAdvances.length +
-          filteredSupplies.length
+          filteredSupplies.length +
+          filteredSalesReturns.length
       },
       queuedCount: 0,
       message: 'تم إغلاق الدوام وحفظ التقرير بنجاح'
@@ -355,6 +421,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
         expenses: filteredExpenses,
         advances: filteredAdvances,
         supplyInvoices: filteredSupplies,
+        salesReturns: filteredSalesReturns,
         eodReport: report
       });
       report.syncedToGoogleSheets = closureRes.syncedToApi;
@@ -378,6 +445,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       expenses: closureRes.exportedCounts.expenses,
       advances: closureRes.exportedCounts.advances,
       supplyInvoices: closureRes.exportedCounts.supplyInvoices,
+      salesReturns: closureRes.exportedCounts.salesReturns || 0,
       syncedToApi: closureRes.syncedToApi
     });
     setSavedReport(report);
@@ -387,7 +455,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 
   // WhatsApp Share Handler
   const handleShareWhatsApp = () => {
-    const liveCenter = storageService.getCenterInfo();
+    const liveCenter = center || storageService.getCenterInfo();
     const waTarget = (liveCenter.whatsapp || liveCenter.phone || '').replace(/\D/g, '');
     if (!waTarget) {
       onShowToast('يرجى إدخال رقم الواتساب أو الهاتف في الإعدادات المركزية أولاً', 'error');
@@ -409,11 +477,13 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
 • مبيعات الأقساط: ${installmentsSalesYER.toLocaleString()} ر.ي
 
 ━━━━━━━━━━━━━━━━━
-💰 *المقبوضات والمصروفات والسلف:*
+💰 *المقبوضات والمصروفات والمردودات والسلف:*
 • سندات القبض المحصلة: ${receiptsCollectedYER.toLocaleString()} ر.ي (${filteredReceipts.length} سند)
 • المصروفات التشغيلية: ${expensesPaidYER.toLocaleString()} ر.ي (${filteredExpenses.length} بند)
+• مردودات المبيعات: ${salesReturnsYER.toLocaleString()} ر.ي (نقدي: ${salesReturnsCashYER.toLocaleString()} ر.ي | ${filteredSalesReturns.length} فاتورة مردود)
 • السلف الشخصية للموظفين: ${advancesPaidYER.toLocaleString()} ر.ي (${filteredAdvances.length} سلفة)
-• صافي التدفق النقدي للوردية: ${netCashFlowYER.toLocaleString()} ر.ي
+• صافي النقدية (ر.ي): ${netCashFlowYER.toLocaleString()} ر.ي
+• المعادل متعدد العملات: ${netCashFlowSAR.toLocaleString()} ر.س | ${netCashFlowUSD.toLocaleString()} $
 
 ━━━━━━━━━━━━━━━━━
 🚚 *المشتريات والتزامات الموردين:*
@@ -463,9 +533,16 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
             <span>← رجوع</span>
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="text-base">🌙</span>
-            <h3 className="text-sm font-black text-white">إغلاق وترحيل نهاية الدوام اليومي</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base shrink-0">🌙</span>
+            <div className="min-w-0 text-center">
+              <h3 className="text-sm font-black text-white truncate">إغلاق وترحيل نهاية الدوام اليومي</h3>
+              {center?.name && (
+                <p className="text-[10px] text-sky-300 font-bold truncate">
+                  {center.shortName || center.name} {center.phone ? `• ${center.phone}` : ''}
+                </p>
+              )}
+            </div>
           </div>
 
           <button
@@ -578,11 +655,11 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                 <span>2. المقبوضات والمصروفات والسلف وصافي التدفق:</span>
               </span>
               <span className="text-[10px] font-mono text-slate-400">
-                قبض: {filteredReceipts.length} • مصروف: {filteredExpenses.length} • سلف: {filteredAdvances.length}
+                قبض: {filteredReceipts.length} • مصروف: {filteredExpenses.length} • مردود: {filteredSalesReturns.length} • سلف: {filteredAdvances.length}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
               <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
                 <span className="text-[10px] text-slate-400 block">سندات القبض المحصلة</span>
                 <span className="text-xs font-mono font-black text-emerald-400">
@@ -597,6 +674,13 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                 </span>
               </div>
 
+              <div className="p-2 bg-slate-900 rounded-xl border border-rose-500/30">
+                <span className="text-[10px] text-rose-300 block">↩️ مردودات المبيعات</span>
+                <span className="text-xs font-mono font-black text-rose-400">
+                  -{salesReturnsYER.toLocaleString()} ر.ي
+                </span>
+              </div>
+
               <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
                 <span className="text-[10px] text-slate-400 block">سلف الموظفين</span>
                 <span className="text-xs font-mono font-black text-amber-400">
@@ -604,11 +688,26 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                 </span>
               </div>
 
-              <div className="p-2 bg-slate-900 rounded-xl border border-slate-800">
+              <div className="p-2 bg-slate-900 rounded-xl border border-slate-800 col-span-2 sm:col-span-1">
                 <span className="text-[10px] text-slate-400 block">صافي التدفق للوردية</span>
                 <span className={`text-xs font-mono font-black ${netCashFlowYER >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {netCashFlowYER.toLocaleString()} ر.ي
                 </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center p-2 bg-slate-900/90 rounded-xl border border-sky-500/25">
+              <div>
+                <span className="text-[10px] text-slate-400 block">صافي النقدية (ر.ي)</span>
+                <strong className="text-xs font-mono text-emerald-300">{netCashFlowYER.toLocaleString()} ر.ي</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 block">معادل السعودي (ر.س)</span>
+                <strong className="text-xs font-mono text-amber-300">{netCashFlowSAR.toLocaleString()} ر.س</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 block">معادل الدولار ($)</span>
+                <strong className="text-xs font-mono text-sky-300">{netCashFlowUSD.toLocaleString()} $</strong>
               </div>
             </div>
           </div>
@@ -801,6 +900,13 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                 />
               </div>
             </div>
+
+            <DocumentCaptureField
+              label="📷 تصوير إشعار الإيداع / سند التسليم (اختياري)"
+              imageUrl={depositAttachmentUrl}
+              onImageChange={(url) => setDepositAttachmentUrl(url)}
+              compact
+            />
           </div>
 
           {/* Success Banner if Saved */}
@@ -817,7 +923,7 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
               )}
               <p className="text-[11px] text-slate-200 leading-relaxed">
                 {closureMeta?.syncedToApi
-                  ? `تم الترحيل الفوري إلى Google Sheets (${closureMeta.totalExported} حركة: ${closureMeta.invoices} فاتورة، ${closureMeta.receipts} سند قبض، ${closureMeta.expenses} مصروف، ${closureMeta.advances} سلفة، ${closureMeta.supplyInvoices} مشتريات) وتصفير واجهة موظف المبيعات لبدء يوم/وردية جديدة.`
+                  ? `تم الترحيل الفوري إلى Google Sheets (${closureMeta.totalExported} حركة: ${closureMeta.invoices} فاتورة، ${closureMeta.receipts} سند قبض، ${closureMeta.expenses} مصروف، ${closureMeta.salesReturns} مردود، ${closureMeta.advances} سلفة، ${closureMeta.supplyInvoices} مشتريات) وتصفير واجهة موظف المبيعات لبدء يوم/وردية جديدة.`
                   : `تم إغلاق الوردية وتصفير واجهة المبيعات فوراً، وجدولة ${closureMeta?.totalExported ?? 0} حركة مع ملخص الإغلاق في طابور المزامنة الآلية لـ Google Sheets مع بقاء الأرشيف كاملاً لدى الإدارة.`}
               </p>
               <div className="flex items-center gap-2 pt-1">

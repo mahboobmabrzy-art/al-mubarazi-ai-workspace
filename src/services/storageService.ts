@@ -31,10 +31,12 @@ import {
   OpticalCatalogSettings,
   ThermalPrinterConfig,
   StaffChatMessage,
-  PurchaseReferenceItem
+  PurchaseReferenceItem,
+  SalesReturnRecord,
+  DocumentArchiveRecord
 } from '../types';
 import {
-  SADA_CENTER_INFO,
+  DEFAULT_CENTER_INFO,
   INITIAL_PRODUCTS,
   INITIAL_EXAMS,
   INITIAL_INVOICES,
@@ -66,7 +68,7 @@ import {
 } from '../data/mockData';
 
 export const STORAGE_KEYS = {
-  CENTER_INFO: 'mabarzi_center_info_v2',
+  CENTER_INFO: 'mabarzi_center_info_v3',
   PRODUCTS: 'mabarzi_products_v2',
   EXAMS: 'mabarzi_exams_v2',
   INVOICES: 'mabarzi_invoices_v2',
@@ -101,7 +103,9 @@ export const STORAGE_KEYS = {
   STAFF_CHAT: 'sada_staff_chat_v2',
   SHIFT_CUTOFF_AT: 'mabarzi_shift_cutoff_at_v2',
   PURCHASE_REF_ITEMS: 'mabarzi_purchase_ref_items_v2',
-  OWNER_BOOT_UNLOCK: 'mabarzi_owner_boot_unlock_v1'
+  SALES_RETURNS: 'mabarzi_sales_returns_v2',
+  DOCUMENT_ARCHIVES: 'mabarzi_doc_archives_v2',
+  OWNER_BOOT_UNLOCK: 'mabarzi_owner_boot_unlock_v2'
 };
 
 // IndexedDB Dual Storage Engine
@@ -109,22 +113,40 @@ const IDB_NAME = 'SadaOpticsStorageDB';
 const IDB_VERSION = 1;
 const IDB_STORE = 'key_value_store';
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openStorageDB(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
+  if (typeof window === 'undefined' || !window.indexedDB) {
+    return Promise.resolve(null);
+  }
+  if (cachedDbPromise) return cachedDbPromise;
+  cachedDbPromise = new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
+      request.onblocked = () => resolve(null);
+    } catch {
+      cachedDbPromise = null;
       resolve(null);
-      return;
     }
-    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE, { keyPath: 'key' });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(null);
   });
+  return cachedDbPromise;
 }
 
 async function saveToIndexedDB<T>(key: string, value: T): Promise<void> {
@@ -181,15 +203,81 @@ function safeSet<T>(key: string, value: T): boolean {
   }
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeUntrustedJson<T>(input: T, depth = 0): T {
+  if (depth > 16 || input === null || typeof input !== 'object') {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => sanitizeUntrustedJson(item, depth + 1)) as unknown as T;
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    clean[k] = sanitizeUntrustedJson(v, depth + 1);
+  }
+  return clean as T;
+}
+
+export interface FullBackupPayload {
+  payloadVersion: number;
+  exportedAt: string;
+  appName: string;
+  centerInfo: CenterInfo;
+  settings: {
+    activeCurrency: CurrencyCode;
+    currencies: CurrencyConfig[];
+    opticalCatalog: OpticalCatalogSettings;
+    printerSettings: ThermalPrinterConfig;
+    shiftCutoffAt: string | null;
+  };
+  datasets: {
+    products: ProductItem[];
+    exams: PatientExamRecord[];
+    invoices: InvoiceRecord[];
+    receipts: ReceiptVoucher[];
+    campaigns: AIDACampaign[];
+    maintenance: MaintenanceTicket[];
+    branches: BranchItem[];
+    cashTills: CashTillItem[];
+    bankAccounts: BankAccountItem[];
+    customerGroups: CustomerGroupItem[];
+    expenseCategories: ExpenseCategoryItem[];
+    customers: CustomerItem[];
+    suppliers: SupplierItem[];
+    staff: StaffMember[];
+    expenses: ExpenseItem[];
+    attendance: StaffAttendanceRecord[];
+    advances: StaffAdvanceRecord[];
+    bankDeposits: BankDepositConfirmation[];
+    auditAlerts: AuditAlert[];
+    insuranceCompanies: InsuranceCompanyItem[];
+    insuranceClaims: InsuranceClaimRecord[];
+    labOrders: ExternalLabOrder[];
+    supplyInvoices: SupplyInvoice[];
+    staffChatMessages: StaffChatMessage[];
+    purchaseReferenceItems: PurchaseReferenceItem[];
+    salesReturns: SalesReturnRecord[];
+    documentArchives: DocumentArchiveRecord[];
+    endOfDayReports: EndOfDayReport[];
+  };
+}
+
 export const storageService = {
-  // Purge legacy v1 dropdown stores from localStorage
+  // Purge legacy v1 dropdown stores from localStorage (never delete security PIN or session state)
   purgeLegacyDropdowns(): void {
     if (typeof window === 'undefined' || !window.localStorage) return;
     try {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && key.includes('_v1')) {
+        if (
+          key &&
+          key.includes('_v1') &&
+          key !== 'mabarzi_supervisor_pin_v1' &&
+          key !== 'mabarzi_owner_boot_unlock_v1'
+        ) {
           keysToRemove.push(key);
         }
       }
@@ -199,24 +287,31 @@ export const storageService = {
     }
   },
 
-  // Dual Persistence Engine initialization
+  // Dual Persistence Engine initialization (chunked & yielded so mobile Main Thread stays responsive)
   async initDualPersistence(): Promise<void> {
     try {
       this.purgeLegacyDropdowns();
       const db = await openStorageDB();
       if (!db) return;
-      for (const key of Object.values(STORAGE_KEYS)) {
-        const lsVal = localStorage.getItem(key);
-        if (!lsVal) {
-          const idbVal = await getFromIndexedDB(key);
-          if (idbVal !== null && idbVal !== undefined) {
-            localStorage.setItem(key, JSON.stringify(idbVal));
-          }
-        } else {
-          try {
+      const keys = Object.values(STORAGE_KEYS);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        try {
+          const lsVal = localStorage.getItem(key);
+          if (!lsVal) {
+            const idbVal = await getFromIndexedDB(key);
+            if (idbVal !== null && idbVal !== undefined) {
+              localStorage.setItem(key, JSON.stringify(idbVal));
+            }
+          } else {
             const parsed = JSON.parse(lsVal);
-            saveToIndexedDB(key, parsed);
-          } catch {}
+            await saveToIndexedDB(key, parsed);
+          }
+        } catch (keyErr) {
+          console.warn(`Dual persistence warning for key ${key}:`, keyErr);
+        }
+        if ((i + 1) % 4 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 12));
         }
       }
     } catch (err) {
@@ -236,25 +331,20 @@ export const storageService = {
   },
 
   getCenterInfo(): CenterInfo {
-    const info = safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
-    if (!info.name || info.name.includes('المبرزي')) {
-      const updatedInfo: CenterInfo = {
-        ...info,
-        name: 'صدى للبصريات والسمعيات',
-        shortName: 'صدى للبصريات',
-        city: info.city || 'صنعاء',
-        address:
-          !info.address || info.address.includes('المبرزي')
-            ? SADA_CENTER_INFO.address
-            : info.address,
-        phone: info.phone || '733367588',
-        whatsapp: info.whatsapp || '967770375650',
-        workingHours: info.workingHours || SADA_CENTER_INFO.workingHours
-      };
-      safeSet(STORAGE_KEYS.CENTER_INFO, updatedInfo);
-      return updatedInfo;
-    }
-    return info;
+    const info = safeGet<CenterInfo>(STORAGE_KEYS.CENTER_INFO, DEFAULT_CENTER_INFO);
+    return {
+      ...DEFAULT_CENTER_INFO,
+      ...info,
+      name: info?.name?.trim() ? info.name : DEFAULT_CENTER_INFO.name,
+      shortName: info?.shortName?.trim()
+        ? info.shortName
+        : info?.name?.trim() || DEFAULT_CENTER_INFO.shortName,
+      city: info?.city?.trim() ? info.city : DEFAULT_CENTER_INFO.city,
+      address: info?.address?.trim() ? info.address : DEFAULT_CENTER_INFO.address,
+      phone: info?.phone?.trim() ? info.phone : DEFAULT_CENTER_INFO.phone,
+      whatsapp: info?.whatsapp?.trim() ? info.whatsapp : DEFAULT_CENTER_INFO.whatsapp,
+      workingHours: info?.workingHours?.trim() ? info.workingHours : DEFAULT_CENTER_INFO.workingHours
+    };
   },
   saveCenterInfo(info: CenterInfo): boolean {
     return safeSet(STORAGE_KEYS.CENTER_INFO, info);
@@ -411,19 +501,27 @@ export const storageService = {
   ensureOwnerDefaultAdminBoot(): void {
     if (typeof window === 'undefined') return;
     try {
-      const unlocked = localStorage.getItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK);
-      if (!unlocked) {
+      const unlocked =
+        localStorage.getItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK) ||
+        localStorage.getItem('mabarzi_owner_boot_unlock_v1');
+      const existingRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE);
+      const existingSession = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
+      if (!unlocked && !existingRole && !existingSession) {
+        const liveCenter = this.getCenterInfo();
+        const centerShort = liveCenter.shortName || liveCenter.name || 'المبرزي للبصريات';
         safeSet(STORAGE_KEYS.USER_ROLE, 'admin');
         safeSet(STORAGE_KEYS.BRANCH_FILTER, 'all');
         safeSet(STORAGE_KEYS.AUTH_SESSION, {
           email: 'mahboobmabrzy@gmail.com',
-          name: 'المدير العام والمحاسب المالي (صدى للبصريات)',
+          name: `المدير العام والمحاسب المالي (${centerShort})`,
           role: 'admin',
           branchId: 'all',
           branchName: 'كافة الفروع والإدارات',
-          token: 'master-token-sada',
+          token: 'master-token-mabarzi',
           loginTime: new Date().toISOString()
         });
+        localStorage.setItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK, '1');
+      } else if (!unlocked) {
         localStorage.setItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK, '1');
       }
     } catch {}
@@ -527,23 +625,22 @@ export const storageService = {
 
   getAuthSession(): AuthUserSession {
     this.ensureOwnerDefaultAdminBoot();
+    const liveCenter = this.getCenterInfo();
+    const centerShort = liveCenter.shortName || liveCenter.name || 'المبرزي للبصريات';
     const session = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
       email: 'mahboobmabrzy@gmail.com',
-      name: 'المدير العام والمحاسب المالي (صدى للبصريات)',
+      name: `المدير العام والمحاسب المالي (${centerShort})`,
       role: 'admin',
       branchId: 'all',
       branchName: 'كافة الفروع والإدارات',
-      token: 'master-token-sada',
+      token: 'master-token-mabarzi',
       loginTime: new Date().toISOString()
     });
     const normalizedRole: UserRole = session.role === 'admin' ? 'admin' : 'sales';
-    if (session.name?.includes('المبرزي') || session.role !== normalizedRole) {
+    if (session.role !== normalizedRole) {
       return {
         ...session,
-        role: normalizedRole,
-        name: session.name?.includes('المبرزي')
-          ? 'المدير العام والمحاسب المالي (صدى للبصريات)'
-          : session.name
+        role: normalizedRole
       };
     }
     return session;
@@ -612,6 +709,214 @@ export const storageService = {
     return safeSet(STORAGE_KEYS.PURCHASE_REF_ITEMS, items);
   },
 
+  getSalesReturns(): SalesReturnRecord[] {
+    return safeGet<SalesReturnRecord[]>(STORAGE_KEYS.SALES_RETURNS, []);
+  },
+  saveSalesReturns(returns: SalesReturnRecord[]): boolean {
+    return safeSet(STORAGE_KEYS.SALES_RETURNS, returns);
+  },
+
+  getDocumentArchives(): DocumentArchiveRecord[] {
+    return safeGet<DocumentArchiveRecord[]>(STORAGE_KEYS.DOCUMENT_ARCHIVES, []);
+  },
+  saveDocumentArchives(docs: DocumentArchiveRecord[]): boolean {
+    return safeSet(STORAGE_KEYS.DOCUMENT_ARCHIVES, docs);
+  },
+
+  exportFullBackupPayload(): FullBackupPayload {
+    const centerInfo = this.getCenterInfo();
+    return {
+      payloadVersion: 1,
+      exportedAt: new Date().toISOString(),
+      appName: centerInfo.name || DEFAULT_CENTER_INFO.name,
+      centerInfo,
+      settings: {
+        activeCurrency: this.getActiveCurrency(),
+        currencies: this.getCurrencySettings(),
+        opticalCatalog: this.getOpticalCatalog(),
+        printerSettings: this.getPrinterSettings(),
+        shiftCutoffAt: this.getShiftCutoffAt()
+      },
+      datasets: {
+        products: this.getProducts(),
+        exams: this.getExams(),
+        invoices: this.getInvoices(),
+        receipts: this.getReceipts(),
+        campaigns: this.getCampaigns(),
+        maintenance: this.getMaintenance(),
+        branches: this.getBranches(),
+        cashTills: this.getCashTills(),
+        bankAccounts: this.getBankAccounts(),
+        customerGroups: this.getCustomerGroups(),
+        expenseCategories: this.getExpenseCategories(),
+        customers: this.getCustomers(),
+        suppliers: this.getSuppliers(),
+        staff: this.getStaff(),
+        expenses: this.getExpenses(),
+        attendance: this.getAttendance(),
+        advances: this.getAdvances(),
+        bankDeposits: this.getBankDeposits(),
+        auditAlerts: this.getAuditAlerts(),
+        insuranceCompanies: this.getInsuranceCompanies(),
+        insuranceClaims: this.getInsuranceClaims(),
+        labOrders: this.getLabOrders(),
+        supplyInvoices: this.getSupplyInvoices(),
+        staffChatMessages: this.getStaffChatMessages(),
+        purchaseReferenceItems: this.getPurchaseReferenceItems(),
+        salesReturns: this.getSalesReturns(),
+        documentArchives: this.getDocumentArchives(),
+        endOfDayReports: this.getEndOfDayReports()
+      }
+    };
+  },
+
+  validateBackupPayload(raw: unknown): {
+    valid: boolean;
+    error?: string;
+    payload?: FullBackupPayload;
+    counts?: {
+      invoices: number;
+      customers: number;
+      products: number;
+      expenses: number;
+      branches: number;
+    };
+  } {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { valid: false, error: 'صيغة الملف غير صالحة: يجب أن يكون ملف JSON كائناً منظماً.' };
+    }
+    const clean = sanitizeUntrustedJson(raw) as Record<string, unknown>;
+    if (typeof clean.payloadVersion !== 'number' || clean.payloadVersion < 1) {
+      return { valid: false, error: 'ملف النسخة الاحتياطية لا يحتوي على رقم إصدار صالح (payloadVersion).' };
+    }
+    const centerRaw = clean.centerInfo;
+    if (!centerRaw || typeof centerRaw !== 'object' || Array.isArray(centerRaw)) {
+      return { valid: false, error: 'بيانات المركز (centerInfo) مفقودة أو غير صالحة في النسخة الاحتياطية.' };
+    }
+    const centerObj = centerRaw as Record<string, unknown>;
+    if (typeof centerObj.name !== 'string' || !centerObj.name.trim()) {
+      return { valid: false, error: 'اسم المركز في النسخة الاحتياطية مفقود.' };
+    }
+    const datasetsRaw = clean.datasets;
+    if (!datasetsRaw || typeof datasetsRaw !== 'object' || Array.isArray(datasetsRaw)) {
+      return { valid: false, error: 'سجلات البيانات (datasets) مفقودة أو غير صالحة.' };
+    }
+    const ds = datasetsRaw as Record<string, unknown>;
+    const requiredArrays = ['invoices', 'customers', 'products', 'branches'] as const;
+    for (const key of requiredArrays) {
+      if (!Array.isArray(ds[key])) {
+        return { valid: false, error: `جدول "${key}" مفقود أو تالف داخل ملف النسخة الاحتياطية.` };
+      }
+    }
+    const optionalArrays = [
+      'exams',
+      'receipts',
+      'campaigns',
+      'maintenance',
+      'cashTills',
+      'bankAccounts',
+      'customerGroups',
+      'expenseCategories',
+      'suppliers',
+      'staff',
+      'expenses',
+      'attendance',
+      'advances',
+      'bankDeposits',
+      'auditAlerts',
+      'insuranceCompanies',
+      'insuranceClaims',
+      'labOrders',
+      'supplyInvoices',
+      'staffChatMessages',
+      'purchaseReferenceItems',
+      'salesReturns',
+      'documentArchives',
+      'endOfDayReports'
+    ] as const;
+    for (const key of optionalArrays) {
+      if (ds[key] !== undefined && !Array.isArray(ds[key])) {
+        return { valid: false, error: `تنسيق جدول "${key}" غير سليم.` };
+      }
+    }
+
+    const typedPayload = clean as unknown as FullBackupPayload;
+    return {
+      valid: true,
+      payload: typedPayload,
+      counts: {
+        invoices: typedPayload.datasets.invoices.length,
+        customers: typedPayload.datasets.customers.length,
+        products: typedPayload.datasets.products.length,
+        expenses: Array.isArray(typedPayload.datasets.expenses) ? typedPayload.datasets.expenses.length : 0,
+        branches: typedPayload.datasets.branches.length
+      }
+    };
+  },
+
+  restoreFullBackupPayload(raw: unknown): {
+    success: boolean;
+    error?: string;
+    payload?: FullBackupPayload;
+  } {
+    const check = this.validateBackupPayload(raw);
+    if (!check.valid || !check.payload) {
+      return { success: false, error: check.error || 'فشل التحقق من النسخة الاحتياطية.' };
+    }
+    const p = check.payload;
+    const ds = p.datasets;
+    const mergedCenter: CenterInfo = {
+      ...DEFAULT_CENTER_INFO,
+      ...p.centerInfo
+    };
+
+    this.saveCenterInfo(mergedCenter);
+    if (p.settings && typeof p.settings === 'object') {
+      if (p.settings.activeCurrency) this.saveActiveCurrency(p.settings.activeCurrency);
+      if (Array.isArray(p.settings.currencies)) this.saveCurrencySettings(p.settings.currencies);
+      if (p.settings.opticalCatalog && typeof p.settings.opticalCatalog === 'object') {
+        this.saveOpticalCatalog(p.settings.opticalCatalog);
+      }
+      if (p.settings.printerSettings && typeof p.settings.printerSettings === 'object') {
+        this.savePrinterSettings(p.settings.printerSettings);
+      }
+      this.saveShiftCutoffAt(p.settings.shiftCutoffAt ?? null);
+    }
+
+    this.saveProducts(ds.products);
+    if (Array.isArray(ds.exams)) this.saveExams(ds.exams);
+    this.saveInvoices(ds.invoices);
+    if (Array.isArray(ds.receipts)) this.saveReceipts(ds.receipts);
+    if (Array.isArray(ds.campaigns)) this.saveCampaigns(ds.campaigns);
+    if (Array.isArray(ds.maintenance)) this.saveMaintenance(ds.maintenance);
+    this.saveBranches(ds.branches);
+    if (Array.isArray(ds.cashTills)) this.saveCashTills(ds.cashTills);
+    if (Array.isArray(ds.bankAccounts)) this.saveBankAccounts(ds.bankAccounts);
+    if (Array.isArray(ds.customerGroups)) this.saveCustomerGroups(ds.customerGroups);
+    if (Array.isArray(ds.expenseCategories)) this.saveExpenseCategories(ds.expenseCategories);
+    this.saveCustomers(ds.customers);
+    if (Array.isArray(ds.suppliers)) this.saveSuppliers(ds.suppliers);
+    if (Array.isArray(ds.staff)) this.saveStaff(ds.staff);
+    if (Array.isArray(ds.expenses)) this.saveExpenses(ds.expenses);
+    if (Array.isArray(ds.attendance)) this.saveAttendance(ds.attendance);
+    if (Array.isArray(ds.advances)) this.saveAdvances(ds.advances);
+    if (Array.isArray(ds.bankDeposits)) this.saveBankDeposits(ds.bankDeposits);
+    if (Array.isArray(ds.auditAlerts)) this.saveAuditAlerts(ds.auditAlerts);
+    if (Array.isArray(ds.insuranceCompanies)) this.saveInsuranceCompanies(ds.insuranceCompanies);
+    if (Array.isArray(ds.insuranceClaims)) this.saveInsuranceClaims(ds.insuranceClaims);
+    if (Array.isArray(ds.labOrders)) this.saveLabOrders(ds.labOrders);
+    if (Array.isArray(ds.supplyInvoices)) this.saveSupplyInvoices(ds.supplyInvoices);
+    if (Array.isArray(ds.staffChatMessages)) this.saveStaffChatMessages(ds.staffChatMessages);
+    if (Array.isArray(ds.purchaseReferenceItems)) {
+      this.savePurchaseReferenceItems(ds.purchaseReferenceItems);
+    }
+    if (Array.isArray(ds.salesReturns)) this.saveSalesReturns(ds.salesReturns);
+    if (Array.isArray(ds.documentArchives)) this.saveDocumentArchives(ds.documentArchives);
+    if (Array.isArray(ds.endOfDayReports)) this.saveEndOfDayReports(ds.endOfDayReports);
+
+    return { success: true, payload: { ...p, centerInfo: mergedCenter } };
+  },
+
   // Reset only master dropdowns to clean dynamic state (without deleting business data)
   resetDropdownsToCleanSlate(): void {
     safeSet(STORAGE_KEYS.BRANCHES, INITIAL_BRANCHES);
@@ -625,9 +930,9 @@ export const storageService = {
     this.purgeLegacyDropdowns();
   },
 
-  // Reset to initial Sada defaults
+  // Reset to initial defaults
   resetToDefaults() {
-    safeSet(STORAGE_KEYS.CENTER_INFO, SADA_CENTER_INFO);
+    safeSet(STORAGE_KEYS.CENTER_INFO, DEFAULT_CENTER_INFO);
     safeSet(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
     safeSet(STORAGE_KEYS.EXAMS, INITIAL_EXAMS);
     safeSet(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
@@ -655,6 +960,8 @@ export const storageService = {
     safeSet(STORAGE_KEYS.SUPPLY_INVOICES, INITIAL_SUPPLY_INVOICES);
     safeSet(STORAGE_KEYS.STAFF_CHAT, INITIAL_STAFF_CHAT_MESSAGES);
     safeSet(STORAGE_KEYS.PURCHASE_REF_ITEMS, INITIAL_PURCHASE_REFERENCE_ITEMS);
+    safeSet(STORAGE_KEYS.SALES_RETURNS, []);
+    safeSet(STORAGE_KEYS.DOCUMENT_ARCHIVES, []);
     try {
       localStorage.removeItem(STORAGE_KEYS.SHIFT_CUTOFF_AT);
     } catch {}

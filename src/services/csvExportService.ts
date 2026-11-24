@@ -222,7 +222,7 @@ export function generateCombinedFinancialCSV(
   expenses: ExpenseItem[],
   branchName: string = 'كافة الفروع',
   dateRangeStr: string = 'كافة الفترات',
-  centerName: string = 'صدى للبصريات والسمعيات'
+  centerName: string = 'المبرزي للبصريات والسمعيات'
 ): string {
   const totalSalesYER = invoices.reduce((sum, inv) => sum + inv.totalYER, 0);
   const totalPaidSalesYER = invoices.reduce((sum, inv) => sum + inv.paidYER, 0);

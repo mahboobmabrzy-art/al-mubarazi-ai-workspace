@@ -71,6 +71,9 @@ interface AppHeaderProps {
   onSelectTab: (tab: AppNavTab) => void;
   isReceiptModalOpen?: boolean;
   onOpenBankVoucher?: () => void;
+  onOpenDocumentArchive?: () => void;
+  documentArchiveCount?: number;
+  onOpenBackupModal?: () => void;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -110,7 +113,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   staffChatCount = 0,
   onSelectTab,
   isReceiptModalOpen = false,
-  onOpenBankVoucher
+  onOpenBankVoucher,
+  onOpenDocumentArchive,
+  documentArchiveCount = 0,
+  onOpenBackupModal
 }) => {
   const effectiveRole = normalizeRole(currentUserRole);
   const isAdmin = effectiveRole === 'admin';
@@ -205,7 +211,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-md shadow-sky-900/30 overflow-hidden">
             <img
               src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
-              alt={center.name || 'صدى للبصريات والسمعيات'}
+              alt={center.name || 'المبرزي للبصريات والسمعيات'}
               className="w-full h-full object-cover rounded-[14px] bg-slate-950"
               referrerPolicy="no-referrer"
             />
@@ -214,10 +220,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
               <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-black shrink-0">
-                {center.shortName || 'صدى للبصريات'}
+                {center.shortName || center.name || 'المبرزي للبصريات'}
               </span>
               <h2 className="text-xs sm:text-base font-black text-white truncate flex items-center gap-1.5">
-                <span className="sm:hidden text-sky-300 shrink-0">{center.shortName || 'صدى للبصريات'} ·</span>
+                <span className="sm:hidden text-sky-300 shrink-0">{center.shortName || center.name || 'المبرزي'} ·</span>
                 <span className="truncate">{currentMeta.title}</span>
               </h2>
             </div>
@@ -239,8 +245,41 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           />
         </div>
 
-        {/* Always-visible right-edge quick status + Primary CTA */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Always-visible right-edge quick status + Backup + Primary CTA */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-1">
+          {isAdmin && onOpenBackupModal && (
+            <button
+              type="button"
+              onClick={onOpenBackupModal}
+              title="تصدير أو استعادة النسخة الاحتياطية الكاملة (JSON)"
+              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] sm:text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95"
+            >
+              <span>💾</span>
+              <span className="hidden sm:inline">نسخ احتياطي</span>
+            </button>
+          )}
+
+          {isAdmin && onOpenAuditModal && (
+            <button
+              type="button"
+              onClick={onOpenAuditModal}
+              title={
+                labOrdersOverdueCount > 0
+                  ? `الإشعارات والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
+                  : 'الإشعارات والتنبيهات الرقابية'
+              }
+              className="px-2 py-1.5 rounded-xl border border-slate-800 bg-slate-950/90 hover:border-amber-500/40 hover:bg-slate-900 text-slate-200 text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95"
+              aria-label="عرض قائمة الإشعارات"
+            >
+              <span>🔔</span>
+              {alertsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 font-mono text-[10px] font-bold leading-tight">
+                  {alertsCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {isAdmin && (
             <button
               type="button"
@@ -250,7 +289,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
                   : 'انقر لإدارة التصدير والمزامنة السحابية'
               }
-              className={`px-2 py-1.5 rounded-xl border text-[10px] font-bold flex items-center gap-1 transition shrink-0 cursor-pointer ${
+              className={`hidden sm:flex px-2 py-1.5 rounded-xl border text-[10px] font-bold items-center gap-1 transition shrink-0 cursor-pointer ${
                 cloudSyncState === 'synced'
                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                   : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
@@ -258,7 +297,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   : 'bg-slate-950 border-slate-800 text-slate-300'
               }`}
             >
-              <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '💾'}</span>
+              <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '🖥️'}</span>
               <span className="hidden sm:inline">
                 {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
               </span>
@@ -289,13 +328,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Role-Aware Core Navigation Tabs in Header (سحب أفقي سلس + أزرار أسهم يمين/يسار بديلة) */}
+      {/* Row 2: Role-Aware Core Navigation Tabs (Clean full-fit Grid on mobile, 5-tab/4-tab alignment) */}
       <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-950/80 border border-slate-800/90 rounded-2xl p-1">
         <button
           type="button"
           onClick={() => handleStepCoreTab(-1)}
           disabled={activeCoreIndex <= 0}
-          className="h-10 w-8 sm:w-9 shrink-0 flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
           aria-label="التبويب السابق (يمين)"
           title="السابق"
         >
@@ -304,9 +343,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         <div
           ref={coreNavScrollRef}
-          className={`flex-1 flex sm:grid ${
-            isAdmin ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
-          } items-center gap-1.5 overflow-x-auto scrollbar-none horizontal-scroll-bar`}
+          className={`flex-1 grid ${
+            isAdmin ? 'grid-cols-5' : 'grid-cols-4'
+          } items-center gap-1 sm:gap-1.5`}
         >
           {visibleCoreTabs.map((item) => {
             const isActive = currentTab === item.id && !isReceiptModalOpen;
@@ -316,16 +355,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 id={`nav-${item.id}`}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`h-10 min-w-[96px] sm:min-w-0 shrink-0 whitespace-nowrap px-2.5 sm:px-3 rounded-xl font-bold transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 ${
+                className={`min-h-[44px] sm:h-10 min-w-0 px-1 sm:px-3 py-1 sm:py-0 rounded-xl font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer active:scale-95 ${
                   isActive
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-1 ring-sky-300/40'
                     : 'bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800/80'
                 }`}
                 title={item.label}
               >
-                <span className="text-sm sm:text-base shrink-0">{item.icon}</span>
-                <span className="text-[11px] sm:text-xs hidden sm:inline">{item.label}</span>
-                <span className="text-[11px] sm:hidden">{item.shortLabel}</span>
+                <span className="text-sm sm:text-base shrink-0 leading-none">{item.icon}</span>
+                <span className="text-[11px] sm:text-xs hidden sm:inline truncate">{item.label}</span>
+                <span className="text-[10px] sm:hidden truncate max-w-full leading-tight">{item.shortLabel}</span>
               </button>
             );
           })}
@@ -335,7 +374,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           type="button"
           onClick={() => handleStepCoreTab(1)}
           disabled={activeCoreIndex >= visibleCoreTabs.length - 1}
-          className="h-10 w-8 sm:w-9 shrink-0 flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
           aria-label="التبويب التالي (يسار)"
           title="التالي"
         >
@@ -343,42 +382,44 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </button>
       </div>
 
-      {/* Row 3: Quick Tools & Actions Strip (شريط الأدوات بسحب أفقي سلس وأزرار يمين/يسار) */}
-      <div className="flex items-center gap-1 sm:gap-1.5">
-        <button
-          type="button"
-          onClick={() => scrollToolsStrip('right')}
-          className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
-          aria-label="تمرير الأدوات لليمين"
-          title="تمرير لليمين"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
+      {/* Row 3: Branch Selector (Full-width clean row on mobile) + Quick Tools Strip */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+        {/* Multi-Branch Filter Dropdown */}
+        <div className="relative flex items-center shrink-0 w-full sm:w-auto sm:min-w-[185px]">
+          <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
+          <select
+            value={selectedBranchId}
+            disabled={isBranchLocked}
+            onChange={(e) => onSelectBranch(e.target.value)}
+            className={`w-full h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right truncate ${
+              isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
+            }`}
+            title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
+          >
+            {!isBranchLocked && <option value="all">🏢 جميع فروع {center.shortName || center.city || 'المركز'}</option>}
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <div
-          ref={toolsScrollRef}
-          className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none horizontal-scroll-bar pb-0.5"
-        >
-          {/* Multi-Branch Filter Dropdown */}
-          <div className="relative flex items-center shrink-0">
-            <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
-            <select
-              value={selectedBranchId}
-              disabled={isBranchLocked}
-              onChange={(e) => onSelectBranch(e.target.value)}
-              className={`h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right whitespace-nowrap ${
-                isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
-              }`}
-              title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
-            >
-              {!isBranchLocked && <option value="all">🏢 جميع فروع صنعاء</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => scrollToolsStrip('right')}
+            className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
+            aria-label="تمرير الأدوات لليمين"
+            title="تمرير لليمين"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+
+          <div
+            ref={toolsScrollRef}
+            className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none horizontal-scroll-bar pb-0.5"
+          >
 
           {/* Bank / Cash Voucher Quick Action */}
           {onOpenBankVoucher && (
@@ -430,7 +471,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             type="button"
             onClick={onOpenStaffChat}
             className="h-9 relative px-2.5 rounded-xl bg-slate-950 border border-sky-500/35 hover:border-sky-400 text-sky-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
-            title="دردشة الموظفين، استفسار توفر الإطارات بالصور، وبوت صدى التفاعلي"
+            title={`دردشة الموظفين، استفسار توفر الإطارات بالصور، وبوت ${center.shortName || 'المبرزي'} التفاعلي`}
           >
             <span>💬</span>
             <span>دردشة الفريق</span>
@@ -442,25 +483,34 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
+        {/* Instant Document Archive Button */}
+        {onOpenDocumentArchive && (
+          <button
+            type="button"
+            onClick={onOpenDocumentArchive}
+            className="h-9 px-2.5 rounded-xl bg-slate-950 border border-teal-500/35 hover:border-teal-400 text-teal-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+            title="الأرشيف المصور للفواتير وسندات الإيداع والمصروفات"
+          >
+            <span>🗄️</span>
+            <span>الأرشيف المصور</span>
+            {documentArchiveCount > 0 && (
+              <span className="text-[10px] bg-teal-500/25 text-teal-200 border border-teal-500/40 px-1.5 rounded-full font-mono font-bold">
+                {documentArchiveCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {/* External Rx Lab Orders Button (Admin Only) */}
         {isAdmin && onOpenLabOrdersModal && (
           <button
             type="button"
             onClick={onOpenLabOrdersModal}
-            className={`h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 ${
-              labOrdersOverdueCount > 0
-                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25 animate-pulse'
-                : 'bg-slate-950 border-slate-800 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400'
-            }`}
+            className="h-9 px-2.5 rounded-xl border border-slate-800 bg-slate-950 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
             title="طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم"
           >
             <span>🔬</span>
             <span>المعامل</span>
-            {labOrdersOverdueCount > 0 && (
-              <span className="text-[10px] bg-rose-600 text-white px-1.5 rounded-full font-mono font-black">
-                {labOrdersOverdueCount}
-              </span>
-            )}
           </button>
         )}
 
@@ -497,15 +547,19 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             onClick={onOpenAuditModal}
             className={`h-9 relative px-2.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 active:scale-95 ${
               alertsCount > 0
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-200 hover:bg-amber-500/20'
                 : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
             }`}
-            title="الآلية الرقابية الذكية ونظام التنبيهات"
+            title={
+              labOrdersOverdueCount > 0
+                ? `قائمة الإشعارات والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
+                : 'الآلية الرقابية الذكية وقائمة الإشعارات'
+            }
           >
             <Bell className="w-3.5 h-3.5" />
             <span>التنبيهات</span>
             {alertsCount > 0 && (
-              <span className="bg-rose-500 text-white font-mono text-[10px] px-1.5 rounded-full font-bold animate-pulse">
+              <span className="bg-amber-500/25 text-amber-200 border border-amber-400/40 font-mono text-[10px] px-1.5 rounded-full font-bold">
                 {alertsCount}
               </span>
             )}
@@ -539,27 +593,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {!isAdmin && onReturnToAdmin && (
-          <button
-            type="button"
-            onClick={onReturnToAdmin}
-            className="h-9 px-3 rounded-xl border text-xs font-black transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400/50 text-white shadow-md hover:from-emerald-500 hover:to-teal-500"
-            title="العودة الفورية إلى لوحة المدير / المحاسب"
-          >
-            <span>🛡️</span>
-            <span>العودة إلى لوحة المدير</span>
-          </button>
-        )}
-
         {!isAdmin && (onOpenAuthModal || onRequestSupervisor) && (
           <button
             type="button"
-            onClick={onOpenAuthModal || onRequestSupervisor}
-            className="h-9 px-2.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95 bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-emerald-500/40"
-            title="نافذة الدخول وتبديل الحسابات"
+            onClick={onRequestSupervisor || onOpenAuthModal}
+            className="h-9 w-9 rounded-xl border border-slate-800/80 bg-slate-950/70 text-slate-500 hover:text-slate-300 hover:border-slate-700 text-xs flex items-center justify-center transition cursor-pointer shrink-0 active:scale-95"
+            title="قفل الإدارة (يتطلب رمز الأمان الإداري)"
+            aria-label="قفل الإدارة"
           >
-            <span>🔐</span>
-            <span className="hidden sm:inline">الحسابات</span>
+            <span>🔒</span>
           </button>
         )}
 
@@ -590,6 +632,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
+        </div>
       </div>
 
 

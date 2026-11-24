@@ -296,7 +296,7 @@ ${installmentAmountText}
     banksBalanceYER: number;
     invoicesCount: number;
   }): string {
-    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    const centerLabel = params.center.name || params.center.shortName || 'المبرزي للبصريات والسمعيات';
     return `📊 *تقرير حركة اليوم الكاملة للفرع - ${centerLabel}*
 📍 *الفرع:* ${params.branchName}
 📅 *التاريخ:* ${params.date === 'all' ? 'كافة الفترات' : params.date}
@@ -331,7 +331,7 @@ ${installmentAmountText}
     overdueLabOrders: number;
     pendingClaims: number;
   }): string {
-    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    const centerLabel = params.center.name || params.center.shortName || 'المبرزي للبصريات والسمعيات';
     return `🔔 *تنبيهات الرقابة والمتابعة الإدارية - ${centerLabel}*
 📍 *النطاق:* ${params.branchName}
 📅 *التاريخ:* ${new Date().toLocaleDateString('ar-YE')}
@@ -357,7 +357,7 @@ ${installmentAmountText}
     notes?: string;
     center: CenterInfo;
   }): string {
-    const centerLabel = params.center.name || params.center.shortName || 'صدى للبصريات والسمعيات';
+    const centerLabel = params.center.name || params.center.shortName || 'المبرزي للبصريات والسمعيات';
     return `${params.type === 'قبض' ? '💵' : '🏦'} *سند ${params.type} إلكتروني - ${centerLabel}*
 🔢 *رقم السند:* ${params.voucherNumber}
 📅 *التاريخ:* ${params.date}

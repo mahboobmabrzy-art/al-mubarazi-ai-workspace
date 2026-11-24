@@ -30,6 +30,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import type { ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
 import type { WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
@@ -53,6 +54,7 @@ const ExportAccountingDataModal = lazy(() =>
   }))
 );
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
+import { securityService } from '../../services/securityService';
 import {
   InvoiceRecord,
   ProductItem,
@@ -72,7 +74,11 @@ import {
   InsuranceCompanyItem,
   InsuranceClaimRecord,
   ExpenseItem,
-  OpticalCatalogSettings
+  OpticalCatalogSettings,
+  SalesReturnRecord,
+  DocumentArchiveRecord,
+  HearingAidWarrantyInfo,
+  HearingAidOperationType
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
 import {
@@ -132,6 +138,11 @@ interface SalesInvoicesViewProps {
   onOpenReceiptModal?: () => void;
   opticalCatalog?: OpticalCatalogSettings;
   onNavigateToSettings?: () => void;
+  salesReturns?: SalesReturnRecord[];
+  onAddSalesReturn?: (ret: SalesReturnRecord) => void;
+  onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
+  onOpenDocumentArchive?: () => void;
+  documentArchivesCount?: number;
 }
 
 // Fast Touch Quick-Tap Presets for Fast Mobile POS Sales
@@ -145,6 +156,26 @@ const QUICK_POS_ITEMS = [
   { name: 'محلول حفظ العدسات 360ml', price: 3500, category: 'accessories' as ProductCategory, icon: '💧' },
   { name: 'كرت بطاريات سماعات طبية (6)', price: 2500, category: 'audiology' as ProductCategory, icon: '🔋' }
 ];
+
+const calcWarrantyEndDate = (startIso: string, durationVal: number, unit: 'أشهر' | 'سنوات'): string => {
+  const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return startIso;
+  const val = Math.max(1, Number(durationVal) || 1);
+  if (unit === 'سنوات') {
+    base.setFullYear(base.getFullYear() + val);
+  } else {
+    base.setMonth(base.getMonth() + val);
+  }
+  return base.toISOString().slice(0, 10);
+};
+
+const getWarrantyStatusInfo = (w: HearingAidWarrantyInfo) => {
+  const todayMs = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`).getTime();
+  const endMs = new Date(`${w.warrantyEndDate}T00:00:00`).getTime();
+  const diffDays = Math.ceil((endMs - todayMs) / (1000 * 60 * 60 * 24));
+  const isActive = diffDays >= 0;
+  return { isActive, diffDays };
+};
 
 export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   invoices,
@@ -187,12 +218,17 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onOpenEndOfDayModal,
   onOpenReceiptModal,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
-  onNavigateToSettings
+  onNavigateToSettings,
+  salesReturns = [],
+  onAddSalesReturn,
+  onArchiveDocument,
+  onOpenDocumentArchive,
+  documentArchivesCount = 0
 }) => {
-  // Filters (نقداً / أجل / دفعات مجدولة / تأمين)
+  // Filters (نقداً / أجل / تأمين / مردودات)
   const [searchTerm, setSearchTerm] = useState('');
   const [paymentTermFilter, setPaymentTermFilter] = useState<'all' | 'نقداً' | 'أجل' | 'دفعات مجدولة'>('all');
-  const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance'>('all');
+  const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance' | 'returns'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceRecord['status']>('all');
 
   // Role Permissions Helpers (Strictly 2 Roles: admin | sales)
@@ -202,6 +238,52 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Modals
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
   const [invoiceToDelete, setInvoiceToDelete] = useState<InvoiceRecord | null>(null);
+
+  // Sales Return Modal States (فواتير المردود للمبيعات)
+  const [showSalesReturnModal, setShowSalesReturnModal] = useState(false);
+  const [returnOrigInvoiceId, setReturnOrigInvoiceId] = useState('');
+  const [returnAmount, setReturnAmount] = useState<number>(0);
+  const [returnCurrency, setReturnCurrency] = useState<CurrencyCode>('YER');
+  const [returnChannelType, setReturnChannelType] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
+  const [returnTillId, setReturnTillId] = useState('');
+  const [returnBankId, setReturnBankId] = useState(bankAccounts[0]?.id || '');
+  const [returnBankRef, setReturnBankRef] = useState('');
+  const [returnReason, setReturnReason] = useState('');
+  const [showReturnPinGateModal, setShowReturnPinGateModal] = useState(false);
+  const [returnApproverName, setReturnApproverName] = useState('المدير / المحاسب');
+  const [returnApproverPin, setReturnApproverPin] = useState('');
+  const [returnPinVerified, setReturnPinVerified] = useState(false);
+
+  const openSalesReturnFlow = () => {
+    const firstInv = branchInvoices[0] || invoices[0];
+    setReturnOrigInvoiceId(firstInv?.id || '');
+    setReturnAmount(firstInv?.paidYER || firstInv?.totalYER || 0);
+    setReturnCurrency('YER');
+    setReturnChannelType('صندوق_نقدي');
+    setReturnTillId(availableBranchTills[0]?.id || cashTills[0]?.id || '');
+    setReturnBankId(bankAccounts[0]?.id || '');
+    setReturnBankRef('');
+    setReturnReason('');
+    if (isAdmin) {
+      setReturnApproverName('المدير / المحاسب');
+      setReturnPinVerified(true);
+      setShowSalesReturnModal(true);
+    } else {
+      setReturnApproverName('المدير / المحاسب');
+      setReturnApproverPin('');
+      setReturnPinVerified(false);
+      setShowReturnPinGateModal(true);
+    }
+  };
+
+  // Hearing Aid Warranty & Replacement States (ضمان وتبديل السماعات)
+  const [showWarrantyFields, setShowWarrantyFields] = useState(false);
+  const [haDeviceModel, setHaDeviceModel] = useState('');
+  const [haSerialNumber, setHaSerialNumber] = useState('');
+  const [haDurationVal, setHaDurationVal] = useState<number>(12);
+  const [haDurationUnit, setHaDurationUnit] = useState<'أشهر' | 'سنوات'>('أشهر');
+  const [haWarrantyStart, setHaWarrantyStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [haOperationType, setHaOperationType] = useState<HearingAidOperationType>('بيع جديد');
 
   // Sub-modal states for Editing & Deleting dropdown options
   const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
@@ -439,6 +521,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setOsAxis('');
     setOsAdd('');
     setOptIpd('');
+    setShowWarrantyFields(false);
+    setHaDeviceModel('');
+    setHaSerialNumber('');
+    setHaDurationVal(12);
+    setHaDurationUnit('أشهر');
+    setHaWarrantyStart(new Date().toISOString().slice(0, 10));
+    setHaOperationType('بيع جديد');
     setPreviewInvoiceNumber(`INV-2026-${Math.floor(100 + Math.random() * 900)}`);
   };
 
@@ -582,13 +671,27 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const totalCreditDebtYER = creditInvoices.reduce((acc, i) => acc + i.remainingYER, 0);
   const totalInsuranceYER = insuranceInvoices.reduce((acc, i) => acc + i.totalYER, 0);
 
+  const branchReturns = salesReturns.filter(
+    (r) =>
+      (selectedBranchId === 'all' || r.branchId === selectedBranchId) &&
+      (!searchTerm.trim() ||
+        r.returnNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        r.originalInvoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        r.customerName.includes(searchTerm) ||
+        r.reason.includes(searchTerm))
+  );
+  const totalReturnsYER = branchReturns.reduce((acc, r) => acc + (r.returnAmountYER || 0), 0);
+
   // Filtered invoices
   const filteredInvoices = invoices.filter((inv) => {
     const matchBranch = selectedBranchId === 'all' || inv.branchId === selectedBranchId;
+    const searchLower = searchTerm.toLowerCase();
     const matchSearch =
-      inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      inv.invoiceNumber.toLowerCase().includes(searchLower) ||
       inv.customerName.includes(searchTerm) ||
-      inv.customerPhone.includes(searchTerm);
+      inv.customerPhone.includes(searchTerm) ||
+      (inv.hearingAidWarranty?.serialNumber || '').toLowerCase().includes(searchLower) ||
+      (inv.hearingAidWarranty?.deviceModel || '').toLowerCase().includes(searchLower);
 
     // Quick sales filter: cash / credit / insurance
     let matchQuick = true;
@@ -841,10 +944,46 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             insuranceNetClaimYER: isSelectedGroupInsurance ? calculatedNetClaim : Math.max(0, currentTotal - Math.round(currentTotal * (insuranceCopayPercentage / 100))),
             claimStatus: 'جديدة - بانتظار الرفع'
           }
-        : undefined
+        : undefined,
+
+      // Hearing Aid Warranty & Replacement Tracking
+      hearingAidWarranty:
+        !isSelectedGroupInsurance &&
+        (showWarrantyFields || finalProdCategory === 'audiology') &&
+        (haDeviceModel.trim() || haSerialNumber.trim())
+          ? {
+              deviceModel: haDeviceModel.trim() || finalProdName,
+              serialNumber: haSerialNumber.trim() || `SN-${Date.now().toString().slice(-6)}`,
+              warrantyDurationValue: Math.max(1, Number(haDurationVal) || 12),
+              warrantyDurationUnit: haDurationUnit,
+              warrantyStartDate: haWarrantyStart || invoiceDate || now.toISOString().slice(0, 10),
+              warrantyEndDate: calcWarrantyEndDate(
+                haWarrantyStart || invoiceDate || now.toISOString().slice(0, 10),
+                haDurationVal,
+                haDurationUnit
+              ),
+              operationType: haOperationType
+            }
+          : undefined
     };
 
     onAddInvoice(newInvoice);
+
+    if (attachedInvoiceImage && onArchiveDocument) {
+      onArchiveDocument({
+        docType: 'فاتورة مبيعات يدوية',
+        title: `فاتورة مبيعات - ${newInvoice.customerName}`,
+        referenceNumber: invoiceNum,
+        branchId: finalBranchId,
+        branchName: finalBranchName,
+        partyName: newInvoice.customerName,
+        amountYER: invTotal,
+        date: invoiceDate || now.toISOString().slice(0, 10),
+        imageDataUrl: attachedInvoiceImage,
+        notes: newInvoice.items.map((it) => it.productName).join('، '),
+        recordedBy: selectedStaffMember?.name || (isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات')
+      });
+    }
 
     // If paid via bank on immediate cash/installment invoice, register a bank deposit for audit
     if (requiresImmediatePaymentChannel && paymentChannelType === 'حساب_مصرفي' && currentPaidYER > 0 && onAddBankDeposit && bank) {
@@ -937,15 +1076,12 @@ ${itemsText}
             </span>
           </div>
 
-          <div
-            className="flex items-center gap-2 overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0 w-full sm:w-auto"
-            style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
-          >
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             {quickSalesFilter !== 'all' && (
               <button
                 type="button"
                 onClick={() => setQuickSalesFilter('all')}
-                className="text-xs text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 min-h-[40px] text-xs text-slate-300 hover:text-white px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 transition cursor-pointer shrink-0 whitespace-nowrap flex items-center justify-center"
               >
                 إلغاء التصفية (عرض الكل)
               </button>
@@ -956,7 +1092,7 @@ ${itemsText}
               <button
                 type="button"
                 onClick={onOpenReceiptModal}
-                className="py-1.5 px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
                 title="إصدار سند قبض نقدي/بنكي للفرع (اختصار: F4)"
               >
                 <span>💵</span>
@@ -968,10 +1104,10 @@ ${itemsText}
             {canSendWhatsApp && (
               <button
                 onClick={() => setShowInstallmentsCenterModal(true)}
-                className="py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
                 title="متابعة أقساط العملاء المستحقة وإرسال تذكيرات واتساب فورية"
               >
-                <Clock className="w-4 h-4 text-amber-400" />
+                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span className="hidden sm:inline">تذكيرات الأقساط</span>
                 <span className="sm:hidden">الأقساط</span>
                 {dueInstallmentsCount > 0 && (
@@ -987,11 +1123,12 @@ ${itemsText}
               <button
                 type="button"
                 onClick={onOpenEndOfDayModal}
-                className="py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
                 title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
               >
                 <span>🌙</span>
                 <span className="hidden sm:inline">إغلاق وترحيل الدوام</span>
+                <span className="sm:hidden">إغلاق الدوام</span>
               </button>
             )}
 
@@ -1001,12 +1138,12 @@ ${itemsText}
                 id="btn-export-sales-csv"
                 type="button"
                 onClick={() => setShowExportAccountingModal(true)}
-                className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0"
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
                 title="تصدير بيانات الفواتير والمصروفات إلى ملف Excel (CSV)"
               >
                 <span>📊</span>
                 <span className="hidden sm:inline">تصدير Excel (CSV)</span>
-                <span className="sm:hidden">تصدير</span>
+                <span className="sm:hidden">تصدير Excel</span>
               </button>
             )}
 
@@ -1015,12 +1152,41 @@ ${itemsText}
               id="btn-scan-barcode-toolbar"
               type="button"
               onClick={() => setShowBarcodeScannerModal(true)}
-              className="py-1.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/25 transition cursor-pointer active:scale-95 shrink-0"
+              className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
               title="مسح باركود المنتج بكاميرا الجوال وجلب بياناته وسعره تلقائياً"
             >
-              <Camera className="w-4 h-4 text-emerald-200" />
-              <span>📷 مسح باركود بالكاميرا</span>
+              <Camera className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+              <span className="hidden sm:inline">📷 مسح باركود بالكاميرا</span>
+              <span className="sm:hidden">مسح باركود</span>
             </button>
+
+            {/* Sales Return Invoice Button (Admin direct / Employee behind Manager PIN) */}
+            {onAddSalesReturn && (
+              <button
+                type="button"
+                onClick={openSalesReturnFlow}
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                title={
+                  isAdmin
+                    ? 'إصدار فاتورة مردود مبيعات مستقلة مرتبطة برقم الفاتورة الأصلية'
+                    : 'إصدار فاتورة مردود (مقيد — يتطلب رمز اعتماد المدير / المحاسب)'
+                }
+              >
+                <span>{isAdmin ? '↩️ فاتورة مردود' : '🔒 مردود (مدير)'}</span>
+              </button>
+            )}
+
+            {/* Document Photo Archive Quick Button */}
+            {onOpenDocumentArchive && (
+              <button
+                type="button"
+                onClick={onOpenDocumentArchive}
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                title="الأرشيف المصور للفواتير وسندات الإيداع"
+              >
+                <span>🗄️ الأرشيف ({documentArchivesCount})</span>
+              </button>
+            )}
 
             <button
               id="btn-new-sales-invoice"
@@ -1032,7 +1198,7 @@ ${itemsText}
                 }
                 setShowNewInvoiceModal(true);
               }}
-              className="py-1.5 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0"
+              className="col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
               title="إصدار فاتورة جديدة (اختصار لوحة المفاتيح: F1)"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -1041,8 +1207,8 @@ ${itemsText}
           </div>
         </div>
 
-        {/* 3 Prominent Sales Type Filter Buttons */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {/* 4 Prominent Sales Type Filter Buttons (Cash / Credit / Insurance / Returns) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setQuickSalesFilter(quickSalesFilter === 'cash' ? 'all' : 'cash')}
@@ -1084,6 +1250,20 @@ ${itemsText}
             <span>تأمين</span>
             <span className="text-[11px] opacity-80 font-mono">({insuranceInvoices.length})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickSalesFilter(quickSalesFilter === 'returns' ? 'all' : 'returns')}
+            className={`min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition flex flex-col sm:flex-row items-center justify-center gap-1.5 shadow-md active:scale-95 cursor-pointer ${
+              quickSalesFilter === 'returns'
+                ? 'bg-rose-600 text-white ring-2 ring-rose-300 shadow-rose-600/30'
+                : 'bg-slate-900/90 hover:bg-slate-800 text-rose-200 border border-rose-500/30'
+            }`}
+          >
+            <span className="text-sm sm:text-base">↩️</span>
+            <span>المردودات</span>
+            <span className="text-[11px] opacity-80 font-mono">({branchReturns.length})</span>
+          </button>
         </div>
 
         {/* sales-display-area: Dynamic context banner */}
@@ -1094,7 +1274,7 @@ ${itemsText}
           {quickSalesFilter === 'all' && (
             <div className="flex items-center gap-2 text-[#94a3b8]">
               <span className="text-base">ℹ️</span>
-              <span>اختر نوع البيع (نقداً / آجل / تأمين) لعرض البيانات والفواتير الخاصة به فقط...</span>
+              <span>اختر نوع البيع (نقداً / آجل / تأمين / مردودات) لعرض البيانات والفواتير الخاصة به فقط...</span>
             </div>
           )}
           {quickSalesFilter === 'cash' && (
@@ -1121,20 +1301,30 @@ ${itemsText}
               </span>
             </div>
           )}
+          {quickSalesFilter === 'returns' && (
+            <div className="flex items-center gap-2 text-rose-300 font-medium">
+              <span className="text-base">↩️</span>
+              <span>
+                <strong>فواتير مردودات المبيعات المستقلة:</strong> عدد {branchReturns.length} قيد مردود بإجمالي مسترجع <strong>{totalReturnsYER.toLocaleString()} ر.ي</strong> (مخصوم آلياً من الصندوق/البنك).
+              </span>
+            </div>
+          )}
 
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <span className="text-[11px] text-slate-400 font-mono">الحالة:</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer"
-            >
-              <option value="all">كافة الحالات</option>
-              <option value="قيد التجهيز في الورشة">قيد التجهيز بالورشة</option>
-              <option value="جاهز للتسليم">جاهز للتسليم</option>
-              <option value="تم الاستلام بالكامل">مستلم بالكامل</option>
-            </select>
-          </div>
+          {quickSalesFilter !== 'returns' && (
+            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+              <span className="text-[11px] text-slate-400 font-mono">الحالة:</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as any)}
+                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer"
+              >
+                <option value="all">كافة الحالات</option>
+                <option value="قيد التجهيز في الورشة">قيد التجهيز بالورشة</option>
+                <option value="جاهز للتسليم">جاهز للتسليم</option>
+                <option value="تم الاستلام بالكامل">مستلم بالكامل</option>
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1182,8 +1372,105 @@ ${itemsText}
         </div>
       )}
 
-      {/* Invoices List / Table */}
-      {filteredInvoices.length === 0 ? (
+      {/* Invoices OR Sales Returns List */}
+      {quickSalesFilter === 'returns' ? (
+        branchReturns.length === 0 ? (
+          <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
+            <span className="text-4xl block">↩️</span>
+            <h4 className="text-sm font-bold text-white">لا توجد فواتير مردود مبيعات مسجلة</h4>
+            <p className="text-xs text-slate-500">
+              يتم توثيق كل مردود كحركة مالية مستقلة مرتبطة بالفاتورة الأصلية دون حذف الفاتورة المعتمدة.
+            </p>
+            {onAddSalesReturn && (
+              <button
+                type="button"
+                onClick={openSalesReturnFlow}
+                className="mt-2 py-2 px-4 rounded-xl bg-rose-600 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>{isAdmin ? '↩️ إصدار فاتورة مردود الآن' : '🔒 إصدار مردود (باعتماد المدير)'}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {branchReturns.map((ret) => (
+              <div
+                key={ret.id}
+                className="bg-slate-900/90 border border-rose-500/35 rounded-2xl p-3.5 sm:p-4 shadow-md space-y-2.5 text-right"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/35 font-mono text-xs font-black">
+                      {ret.returnNumber}
+                    </span>
+                    <span className="font-bold text-white text-sm">{ret.customerName}</span>
+                    <span className="text-[11px] text-slate-400 font-mono">
+                      (مرجع أصل: {ret.originalInvoiceNumber})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-black text-rose-400 text-sm">
+                      -{ret.returnAmountYER.toLocaleString()} ر.ي
+                    </span>
+                    {ret.currency !== 'YER' && (
+                      <span className="text-[10px] bg-slate-950 border border-slate-700 px-2 py-0.5 rounded font-mono text-amber-300">
+                        ({ret.returnAmountInCurrency} {ret.currency === 'SAR' ? 'ر.س' : '$'})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+                  <div>
+                    <span className="text-slate-400">جهة الخصم / الصرف: </span>
+                    <strong className="text-sky-300">
+                      {ret.cashTillName || ret.bankAccountName || 'صندوق الفرع'}
+                    </strong>
+                    {ret.bankReferenceNumber && (
+                      <span className="block text-[10px] text-amber-300 font-mono">
+                        مرجع بنكي: {ret.bankReferenceNumber}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-slate-400">الفرع / المعتمد: </span>
+                    <strong className="text-slate-200">{ret.branchName}</strong>
+                    <span className="block text-[10px] text-emerald-300 font-bold">
+                      🛡️ المعتمد: {ret.approvedBy || ret.recordedBy}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">التاريخ: </span>
+                    <span className="font-mono text-slate-300">{ret.createdAt}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <p className="text-rose-200 bg-rose-950/30 border border-rose-500/20 px-3 py-1.5 rounded-xl flex-1">
+                    <strong>سبب المردود:</strong> {ret.reason}
+                  </p>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await exportImmediateToGoogleSheets('sales_return', ret);
+                          onShowToast(res.message, 'success');
+                        } catch {
+                          onShowToast('تم ترحيل بيانات المردود لجدول جوجل', 'info');
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 rounded-xl font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      📊 Google Sheets
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : filteredInvoices.length === 0 ? (
         <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
           <FileText className="w-12 h-12 text-slate-600 mx-auto" />
           <h4 className="text-sm font-bold text-white">
@@ -1207,7 +1494,19 @@ ${itemsText}
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredInvoices.map((inv) => (
+          {filteredInvoices.map((inv) => {
+            const linkedReturnsCount = salesReturns.filter((r) => r.originalInvoiceId === inv.id).length;
+            const isImmutableApproved = Boolean(
+              inv.isApprovedLocked ||
+                inv.status === 'تم الاستلام بالكامل' ||
+                inv.hasReturns ||
+                linkedReturnsCount > 0
+            );
+            const warrantyBadge = inv.hearingAidWarranty
+              ? getWarrantyStatusInfo(inv.hearingAidWarranty)
+              : null;
+
+            return (
             <div
               key={inv.id}
               className="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-3.5 sm:p-4 hover:border-sky-500/30 transition shadow-md space-y-3"
@@ -1215,7 +1514,7 @@ ${itemsText}
               {/* Header row: Customer, Branch, Invoice No, and Status */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h4 className="font-bold text-white text-sm sm:text-base flex items-center gap-1.5">
+                  <h4 className="font-bold text-white text-sm sm:text-base flex items-center gap-1.5 flex-wrap">
                     <span>{inv.customerName}</span>
                     {inv.isAudiologyOrder && (
                       <Badge variant="purple">سمعيات</Badge>
@@ -1229,6 +1528,11 @@ ${itemsText}
                         <span>تأمين: {inv.insuranceDetails?.approvalNumber || 'معتمدة'}</span>
                       </span>
                     )}
+                    {(inv.hasReturns || linkedReturnsCount > 0) && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 font-bold font-mono">
+                        ↩️ مردود: {(inv.returnedAmountYER || 0).toLocaleString()} ر.ي
+                      </span>
+                    )}
                   </h4>
                   <span className="text-slate-500 text-xs">·</span>
                   <span className="font-mono text-slate-400 text-xs">{inv.invoiceNumber}</span>
@@ -1236,19 +1540,28 @@ ${itemsText}
                   <span className="text-slate-400 text-xs">{inv.branchName}</span>
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
-                  {/* Status Progress Button Dropdown (Editable ONLY by Admin; read-only badge for Sales/Staff) */}
+                <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                  {/* Status Progress Button Dropdown (Locked from reverting if approved & returned) */}
                   {canEditOrDeleteInvoices ? (
                     <div className="flex items-center gap-1">
                       {(['قيد التجهيز في الورشة', 'جاهز للتسليم', 'تم الاستلام بالكامل'] as const).map(
-                        (st) => (
+                        (st) => {
+                          const disableRollback =
+                            (inv.hasReturns || linkedReturnsCount > 0) &&
+                            inv.status === 'تم الاستلام بالكامل' &&
+                            st !== 'تم الاستلام بالكامل';
+                          return (
                           <button
                             key={st}
+                            disabled={disableRollback}
                             onClick={() => {
+                              if (disableRollback) return;
                               onUpdateInvoiceStatus(inv.id, st);
                               onShowToast(`تم تحديث حالة الفاتورة ${inv.invoiceNumber} إلى: ${st}`, 'success');
                             }}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer border ${
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold transition border ${
+                              disableRollback ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                            } ${
                               inv.status === st
                                 ? st === 'جاهز للتسليم'
                                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
@@ -1264,7 +1577,8 @@ ${itemsText}
                               ? '📦 جاهز'
                               : '✅ مستلم'}
                           </button>
-                        )
+                          );
+                        }
                       )}
                     </div>
                   ) : (
@@ -1285,16 +1599,25 @@ ${itemsText}
                     </span>
                   )}
 
-                  {/* Delete button (Strictly Admin Only) */}
+                  {/* Approved Immutability Lock vs Delete Button */}
                   {canEditOrDeleteInvoices && (
-                    <button
-                      onClick={() => setInvoiceToDelete(inv)}
-                      className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition cursor-pointer"
-                      title="حذف الفاتورة نهائياً"
-                      aria-label="حذف الفاتورة"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    isImmutableApproved ? (
+                      <span
+                        className="px-2 py-1 rounded-lg bg-slate-950 text-amber-300 border border-amber-500/30 text-[10px] font-bold"
+                        title="فاتورة معتمدة / مرتبطة بمردود — محمية من الحذف والتعديل (يتم إصدار فاتورة مردود مستقلة لأي تسوية)"
+                      >
+                        🔒 معتمدة
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => setInvoiceToDelete(inv)}
+                        className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition cursor-pointer"
+                        title="حذف الفاتورة نهائياً"
+                        aria-label="حذف الفاتورة"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )
                   )}
                 </div>
               </div>
@@ -1309,6 +1632,38 @@ ${itemsText}
                     </span>
                   </div>
                 ))}
+
+                {/* Hearing Aid Warranty Live Card Badge */}
+                {inv.hearingAidWarranty && warrantyBadge && (
+                  <div className="mt-1.5 pt-1.5 border-t border-purple-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-purple-950/25 px-2.5 py-1.5 rounded-xl border border-purple-500/20">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-purple-300">🦻 {inv.hearingAidWarranty.deviceModel}</span>
+                      <span className="font-mono text-sky-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-700">
+                        SN: {inv.hearingAidWarranty.serialNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 font-bold">
+                        {inv.hearingAidWarranty.operationType}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] text-slate-400">
+                        ينتهي: {inv.hearingAidWarranty.warrantyEndDate}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                          warrantyBadge.isActive
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+                            : 'bg-rose-500/20 text-rose-300 border-rose-500/35'
+                        }`}
+                      >
+                        {warrantyBadge.isActive
+                          ? `🛡️ ساري ضمن الضمان — متبقي ${warrantyBadge.diffDays} يوم`
+                          : '⚠️ منتهي الضمان'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {!inv.isInsuranceOrder && inv.opticalOrderDetails && (
                   <div className="pt-1.5 mt-1 border-t border-slate-800/70 space-y-1 text-[10px]">
                     <div className="flex flex-wrap items-center gap-1.5 text-sky-300 font-bold">
@@ -1496,6 +1851,17 @@ ${itemsText}
                     <span>السند الحراري</span>
                   </button>
 
+                  {inv.invoiceImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingInvoiceImage(inv.invoiceImageUrl!)}
+                      className="min-h-[38px] px-3 bg-teal-950/50 hover:bg-teal-900/60 text-teal-300 border border-teal-500/35 rounded-xl font-bold text-xs transition flex items-center gap-1 cursor-pointer active:scale-95"
+                      title="عرض صورة الفاتورة اليدوية المؤرشفة"
+                    >
+                      <span>📷 صورة الفاتورة</span>
+                    </button>
+                  )}
+
                   {/* Immediate Google Sheets Export (Admin Only) */}
                   {isAdmin && (
                     <button
@@ -1518,7 +1884,8 @@ ${itemsText}
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -2548,6 +2915,115 @@ ${itemsText}
             </div>
           )}
 
+          {/* Hearing Aid Warranty & Replacement Section (Auto-visible for audiology or manual toggle) */}
+          {!isSelectedGroupInsurance && (
+            <div className="p-3 bg-purple-950/20 border border-purple-500/35 rounded-2xl space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-purple-300 flex items-center gap-1.5">
+                  <span>🦻</span>
+                  <span>ضمان وتبديل السماعات الطبية (السيريال والمدة):</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowWarrantyFields(!showWarrantyFields)}
+                  className="px-2.5 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/30 font-bold text-[11px] cursor-pointer"
+                >
+                  {showWarrantyFields ||
+                  (isCustomProduct ? customProductCategory === 'audiology' : selectedProduct?.category === 'audiology')
+                    ? '🔽 مفعّل'
+                    : '➕ تفعيل ضمان السماعة'}
+                </button>
+              </div>
+
+              {(showWarrantyFields ||
+                (isCustomProduct ? customProductCategory === 'audiology' : selectedProduct?.category === 'audiology')) && (
+                <div className="space-y-2.5 pt-1 border-t border-purple-500/20">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">نوع / موديل السماعة:</label>
+                      <input
+                        type="text"
+                        value={haDeviceModel}
+                        onChange={(e) => setHaDeviceModel(e.target.value)}
+                        placeholder={selectedProduct?.name || 'مثال: Phonak Audeo P50 / Starkey'}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-purple-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">الرقم التسلسلي (Serial Number):</label>
+                      <input
+                        type="text"
+                        value={haSerialNumber}
+                        onChange={(e) => setHaSerialNumber(e.target.value)}
+                        placeholder="مثال: SN-HA-2026-8841"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-mono font-bold text-xs focus:outline-none focus:border-purple-400"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">نوع العملية:</label>
+                      <select
+                        value={haOperationType}
+                        onChange={(e) => setHaOperationType(e.target.value as HearingAidOperationType)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <option value="بيع جديد">بيع جديد</option>
+                        <option value="صيانة تحت الضمان">صيانة تحت الضمان</option>
+                        <option value="تبديل ضمن الضمان">تبديل ضمن الضمان</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">مدة الضمان:</label>
+                      <div className="flex gap-1.5">
+                        <NumericInput
+                          min={1}
+                          value={haDurationVal}
+                          onValueChange={(v) => setHaDurationVal(Math.max(1, v || 1))}
+                          className="w-16 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white font-mono text-center text-xs font-bold"
+                        />
+                        <select
+                          value={haDurationUnit}
+                          onChange={(e) => setHaDurationUnit(e.target.value as 'أشهر' | 'سنوات')}
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <option value="أشهر">أشهر</option>
+                          <option value="سنوات">سنوات</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">تاريخ بدء الضمان:</label>
+                      <input
+                        type="date"
+                        value={haWarrantyStart}
+                        onChange={(e) => setHaWarrantyStart(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-2 bg-slate-900/90 border border-purple-500/25 rounded-xl flex items-center justify-between text-[11px]">
+                    <span className="text-purple-200 font-semibold">تاريخ انتهاء الضمان المحسوب آلياً:</span>
+                    <span className="font-mono font-black text-emerald-300">
+                      🛡️ {calcWarrantyEndDate(haWarrantyStart, haDurationVal, haDurationUnit)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Instant Camera Photo Capture for Manual Sales Invoice */}
+          <DocumentCaptureField
+            label="📷 تصوير الفاتورة اليدوية / المرفق (يُحفظ بالأرشيف المصور)"
+            imageUrl={attachedInvoiceImage}
+            onImageChange={(url) => setAttachedInvoiceImage(url)}
+            compact
+          />
+
           {/* Notes */}
           <div>
             <label className="block text-slate-300 font-semibold mb-1 text-xs">
@@ -3288,27 +3764,374 @@ ${itemsText}
         </Suspense>
       )}
 
-      {/* Mobile Floating Action Buttons (FAB) for Instant 1-Thumb Barcode Scanning & Sales Invoice Creation */}
-      <div className="fixed bottom-6 left-5 z-40 sm:hidden flex items-center gap-2">
+      {/* Sales Return Invoice Modal (فاتورة مردود مبيعات مستقلة) */}
+      <Modal
+        isOpen={showSalesReturnModal}
+        onClose={() => setShowSalesReturnModal(false)}
+        title="↩️ إصدار فاتورة مردود مبيعات"
+        subtitle="تسجيل قيد مردود مستقل مخصوم من الصندوق أو المصرف مع الإبقاء على الفاتورة الأصلية محمية"
+        maxWidth="md"
+      >
+        {(() => {
+          const origInv = invoices.find((i) => i.id === returnOrigInvoiceId) || branchInvoices[0];
+          const retRate =
+            currencyConfigs.find((c) => c.code === returnCurrency)?.rateToYER ||
+            (returnCurrency === 'SAR' ? sarRate : returnCurrency === 'USD' ? usdRate : 1);
+          const retAmountYER =
+            returnCurrency === 'YER'
+              ? Math.round(returnAmount || 0)
+              : Math.round((returnAmount || 0) * retRate);
+          const selectedRetTill = availableBranchTills.find((t) => t.id === returnTillId) || availableBranchTills[0] || cashTills[0];
+          const selectedRetBank = bankAccounts.find((b) => b.id === returnBankId) || bankAccounts[0];
+
+          const handleSubmitReturn = (e: React.FormEvent) => {
+            e.preventDefault();
+            if (!onAddSalesReturn) return;
+            if (!origInv) {
+              onShowToast('لا توجد فاتورة أصلية محددة للربط بالمردود', 'error');
+              return;
+            }
+            if (retAmountYER <= 0) {
+              onShowToast('يرجى إدخال مبلغ مردود أكبر من الصفر', 'error');
+              return;
+            }
+            if (returnChannelType === 'حساب_مصرفي' && !returnBankRef.trim()) {
+              onShowToast('يرجى إدخال رقم المرجع البنكي للتحويل المرتجع', 'error');
+              return;
+            }
+            if (!returnReason.trim()) {
+              onShowToast('يرجى كتابة سبب المردود لتوثيق القيد', 'error');
+              return;
+            }
+
+            const now = new Date();
+            const retRecord: SalesReturnRecord = {
+              id: `ret-${Date.now()}`,
+              returnNumber: `RET-${now.getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+              originalInvoiceId: origInv.id,
+              originalInvoiceNumber: origInv.invoiceNumber,
+              customerName: origInv.customerName,
+              branchId: origInv.branchId || activeBranchId,
+              branchName: origInv.branchName,
+              returnAmountYER: retAmountYER,
+              currency: returnCurrency,
+              exchangeRate: retRate,
+              returnAmountInCurrency: Number(returnAmount || 0),
+              refundChannelType: returnChannelType,
+              cashTillId: returnChannelType === 'صندوق_نقدي' ? selectedRetTill?.id : undefined,
+              cashTillName: returnChannelType === 'صندوق_نقدي' ? selectedRetTill?.name : undefined,
+              bankAccountId: returnChannelType === 'حساب_مصرفي' ? selectedRetBank?.id : undefined,
+              bankAccountName: returnChannelType === 'حساب_مصرفي' ? selectedRetBank?.bankName : undefined,
+              bankReferenceNumber: returnChannelType === 'حساب_مصرفي' ? returnBankRef.trim() : undefined,
+              reason: returnReason.trim(),
+              recordedBy: isAdmin ? 'المدير / المحاسب' : `موظف المبيعات (باعتماد: ${returnApproverName.trim() || 'المدير'})`,
+              approvedBy: returnApproverName.trim() || 'المدير / المحاسب',
+              approvedByPinVerified: isAdmin ? true : returnPinVerified,
+              createdAt: now.toISOString().slice(0, 16).replace('T', ' '),
+              createdAtIso: now.toISOString()
+            };
+
+            onAddSalesReturn(retRecord);
+            setShowSalesReturnModal(false);
+            setReturnPinVerified(false);
+          };
+
+          return (
+            <form onSubmit={handleSubmitReturn} className="space-y-3.5 text-right text-xs">
+              <div className="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 flex items-center justify-between text-[11px]">
+                <span className="text-emerald-300 font-bold">🛡️ اعتماد المردود:</span>
+                <span className="text-white font-black">{returnApproverName}</span>
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">1. رقم الفاتورة الأصلية المرتبطة *:</label>
+                <select
+                  value={origInv?.id || ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setReturnOrigInvoiceId(nextId);
+                    const found = invoices.find((i) => i.id === nextId);
+                    if (found) setReturnAmount(found.paidYER || found.totalYER);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white font-bold"
+                >
+                  {branchInvoices.length === 0 ? (
+                    <option value="">لا توجد فواتير بالفرع</option>
+                  ) : (
+                    branchInvoices.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.invoiceNumber} — {inv.customerName} ({inv.totalYER.toLocaleString()} ر.ي)
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              {origInv && (
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-3 gap-2 text-center font-mono">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block font-sans">إجمالي الأصل</span>
+                    <strong className="text-white">{origInv.totalYER.toLocaleString()} ر.ي</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-emerald-400 block font-sans">الواصل سابقاً</span>
+                    <strong className="text-emerald-300">{origInv.paidYER.toLocaleString()} ر.ي</strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-amber-400 block font-sans">مرتجع سابقاً</span>
+                    <strong className="text-rose-300">{(origInv.returnedAmountYER || 0).toLocaleString()} ر.ي</strong>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-rose-300 font-bold mb-1">2. المبلغ المردود *:</label>
+                  <NumericInput
+                    min={1}
+                    allowDecimal={returnCurrency !== 'YER'}
+                    required
+                    value={returnAmount}
+                    onValueChange={setReturnAmount}
+                    className="w-full bg-slate-950 border border-rose-500/40 rounded-xl px-3 py-2 text-rose-300 font-mono font-black text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-amber-300 font-bold mb-1">3. العملة:</label>
+                  <select
+                    value={returnCurrency}
+                    onChange={(e) => setReturnCurrency(e.target.value as CurrencyCode)}
+                    className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-2 text-amber-200 font-bold"
+                  >
+                    <option value="YER">ر.ي — ريال يمني</option>
+                    <option value="SAR">ر.س — ريال سعودي ({sarRate} ر.ي)</option>
+                    <option value="USD">$ — دولار أمريكي ({usdRate} ر.ي)</option>
+                  </select>
+                </div>
+              </div>
+
+              {returnCurrency !== 'YER' && (
+                <div className="p-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-[11px] flex items-center justify-between font-mono">
+                  <span className="text-amber-300 font-sans">المعادل بالريال اليمني المخصوم:</span>
+                  <strong className="text-white">{retAmountYER.toLocaleString()} ر.ي</strong>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="block text-slate-300 font-bold">4. الجهة التي تم الخصم / الصرف منها *:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReturnChannelType('صندوق_نقدي')}
+                    className={`py-2 px-3 rounded-xl border font-bold cursor-pointer ${
+                      returnChannelType === 'صندوق_نقدي'
+                        ? 'bg-emerald-600/25 border-emerald-500 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    💵 صندوق الفرع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReturnChannelType('حساب_مصرفي')}
+                    className={`py-2 px-3 rounded-xl border font-bold cursor-pointer ${
+                      returnChannelType === 'حساب_مصرفي'
+                        ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    🏦 المصرف / البنك
+                  </button>
+                </div>
+
+                {returnChannelType === 'صندوق_نقدي' ? (
+                  <select
+                    value={selectedRetTill?.id || ''}
+                    disabled={isBranchRestricted}
+                    onChange={(e) => setReturnTillId(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold disabled:opacity-80"
+                  >
+                    {(isBranchRestricted ? availableBranchTills : cashTills).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {isAdmin ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي)` : `${t.name} 🔒`}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="space-y-2">
+                    <select
+                      value={selectedRetBank?.id || ''}
+                      onChange={(e) => setReturnBankId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold"
+                    >
+                      {bankAccounts.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.bankName} — {b.accountNumber}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={returnBankRef}
+                      onChange={(e) => setReturnBankRef(e.target.value)}
+                      placeholder="رقم المرجع للتحويل البنكي * (إلزامي)"
+                      className="w-full bg-slate-950 border border-sky-500/40 rounded-xl px-3 py-2 text-white font-mono"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">5. سبب المردود *:</label>
+                <input
+                  type="text"
+                  required
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder="مثال: استرجاع إطار، تعديل مقاس عدسات، إلغاء طلب قبل التجهيز..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowSalesReturnModal(false)}
+                  className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-2xl font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 text-white font-black rounded-2xl shadow-lg cursor-pointer"
+                >
+                  ↩️ اعتماد فاتورة المردود وخصم الرصيد
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </Modal>
+
+      {/* Archived Sales Invoice Photo Lightbox */}
+      <Modal
+        isOpen={!!viewingInvoiceImage}
+        onClose={() => setViewingInvoiceImage(null)}
+        title="📷 صورة الفاتورة اليدوية المؤرشفة"
+        maxWidth="lg"
+      >
+        {viewingInvoiceImage && (
+          <div className="flex items-center justify-center bg-slate-950 rounded-2xl border border-slate-800 p-2">
+            <img
+              src={viewingInvoiceImage}
+              alt="صورة الفاتورة المؤرشفة"
+              className="max-w-full max-h-[75vh] object-contain rounded-xl"
+            />
+          </div>
+        )}
+      </Modal>
+
+      {/* Manager PIN Approval Gate for Sales Returns in Employee Mode */}
+      <Modal
+        isOpen={showReturnPinGateModal}
+        onClose={() => {
+          setShowReturnPinGateModal(false);
+          setReturnApproverPin('');
+        }}
+        title="🔒 اعتماد المدير / المحاسب لإصدار مردود"
+        subtitle="إصدار فواتير المردود مقيد بصلاحية الإدارة — أدخل رمز الأمان الإداري للمتابعة"
+        maxWidth="sm"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!returnApproverName.trim()) {
+              onShowToast('يرجى كتابة اسم المدير أو المحاسب المعتمد', 'error');
+              return;
+            }
+            if (!securityService.verifyPin(returnApproverPin)) {
+              onShowToast('رمز الأمان الإداري غير صحيح — غير مصرح بإصدار المردود ❌', 'error');
+              return;
+            }
+            setReturnPinVerified(true);
+            setReturnApproverPin('');
+            setShowReturnPinGateModal(false);
+            setShowSalesReturnModal(true);
+          }}
+          className="space-y-3 text-right text-xs"
+        >
+          <div>
+            <label className="block text-slate-300 font-bold mb-1">اسم المدير / المحاسب المعتمد *:</label>
+            <input
+              type="text"
+              required
+              value={returnApproverName}
+              onChange={(e) => setReturnApproverName(e.target.value)}
+              placeholder="مثال: أ. محبوب / المحاسب المالي"
+              className="w-full min-h-[42px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-emerald-300 font-bold mb-1">رمز الأمان الإداري (Admin PIN) *:</label>
+            <input
+              type="password"
+              inputMode="numeric"
+              required
+              autoFocus
+              value={returnApproverPin}
+              onChange={(e) => setReturnApproverPin(e.target.value)}
+              placeholder="أدخل رمز اعتماد المدير..."
+              className="w-full min-h-[42px] bg-slate-950 border border-emerald-500/40 rounded-xl px-3 py-2 text-white font-mono tracking-widest"
+            />
+          </div>
+
+          <div className="flex gap-2 pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowReturnPinGateModal(false);
+                setReturnApproverPin('');
+              }}
+              className="py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold cursor-pointer"
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-black rounded-xl shadow-lg cursor-pointer"
+            >
+              🔓 تحقق وفتح فاتورة المردود
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Docked Mobile Bottom Quick-Action Bar (Zero Card Overlap on Mobile Screens) */}
+      <div className="fixed bottom-0 inset-x-0 z-30 sm:hidden bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 py-2 flex items-center gap-2 shadow-2xl">
         <button
           type="button"
           onClick={() => setShowBarcodeScannerModal(true)}
-          className="w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xl shadow-2xl shadow-emerald-600/60 border border-emerald-300/40 active:scale-95 transition cursor-pointer flex items-center justify-center hover:brightness-110"
-          title="مسح باركود المنتج بكاميرا الجوال"
+          className="flex-1 min-h-[44px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-lg border border-emerald-400/30 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
         >
           <span>📷</span>
+          <span>مسح بالكاميرا</span>
         </button>
 
         <button
+          type="button"
           onClick={() => {
             resetForm();
+            setInvoiceDate(new Date().toISOString().split('T')[0]);
+            if (!salesStaffId && allowedBranchStaff.length > 0) {
+              setSalesStaffId(allowedBranchStaff[0].id);
+            }
             setShowNewInvoiceModal(true);
           }}
-          className="flex items-center gap-2 py-3 px-4 rounded-full bg-gradient-to-r from-sky-600 via-teal-500 to-emerald-500 text-white font-black text-xs shadow-2xl shadow-sky-600/50 border border-sky-300/40 active:scale-95 transition cursor-pointer hover:brightness-110"
-          title="إصدار فاتورة بيع جديدة"
+          className="flex-[1.3] min-h-[44px] py-2 px-4 rounded-xl bg-gradient-to-r from-sky-600 via-teal-500 to-emerald-500 text-white font-black text-xs shadow-lg border border-sky-300/30 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>+ فاتورة</span>
+          <span>فاتورة بيع جديدة</span>
         </button>
       </div>
     </div>

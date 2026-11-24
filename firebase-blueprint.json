@@ -281,6 +281,14 @@
     "/workspaces/{workspaceId}/purchaseReferenceItems/{recordId}": {
       "schema": { "$ref": "#/entities/RelationalRecord" },
       "description": "Master purchases reference table (item name, type, measurement) — Admin-only writes"
+    },
+    "/workspaces/{workspaceId}/salesReturns/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Independent audited sales returns and refunds linked to original approved invoices"
+    },
+    "/workspaces/{workspaceId}/documentArchives/{recordId}": {
+      "schema": { "$ref": "#/entities/RelationalRecord" },
+      "description": "Compressed photographic document archive for manual invoices, purchases, expenses, and bank deposits"
     }
   }
 }
