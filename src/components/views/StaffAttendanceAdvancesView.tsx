@@ -232,6 +232,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     const managerNameVal = sManagerName.trim() || center.name || 'الإدارة العامة';
 
     const normalizedRole = sRole === 'admin' ? 'admin' : 'sales';
+    const branchChanged = b.id !== editingStaff.branchId;
     const updated: StaffMember = {
       ...editingStaff,
       name: sName.trim(),
@@ -241,6 +242,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       hireDate: sHireDate || new Date().toISOString().slice(0, 10),
       branchId: b.id,
       branchName: b.name,
+      assignedCashTillId: branchChanged ? (b.cashTillId || undefined) : editingStaff.assignedCashTillId,
+      assignedCustomerGroupId: branchChanged ? (b.customerGroupId || undefined) : editingStaff.assignedCustomerGroupId,
       phone: sPhone.trim() || center.phone,
       email: sEmail.trim() || undefined,
       salaryYER: finalSalary,

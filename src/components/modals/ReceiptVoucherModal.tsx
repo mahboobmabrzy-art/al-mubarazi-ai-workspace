@@ -53,6 +53,7 @@ interface ReceiptVoucherModalProps {
   onAddReceipt: (voucher: ReceiptVoucher) => void;
   onNavigateToSettings?: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  preferredCashTillId?: string;
 }
 
 const CORE_PAYMENT_DISBURSEMENT_ITEMS = [
@@ -84,7 +85,8 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   initialChannelType,
   onAddReceipt,
   onNavigateToSettings,
-  onShowToast
+  onShowToast,
+  preferredCashTillId
 }) => {
   const isSalesRole = normalizeRole(currentUserRole) !== 'admin';
   const effectiveLockedBranchId = isSalesRole
@@ -96,7 +98,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     : branches;
   const lockedBranchName = allowedBranches[0]?.name || '';
   const allowedCashTills = isCashierRestricted
-    ? resolveBranchTills(effectiveLockedBranchId, branches, cashTills, true)
+    ? resolveBranchTills(effectiveLockedBranchId, branches, cashTills, true, preferredCashTillId)
     : cashTills;
 
   const openInvoices = useMemo(

@@ -95,12 +95,17 @@ const BackupRestoreModal = lazyWithRetry(() =>
     default: m.BackupRestoreModal
   }))
 );
-import { storageService } from './services/storageService';
+import { storageService, STORAGE_KEYS } from './services/storageService';
 import { syncQueueService } from './services/syncQueueService';
 import { securityService, normalizeRole } from './services/securityService';
 import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
 import { filterRecordsForActiveShift } from './utils/shiftFilter';
-import { resolveEffectiveBranchId, resolveBranchCashTill } from './utils/branchIsolation';
+import {
+  resolveEffectiveBranchId,
+  resolveBranchCashTill,
+  validateAndSyncStaffSession,
+  REVOCATION_ALERT_MESSAGE
+} from './utils/branchIsolation';
 import {
   NetworkIssueState,
   subscribeNetworkIssues,
@@ -341,6 +346,8 @@ export default function App() {
     const s = storageService.getAuthSession();
     return { ...s, role: normalizeRole(s.role) };
   });
+  const [sessionRevokedMessage, setSessionRevokedMessage] = useState<string | null>(null);
+  const [isForcedLoginGate, setIsForcedLoginGate] = useState<boolean>(false);
   const [shiftCutoffAt, setShiftCutoffAt] = useState<string | null>(() =>
     storageService.getShiftCutoffAt()
   );
@@ -359,7 +366,105 @@ export default function App() {
   );
   const effectiveActiveBranchId = isAdmin ? selectedBranchId : effectiveSalesBranchId;
 
+  const revokeActiveSession = (reason: string = REVOCATION_ALERT_MESSAGE) => {
+    const fallbackBranch = branches[0];
+    const revokedSession: AuthUserSession = {
+      email: 'revoked@center.local',
+      name: 'حساب موقوف',
+      role: 'sales',
+      branchId: fallbackBranch?.id || 'all',
+      branchName: fallbackBranch?.name || 'غير محدد',
+      staffId: undefined,
+      assignedCashTillId: undefined,
+      assignedCustomerGroupId: undefined,
+      token: '',
+      loginTime: new Date().toISOString()
+    };
+    setSessionRevokedMessage(reason);
+    setIsForcedLoginGate(true);
+    setAuthSession(revokedSession);
+    storageService.saveAuthSession(revokedSession);
+    setCurrentUserRole('sales');
+    storageService.saveUserRole('sales');
+    setShowAuthModal(true);
+    setToast({
+      id: `toast-revoked-${Date.now()}`,
+      message: reason,
+      type: 'error'
+    });
+  };
+
+  // Synchronous write-path guard invoked before any save/transaction
+  const assertActiveSessionForWrite = (): boolean => {
+    if (isForcedLoginGate || authSession.email === 'revoked@center.local') {
+      revokeActiveSession(REVOCATION_ALERT_MESSAGE);
+      return false;
+    }
+    const check = validateAndSyncStaffSession(
+      authSession,
+      staff,
+      branches,
+      cashTills,
+      customerGroups
+    );
+    if (check.status === 'revoked') {
+      revokeActiveSession(check.reason || REVOCATION_ALERT_MESSAGE);
+      return false;
+    }
+    if (check.status === 'synced' && check.updatedSession) {
+      const next = check.updatedSession;
+      setAuthSession(next);
+      storageService.saveAuthSession(next);
+      const nextRole = normalizeRole(next.role);
+      setCurrentUserRole(nextRole);
+      storageService.saveUserRole(nextRole);
+      if (nextRole === 'sales' && next.branchId) {
+        setSelectedBranchId(next.branchId);
+        storageService.saveBranchFilter(next.branchId);
+      }
+    }
+    return true;
+  };
+
+  // Validate active session on boot and whenever staff/branch/till/group records update (local or Firestore)
   useEffect(() => {
+    const check = validateAndSyncStaffSession(
+      authSession,
+      staff,
+      branches,
+      cashTills,
+      customerGroups
+    );
+    if (check.status === 'revoked') {
+      if (!isForcedLoginGate || !showAuthModal || sessionRevokedMessage !== (check.reason || REVOCATION_ALERT_MESSAGE)) {
+        revokeActiveSession(check.reason || REVOCATION_ALERT_MESSAGE);
+      }
+      return;
+    }
+    if (check.status === 'synced' && check.updatedSession) {
+      const next = check.updatedSession;
+      const branchChanged = next.branchId !== authSession.branchId || (next.assignedCashTillId || '') !== (authSession.assignedCashTillId || '');
+      setAuthSession(next);
+      storageService.saveAuthSession(next);
+      const nextRole = normalizeRole(next.role);
+      if (nextRole !== normalizeRole(currentUserRole)) {
+        setCurrentUserRole(nextRole);
+        storageService.saveUserRole(nextRole);
+      }
+      if (nextRole === 'sales' && next.branchId) {
+        setSelectedBranchId(next.branchId);
+        storageService.saveBranchFilter(next.branchId);
+      }
+      if (branchChanged) {
+        setToast({
+          id: `toast-sync-${Date.now()}`,
+          message: `🔄 تم تحديث بيانات فرعك وصندوقك تلقائياً إلى: ${next.branchName}`,
+          type: 'info'
+        });
+      }
+      return;
+    }
+
     if (!isAdmin && effectiveSalesBranchId && effectiveSalesBranchId !== 'all') {
       if (selectedBranchId !== effectiveSalesBranchId) {
         setSelectedBranchId(effectiveSalesBranchId);
@@ -376,7 +481,38 @@ export default function App() {
         storageService.saveAuthSession(nextSession);
       }
     }
-  }, [isAdmin, effectiveSalesBranchId, selectedBranchId, branches, authSession.branchId]);
+  }, [
+    staff,
+    branches,
+    cashTills,
+    customerGroups,
+    authSession,
+    isAdmin,
+    effectiveSalesBranchId,
+    selectedBranchId,
+    currentUserRole,
+    isForcedLoginGate,
+    showAuthModal,
+    sessionRevokedMessage
+  ]);
+
+  // Cross-tab instant synchronization (supports offline multi-tab suspension/transfer detection)
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (!e.key) return;
+      if (e.key === STORAGE_KEYS.STAFF) {
+        setStaff(storageService.getStaff());
+      } else if (e.key === STORAGE_KEYS.BRANCHES) {
+        setBranches(storageService.getBranches());
+      } else if (e.key === STORAGE_KEYS.CASH_TILLS) {
+        setCashTills(storageService.getCashTills());
+      } else if (e.key === STORAGE_KEYS.CUSTOMER_GROUPS) {
+        setCustomerGroups(storageService.getCustomerGroups());
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   // Active-shift isolated datasets for 'sales' role (reset immediately upon End-of-Shift closure)
   const activeSalesInvoices = useMemo(
@@ -1024,11 +1160,19 @@ export default function App() {
 
   // Official RBAC Authentication Handlers
   const handleLoginSuccess = (session: AuthUserSession) => {
-    const normalizedRole = normalizeRole(session.role);
+    const check = validateAndSyncStaffSession(session, staff, branches, cashTills, customerGroups);
+    if (check.status === 'revoked') {
+      revokeActiveSession(check.reason || REVOCATION_ALERT_MESSAGE);
+      return;
+    }
+    const resolvedSession = check.status === 'synced' && check.updatedSession ? check.updatedSession : session;
+    const normalizedRole = normalizeRole(resolvedSession.role);
     const normalizedSession: AuthUserSession = {
-      ...session,
+      ...resolvedSession,
       role: normalizedRole
     };
+    setSessionRevokedMessage(null);
+    setIsForcedLoginGate(false);
     setAuthSession(normalizedSession);
     storageService.saveAuthSession(normalizedSession);
     setCurrentUserRole(normalizedRole);
@@ -1157,6 +1301,7 @@ export default function App() {
 
   // Invoices Handlers with Automatic Till & Bank Balance Accuracy
   const handleAddInvoice = (newInv: InvoiceRecord) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newInv, ...invoices];
     setInvoices(updated);
     storageService.saveInvoices(updated);
@@ -1326,6 +1471,7 @@ export default function App() {
   };
 
   const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
+    if (!assertActiveSessionForWrite()) return;
     if (!isAdmin && newVoucher.type === 'صرف') {
       showToast('عذراً، صلاحية موظف المبيعات مقتصرة على سندات القبض فقط دون سندات الصرف', 'error');
       return;
@@ -1444,6 +1590,7 @@ export default function App() {
     bankId?: string,
     notes?: string
   ) => {
+    if (!assertActiveSessionForWrite()) return;
     const target = invoices.find((inv) => inv.id === invoiceId);
     if (!target) return;
     if (amountYER <= 0) {
@@ -1530,6 +1677,7 @@ export default function App() {
   };
 
   const handleAddInsuranceClaim = (claim: InsuranceClaimRecord) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [claim, ...insuranceClaims];
     setInsuranceClaims(updated);
     storageService.saveInsuranceClaims(updated);
@@ -1587,6 +1735,7 @@ export default function App() {
 
   // Staff Chat & Interactive Bot Handlers
   const handleAddStaffChatMessage = (msg: StaffChatMessage) => {
+    if (!assertActiveSessionForWrite()) return;
     setStaffChatMessages((prev) => {
       const updated = [...prev, msg];
       storageService.saveStaffChatMessages(updated);
@@ -1697,6 +1846,7 @@ export default function App() {
 
   // Sales Returns & Refunds Handler (محصور بصلاحية أو اعتماد المدير/المحاسب برمز الأمان، ويخصم من الصندوق/المصرف ويحفظ الفاتورة الأصلية)
   const handleAddSalesReturn = (ret: SalesReturnRecord) => {
+    if (!assertActiveSessionForWrite()) return;
     if (!isAdmin && !ret.approvedByPinVerified) {
       showToast('🔒 غير مصرح: اعتماد فاتورة المردود مقتصر على المدير / المحاسب برمز الأمان', 'error');
       return;
@@ -1779,6 +1929,7 @@ export default function App() {
 
   // Document Archiving Handlers (أرشفة الصور الفورية للمستندات والفواتير والسندات)
   const handleAddDocumentArchive = (docInput: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => {
+    if (!assertActiveSessionForWrite()) return;
     const newDoc: DocumentArchiveRecord = {
       ...docInput,
       id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1808,6 +1959,7 @@ export default function App() {
 
   // Customers Handlers
   const handleAddCustomer = (newCust: CustomerItem) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newCust, ...customers];
     setCustomers(updated);
     storageService.saveCustomers(updated);
@@ -1816,6 +1968,7 @@ export default function App() {
 
   // Exams Handlers
   const handleAddExam = (newExam: PatientExamRecord) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newExam, ...exams];
     setExams(updated);
     storageService.saveExams(updated);
@@ -1871,6 +2024,7 @@ export default function App() {
   };
 
   const handleAddSupplyInvoice = (invoice: SupplyInvoice) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [invoice, ...supplyInvoices];
     setSupplyInvoices(updated);
     storageService.saveSupplyInvoices(updated);
@@ -1879,6 +2033,7 @@ export default function App() {
 
   // External Rx Lab Orders Handlers
   const handleSaveLabOrder = (newOrder: ExternalLabOrder) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newOrder, ...labOrders];
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
@@ -1903,6 +2058,7 @@ export default function App() {
 
   // Maintenance Handlers
   const handleAddMaintenance = (newTicket: MaintenanceTicket) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newTicket, ...tickets];
     setTickets(updated);
     storageService.saveMaintenance(updated);
@@ -1940,6 +2096,7 @@ export default function App() {
 
   // Expenses Handlers
   const handleAddExpense = (newExp: ExpenseItem) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [newExp, ...expenses];
     setExpenses(updated);
     storageService.saveExpenses(updated);
@@ -2324,6 +2481,10 @@ export default function App() {
 
   // Staff Handlers
   const handleAddStaff = (newStaff: StaffMember) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، إضافة الموظفين متاح للمدير العام فقط', 'error');
+      return;
+    }
     const updated = [...staff, newStaff];
     setStaff(updated);
     storageService.saveStaff(updated);
@@ -2335,10 +2496,35 @@ export default function App() {
       showToast('عذراً، تعديل بيانات الموظفين متاح للمدير العام فقط', 'error');
       return;
     }
+    const previousStaff = staff.find((s) => s.id === updatedStaff.id);
     const updated = staff.map((s) => (s.id === updatedStaff.id ? updatedStaff : s));
     setStaff(updated);
     storageService.saveStaff(updated);
     syncRelationalDoc('staff', updatedStaff).catch(() => {});
+
+    if (previousStaff && previousStaff.active !== false && updatedStaff.active === false) {
+      recordAuditLog({
+        type: 'security_event',
+        actionCategory: 'security',
+        title: `إيقاف صلاحية موظف (${updatedStaff.name})`,
+        description: `تم إيقاف حساب الموظف وإنهاء أي جلسة دخول نشطة له فوراً`,
+        severity: 'critical',
+        referenceId: updatedStaff.id,
+        branchName: updatedStaff.branchName
+      });
+    } else if (previousStaff && previousStaff.branchId !== updatedStaff.branchId) {
+      recordAuditLog({
+        type: 'security_event',
+        actionCategory: 'security',
+        title: `نقل موظف بين الفروع (${updatedStaff.name})`,
+        description: `تم نقل الموظف من "${previousStaff.branchName}" إلى "${updatedStaff.branchName}" ومزامنة الصندوق والعملاء تلقائياً`,
+        severity: 'info',
+        referenceId: updatedStaff.id,
+        branchName: updatedStaff.branchName,
+        previousValue: previousStaff.branchName,
+        newValue: updatedStaff.branchName
+      });
+    }
   };
 
   const handleDeleteStaff = (id: string) => {
@@ -2351,6 +2537,15 @@ export default function App() {
     setStaff(updated);
     storageService.saveStaff(updated);
     deleteCloudDoc('staff', id).catch(() => {});
+    recordAuditLog({
+      type: 'record_deleted',
+      actionCategory: 'security',
+      title: `حذف حساب موظف (${target?.name || id})`,
+      description: `تم حذف الموظف من الكادر وإنهاء أي جلسة دخول مرتبطة به فوراً`,
+      severity: 'critical',
+      referenceId: id,
+      branchName: target?.branchName
+    });
     showToast(`تم حذف الموظف (${target?.name || ''}) من الكادر بنجاح`, 'info');
   };
 
@@ -2371,6 +2566,7 @@ export default function App() {
 
   // Advances & Personal Drawings Handlers
   const handleAddAdvance = (newAdv: StaffAdvanceRecord) => {
+    if (!assertActiveSessionForWrite()) return;
     const updatedAdvances = [newAdv, ...advances];
     setAdvances(updatedAdvances);
     storageService.saveAdvances(updatedAdvances);
@@ -2493,6 +2689,7 @@ export default function App() {
 
   // Bank Deposits & Shift Custody Clearance Handlers
   const handleAddBankDeposit = (dep: BankDepositConfirmation) => {
+    if (!assertActiveSessionForWrite()) return;
     const updated = [dep, ...bankDeposits];
     setBankDeposits(updated);
     storageService.saveBankDeposits(updated);
@@ -3076,6 +3273,8 @@ export default function App() {
               onArchiveDocument={handleAddDocumentArchive}
               onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
               documentArchivesCount={documentArchives.length}
+              preferredCashTillId={authSession.assignedCashTillId}
+              preferredCustomerGroupId={authSession.assignedCustomerGroupId}
             />
           )}
 
@@ -3490,6 +3689,7 @@ export default function App() {
                 : undefined
             }
             onShowToast={showToast}
+            preferredCashTillId={authSession.assignedCashTillId}
           />
         </Suspense>
       )}
@@ -3532,10 +3732,19 @@ export default function App() {
         <Suspense fallback={null}>
           <AuthLoginModal
             isOpen={showAuthModal}
-            onClose={() => setShowAuthModal(false)}
+            onClose={() => {
+              if (!isForcedLoginGate) {
+                setShowAuthModal(false);
+              }
+            }}
             currentSession={authSession}
             branches={branches}
+            staff={staff}
+            cashTills={cashTills}
+            customerGroups={customerGroups}
             center={centerInfo}
+            revocationMessage={sessionRevokedMessage}
+            isForcedLogin={isForcedLoginGate}
             onLoginSuccess={handleLoginSuccess}
             onLogout={handleLogout}
             onShowToast={showToast}

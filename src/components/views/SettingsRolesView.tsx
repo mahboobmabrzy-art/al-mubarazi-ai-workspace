@@ -364,6 +364,39 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [staffShift, setStaffShift] = useState<StaffShift>('دوام كامل');
   const [staffHours, setStaffHours] = useState('9:00 ص - 9:00 م');
   const [staffAdvanceLimit, setStaffAdvanceLimit] = useState<number>(60000);
+  const [staffPin, setStaffPin] = useState('4580');
+  const [staffActive, setStaffActive] = useState<boolean>(true);
+  const [staffCashTillId, setStaffCashTillId] = useState<string>('');
+  const [staffCustomerGroupId, setStaffCustomerGroupId] = useState<string>('');
+  const [revealedStaffPins, setRevealedStaffPins] = useState<Record<string, boolean>>({});
+  const [copiedPinKey, setCopiedPinKey] = useState<string | null>(null);
+
+  const copyTextSafe = async (text: string, toastMessage: string, highlightKey?: string) => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if (highlightKey) {
+        setCopiedPinKey(highlightKey);
+        setTimeout(() => {
+          setCopiedPinKey((prev) => (prev === highlightKey ? null : prev));
+        }, 1600);
+      }
+      onShowToast(toastMessage, 'success');
+    } catch {
+      onShowToast('تعذر النسخ التلقائي للحافظة، يرجى النسخ يدوياً', 'error');
+    }
+  };
 
   // Supplier Modal State (Add + Edit)
   const [showSupplierModal, setShowSupplierModal] = useState(false);
@@ -741,7 +774,22 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName.trim()) return;
+    const cleanedPin = staffPin.replace(/\s+/g, '').trim();
+    if (cleanedPin.length < 4) {
+      onShowToast('يجب ألا يقل رمز الدخول الشخصي (PIN) للموظف عن 4 أرقام', 'error');
+      return;
+    }
     const b = branches.find((item) => item.id === staffBranchId) || branches[0];
+    const targetBranchId = b ? b.id : (editingStaff?.branchId || 'br-mabarzi-main');
+    const resolvedTill =
+      cashTills.find((t) => t.id === staffCashTillId && t.branchId === targetBranchId) ||
+      cashTills.find((t) => t.id === b?.cashTillId) ||
+      cashTills.find((t) => t.branchId === targetBranchId);
+    const resolvedGroup =
+      customerGroups.find((g) => g.id === staffCustomerGroupId && (g.branchId === targetBranchId || g.branchId === 'all' || !g.branchId)) ||
+      customerGroups.find((g) => g.id === b?.customerGroupId) ||
+      customerGroups.find((g) => g.branchId === targetBranchId);
+
     if (editingStaff && onUpdateStaff) {
       onUpdateStaff({
         ...editingStaff,
@@ -750,7 +798,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         roleLabel: staffRoleLabel,
         profession: staffProfession.trim() || staffRoleLabel,
         hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
-        branchId: b ? b.id : editingStaff.branchId,
+        branchId: targetBranchId,
         branchName: b ? b.name : editingStaff.branchName,
         phone: staffPhone.trim(),
         salaryYER: staffSalary,
@@ -758,7 +806,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         commissionPercentage: staffCommissionPercentage,
         shift: staffShift,
         workingHours: staffHours,
-        maxAdvanceLimitYER: staffAdvanceLimit
+        maxAdvanceLimitYER: staffAdvanceLimit,
+        pin: cleanedPin,
+        assignedCashTillId: resolvedTill?.id,
+        assignedCustomerGroupId: resolvedGroup?.id,
+        active: staffActive
       });
       onShowToast(`تم تحديث بيانات الموظف: ${staffName}`, 'success');
     } else if (onAddStaff) {
@@ -769,7 +821,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         roleLabel: staffRoleLabel,
         profession: staffProfession.trim() || staffRoleLabel,
         hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
-        branchId: b ? b.id : 'br-mabarzi-main',
+        branchId: targetBranchId,
         branchName: b ? b.name : 'المركز الرئيسي - شارع الزبيري',
         phone: staffPhone.trim() || '770000000',
         salaryYER: staffSalary,
@@ -779,7 +831,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         workingHours: staffHours,
         maxAdvanceLimitYER: staffAdvanceLimit,
         currentAdvanceBalanceYER: 0,
-        active: true
+        pin: cleanedPin,
+        assignedCashTillId: resolvedTill?.id,
+        assignedCustomerGroupId: resolvedGroup?.id,
+        active: staffActive
       };
       onAddStaff(newStaff);
       onShowToast(`تم تسجيل الموظف الجديد: ${newStaff.name}`, 'success');
@@ -1116,11 +1171,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setShowCurrentPin((prev) => !prev)}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 touch-manipulation"
                   >
                     <span>{showCurrentPin ? '🙈' : '👁️'}</span>
                     <span>{showCurrentPin ? 'إخفاء الرمز' : 'إظهار الرمز'}</span>
@@ -1128,8 +1183,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => copyTextSafe(String(currentStoredPin).trim(), 'تم نسخ الرمز', 'admin-pin')}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 touch-manipulation"
+                    title="نسخ رمز PIN فقط"
+                  >
+                    <span>{copiedPinKey === 'admin-pin' ? '✅' : '📋'}</span>
+                    <span>{copiedPinKey === 'admin-pin' ? 'تم النسخ' : 'نسخ الرمز PIN'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setShowRestoreDefaultPinModal(true)}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 touch-manipulation"
                     title="استعادة الرمز الافتراضي في حال نسيان الرمز المعدل"
                   >
                     <span>🔄</span>
@@ -2040,12 +2105,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       {activeSubTab === 'staff' && (
         <div className="space-y-5 animate-fade-in">
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-sky-400" />
                 <div>
-                  <h3 className="font-bold text-white text-base">إدارة الموظفين والكوادر</h3>
-                  <p className="text-xs text-slate-400">بيانات الكادر، الرواتب الشهرية، الورديات، وسقف السلف</p>
+                  <h3 className="font-bold text-white text-base">إدارة الموظفين والكوادر ورموز الدخول (PIN)</h3>
+                  <p className="text-xs text-slate-400">حالة التفعيل (مفعّل / موقوف)، ربط الفرع والصندوق، ونسخ رمز PIN أو رسالة الدخول</p>
                 </div>
               </div>
 
@@ -2054,16 +2119,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAttendanceView}
-                    className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                    className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer touch-manipulation"
                   >
                     <span>✍️</span>
-                    <span>سجل الحضور والغياب (إدخال يدوي)</span>
+                    <span>سجل الحضور والغياب</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => {
+                    const firstBr = branches[0];
+                    const defaultTill = cashTills.find((t) => t.id === firstBr?.cashTillId) || cashTills.find((t) => t.branchId === firstBr?.id);
+                    const defaultGrp = customerGroups.find((g) => g.id === firstBr?.customerGroupId) || customerGroups.find((g) => g.branchId === firstBr?.id);
                     setEditingStaff(null);
                     setStaffName('');
                     setStaffProfession('أخصائي بصريات وفاحص نظر');
@@ -2071,9 +2139,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setStaffCommissionPercentage(5);
                     setStaffRole('sales');
                     setStaffRoleLabel('مسؤول مبيعات وكاشير');
-                    setStaffBranchId(branches[0]?.id || 'br-mabarzi-main');
+                    setStaffBranchId(firstBr?.id || 'br-mabarzi-main');
                     setStaffPhone('');
                     setStaffSalary(180000);
+                    setStaffPin(String(Math.floor(1000 + Math.random() * 9000)));
+                    setStaffActive(true);
+                    setStaffCashTillId(defaultTill?.id || '');
+                    setStaffCustomerGroupId(defaultGrp?.id || '');
                     setShowStaffModal(true);
                   }}
                   className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer touch-manipulation"
@@ -2084,88 +2156,197 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {staff.map((s) => (
-                <div
-                  key={s.id}
-                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2.5"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-white text-sm">{s.name}</h4>
-                      <p className="text-[11px] text-sky-400 font-semibold">{s.roleLabel}</p>
-                    </div>
-                    <span className="text-[10px] bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-full">
-                      {s.shift}
-                    </span>
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {staff.map((s) => {
+                const isStaffActive = s.active !== false;
+                const staffPinVal = String(s.pin || '2026').trim();
+                const isRevealed = Boolean(revealedStaffPins[s.id]);
+                const branchObj = branches.find((b) => b.id === s.branchId);
+                const tillObj =
+                  cashTills.find((t) => t.id === s.assignedCashTillId) ||
+                  cashTills.find((t) => t.id === branchObj?.cashTillId) ||
+                  cashTills.find((t) => t.branchId === s.branchId);
+                const fullLoginMessage = [
+                  `مرحباً ${s.name}،`,
+                  `بيانات دخولك إلى نظام (${center.name}):`,
+                  `• الفرع: ${branchObj?.name || s.branchName}`,
+                  tillObj ? `• الصندوق المخصص: ${tillObj.name}` : null,
+                  `• رمز الدخول (PIN): ${staffPinVal}`
+                ]
+                  .filter(Boolean)
+                  .join('\n');
 
-                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">الراتب الأساسي:</span>
-                      <span className="font-mono font-bold text-emerald-400">
-                        {s.salaryYER.toLocaleString()} ر.ي
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">حد السلفة:</span>
-                      <span className="font-mono text-amber-400">
-                        {s.maxAdvanceLimitYER.toLocaleString()} ر.ي
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">الفرع:</span>
-                      <span className="text-slate-200">{s.branchName}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>هاتف: {s.phone}</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingStaff(s);
-                          setStaffName(s.name);
-                          setStaffProfession(s.profession || s.roleLabel);
-                          setStaffHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
-                          setStaffCommissionPercentage(s.commissionPercentage ?? 0);
-                          setStaffRole(s.role);
-                          setStaffRoleLabel(s.roleLabel);
-                          setStaffBranchId(s.branchId);
-                          setStaffPhone(s.phone);
-                          setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
-                          setStaffShift(s.shift);
-                          setStaffHours(s.workingHours);
-                          setStaffAdvanceLimit(s.maxAdvanceLimitYER);
-                          setShowStaffModal(true);
-                        }}
-                        className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
-                        title="تعديل الموظف"
+                return (
+                  <div
+                    key={s.id}
+                    className={`p-4 rounded-2xl bg-slate-950 border transition space-y-2.5 ${
+                      isStaffActive
+                        ? 'border-slate-800 hover:border-sky-500/40'
+                        : 'border-rose-500/45 bg-rose-950/15'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-white text-sm truncate">{s.name}</h4>
+                        <p className="text-[11px] text-sky-400 font-semibold truncate">{s.roleLabel}</p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          isStaffActive
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                        }`}
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      {onDeleteStaff && staff.length > 1 && (
+                        {isStaffActive ? '🟢 مفعّل' : '🔴 موقوف'}
+                      </span>
+                    </div>
+
+                    <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">الفرع:</span>
+                        <span className="text-slate-200 font-semibold">{branchObj?.name || s.branchName}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">الصندوق المخصص:</span>
+                        <span className="text-amber-300 font-semibold">{tillObj?.name || 'صندوق الفرع الافتراضي'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">الراتب الأساسي:</span>
+                        <span className="font-mono font-bold text-emerald-400">
+                          {s.salaryYER.toLocaleString()} ر.ي
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Employee PIN Control Strip (Show/Hide + Standalone PIN Copy + Full Login Message Copy) */}
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-400 font-bold">🔑 رمز PIN:</span>
+                        <span dir="ltr" className="font-mono font-black text-sm tracking-widest text-sky-300">
+                          {isRevealed ? staffPinVal : '••••'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
-                            setDeleteTarget({
-                              title: 'تأكيد حذف الموظف',
-                              itemName: s.name,
-                              warningText: 'سيتم إزالة هذا الموظف من الكادر والقوائم المنسدلة فوراً.',
-                              onConfirm: () => onDeleteStaff(s.id)
-                            })
+                            setRevealedStaffPins((prev) => ({ ...prev, [s.id]: !prev[s.id] }))
                           }
-                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
-                          title="حذف الموظف"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold text-[11px] transition cursor-pointer active:scale-95 flex items-center gap-1 touch-manipulation"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isRevealed ? '🙈' : '👁️'}</span>
+                          <span>{isRevealed ? 'إخفاء' : 'إظهار'}</span>
                         </button>
-                      )}
+
+                        <button
+                          type="button"
+                          onClick={() => copyTextSafe(staffPinVal, 'تم نسخ الرمز', `pin-${s.id}`)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-[11px] transition cursor-pointer active:scale-95 flex items-center gap-1 touch-manipulation"
+                          title="نسخ رمز PIN الرقمي فقط"
+                        >
+                          <span>{copiedPinKey === `pin-${s.id}` ? '✅' : '📋'}</span>
+                          <span>{copiedPinKey === `pin-${s.id}` ? 'تم النسخ' : 'نسخ الرمز PIN'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyTextSafe(fullLoginMessage, 'تم نسخ رسالة الدخول الكاملة للموظف', `msg-${s.id}`)
+                          }
+                          className="min-h-[34px] flex-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/35 font-bold text-[11px] transition cursor-pointer active:scale-95 flex items-center justify-center gap-1 touch-manipulation"
+                          title="نسخ رسالة الدخول الكاملة للموظف"
+                        >
+                          <span>{copiedPinKey === `msg-${s.id}` ? '✅' : '📨'}</span>
+                          <span>{copiedPinKey === `msg-${s.id}` ? 'تم نسخ الرسالة' : 'نسخ رسالة الدخول الكاملة'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 gap-1.5">
+                      <span>هاتف: {s.phone}</span>
+                      <div className="flex items-center gap-1">
+                        {onUpdateStaff && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextActive = !isStaffActive;
+                              onUpdateStaff({ ...s, active: nextActive });
+                              onShowToast(
+                                nextActive
+                                  ? `تم تفعيل حساب الموظف (${s.name}) بنجاح ✅`
+                                  : `تم إيقاف حساب الموظف (${s.name}) وإنهاء جلسته فوراً ⛔`,
+                                nextActive ? 'success' : 'info'
+                              );
+                            }}
+                            className={`px-2 py-1 rounded-lg font-bold text-[10px] border transition cursor-pointer touch-manipulation ${
+                              isStaffActive
+                                ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'
+                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                            }`}
+                            title={isStaffActive ? 'إيقاف صلاحية الموظف فوراً' : 'إعادة تفعيل حساب الموظف'}
+                          >
+                            {isStaffActive ? '⛔ إيقاف' : '✅ تفعيل'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const br = branches.find((b) => b.id === s.branchId) || branches[0];
+                            const defTill =
+                              cashTills.find((t) => t.id === s.assignedCashTillId) ||
+                              cashTills.find((t) => t.id === br?.cashTillId) ||
+                              cashTills.find((t) => t.branchId === s.branchId);
+                            const defGrp =
+                              customerGroups.find((g) => g.id === s.assignedCustomerGroupId) ||
+                              customerGroups.find((g) => g.id === br?.customerGroupId) ||
+                              customerGroups.find((g) => g.branchId === s.branchId);
+                            setEditingStaff(s);
+                            setStaffName(s.name);
+                            setStaffProfession(s.profession || s.roleLabel);
+                            setStaffHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
+                            setStaffCommissionPercentage(s.commissionPercentage ?? 0);
+                            setStaffRole(s.role);
+                            setStaffRoleLabel(s.roleLabel);
+                            setStaffBranchId(s.branchId);
+                            setStaffPhone(s.phone);
+                            setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
+                            setStaffShift(s.shift);
+                            setStaffHours(s.workingHours);
+                            setStaffAdvanceLimit(s.maxAdvanceLimitYER);
+                            setStaffPin(staffPinVal);
+                            setStaffActive(isStaffActive);
+                            setStaffCashTillId(defTill?.id || '');
+                            setStaffCustomerGroupId(defGrp?.id || '');
+                            setShowStaffModal(true);
+                          }}
+                          className="p-1.5 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
+                          title="تعديل / نقل فرع الموظف"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        {onDeleteStaff && staff.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                title: 'تأكيد حذف الموظف',
+                                itemName: s.name,
+                                warningText: 'سيتم إزالة هذا الموظف من الكادر وإنهاء أي جلسة نشطة له فوراً.',
+                                onConfirm: () => onDeleteStaff(s.id)
+                              })
+                            }
+                            className="p-1.5 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
+                            title="حذف الموظف"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -3437,13 +3618,25 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">الفرع:</label>
+                <label className="block text-slate-300 font-semibold mb-1">الفرع (نقل / تعيين):</label>
                 <select
                   value={staffBranchId}
-                  onChange={(e) => setStaffBranchId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
+                  onChange={(e) => {
+                    const nextBrId = e.target.value;
+                    setStaffBranchId(nextBrId);
+                    const brObj = branches.find((b) => b.id === nextBrId);
+                    const nextTill =
+                      cashTills.find((t) => t.id === brObj?.cashTillId) ||
+                      cashTills.find((t) => t.branchId === nextBrId);
+                    const nextGrp =
+                      customerGroups.find((g) => g.id === brObj?.customerGroupId) ||
+                      customerGroups.find((g) => g.branchId === nextBrId);
+                    setStaffCashTillId(nextTill?.id || '');
+                    setStaffCustomerGroupId(nextGrp?.id || '');
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
                 >
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -3462,6 +3655,84 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   placeholder="770000000"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
                 />
+              </div>
+            </div>
+
+            {/* Branch Cash Till, Customer Group, Employee PIN & Active Status */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">الصندوق المخصص للموظف:</label>
+                <select
+                  value={staffCashTillId}
+                  onChange={(e) => setStaffCashTillId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  {cashTills
+                    .filter((t) => t.branchId === staffBranchId)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">مجموعة العملاء المخصصة:</label>
+                <select
+                  value={staffCustomerGroupId}
+                  onChange={(e) => setStaffCustomerGroupId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                >
+                  {customerGroups
+                    .filter((g) => g.branchId === staffBranchId || g.branchId === 'all' || !g.branchId)
+                    .map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-2xl bg-slate-950/90 border border-slate-800">
+              <div>
+                <label className="block text-sky-300 font-bold mb-1">🔑 رمز الدخول الشخصي (PIN) *:</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={staffPin}
+                    onChange={(e) => setStaffPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
+                    placeholder="4-8 أرقام"
+                    className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-sky-300 font-mono font-bold tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setStaffPin(String(Math.floor(1000 + Math.random() * 9000)))}
+                    className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] cursor-pointer touch-manipulation"
+                    title="توليد رمز PIN عشوائي"
+                  >
+                    🎲 توليد
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">حالة الحساب والصلاحية:</label>
+                <select
+                  value={staffActive ? 'active' : 'suspended'}
+                  onChange={(e) => setStaffActive(e.target.value === 'active')}
+                  className={`w-full rounded-xl px-2.5 py-2 font-bold border cursor-pointer ${
+                    staffActive
+                      ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                      : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                  }`}
+                >
+                  <option value="active">🟢 مفعّل — مصرح له بالدخول والعمل</option>
+                  <option value="suspended">🔴 موقوف — طرد فوري وحظر الدخول</option>
+                </select>
               </div>
             </div>
 

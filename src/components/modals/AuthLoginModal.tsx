@@ -2,17 +2,30 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   AuthUserSession,
   BranchItem,
+  CashTillItem,
   CenterInfo,
+  CustomerGroupItem,
+  StaffMember,
   UserRole
 } from '../../types';
 import { securityService, normalizeRole } from '../../services/securityService';
+import {
+  REVOCATION_ALERT_MESSAGE,
+  resolveBranchCashTill,
+  resolveBranchCustomerGroups
+} from '../../utils/branchIsolation';
 
 interface AuthLoginModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentSession: AuthUserSession;
   branches: BranchItem[];
+  staff?: StaffMember[];
+  cashTills?: CashTillItem[];
+  customerGroups?: CustomerGroupItem[];
   center?: CenterInfo;
+  revocationMessage?: string | null;
+  isForcedLogin?: boolean;
   onLoginSuccess: (session: AuthUserSession) => void;
   onLogout: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -23,18 +36,30 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   onClose,
   currentSession,
   branches,
+  staff = [],
+  cashTills = [],
+  customerGroups = [],
   center,
+  revocationMessage = null,
+  isForcedLogin = false,
   onLoginSuccess,
   onLogout,
   onShowToast
 }) => {
-  const [mode, setMode] = useState<'presets' | 'custom'>('presets');
+  const [mode, setMode] = useState<'presets' | 'staff_pin' | 'custom'>('presets');
   const [emailInput, setEmailInput] = useState('');
   const [nameInput, setNameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(branches[0]?.id || 'all');
   const [selectedRole, setSelectedRole] = useState<'admin' | 'sales'>('sales');
   const [adminPinInput, setAdminPinInput] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState<string>(() => {
+    const firstActiveNonAdmin = staff.find((s) => s.active !== false && s.role !== 'admin');
+    return firstActiveNonAdmin?.id || staff[0]?.id || '';
+  });
+  const [staffPinInput, setStaffPinInput] = useState('');
+  const [showStaffPinChars, setShowStaffPinChars] = useState(false);
+  const [staffLoginError, setStaffLoginError] = useState<string | null>(null);
 
   const currentRoleNormalized = normalizeRole(currentSession.role);
 
@@ -45,10 +70,21 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   }, [branches, selectedBranchId]);
 
   useEffect(() => {
+    if (staff.length > 0 && !staff.some((s) => s.id === selectedStaffId)) {
+      const firstActive = staff.find((s) => s.active !== false && s.role !== 'admin') || staff[0];
+      setSelectedStaffId(firstActive?.id || '');
+    }
+  }, [staff, selectedStaffId]);
+
+  useEffect(() => {
     if (!isOpen) {
       setAdminPinInput('');
+      setStaffPinInput('');
+      setStaffLoginError(null);
+    } else if (revocationMessage) {
+      setStaffLoginError(revocationMessage);
     }
-  }, [isOpen]);
+  }, [isOpen, revocationMessage]);
 
   const { adminPreset, branchCashierPresets } = useMemo(() => {
     const centerShort = center?.shortName || center?.name || 'المبرزي للبصريات';
@@ -84,6 +120,8 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
   const completeLogin = (session: AuthUserSession) => {
     setAdminPinInput('');
+    setStaffPinInput('');
+    setStaffLoginError(null);
     onLoginSuccess(session);
     onShowToast(`تم تسجيل الدخول بنجاح بحساب: ${session.name}`, 'success');
     onClose();
@@ -99,12 +137,16 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     badgeColor: string;
     description: string;
   }) => {
+    const till = acc.role === 'sales' ? resolveBranchCashTill(acc.branchId, branches, cashTills) : undefined;
+    const grp = acc.role === 'sales' ? resolveBranchCustomerGroups(acc.branchId, branches, customerGroups, true)[0] : undefined;
     completeLogin({
       email: acc.email,
       name: acc.name,
       role: acc.role,
       branchId: acc.branchId,
       branchName: acc.branchName,
+      assignedCashTillId: till?.id,
+      assignedCustomerGroupId: grp?.id,
       token: `token-${Date.now()}`,
       loginTime: new Date().toISOString()
     });
@@ -127,11 +169,81 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     });
   };
 
+  const handleStaffPinLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStaffLoginError(null);
+
+    const member = staff.find((s) => s.id === selectedStaffId);
+    if (!member) {
+      setStaffLoginError(REVOCATION_ALERT_MESSAGE);
+      onShowToast(REVOCATION_ALERT_MESSAGE, 'error');
+      return;
+    }
+
+    if (member.active === false) {
+      setStaffLoginError(REVOCATION_ALERT_MESSAGE);
+      onShowToast(REVOCATION_ALERT_MESSAGE, 'error');
+      return;
+    }
+
+    const entered = staffPinInput.trim();
+    if (!entered) {
+      onShowToast('يرجى إدخال رمز الدخول الشخصي (PIN)', 'error');
+      return;
+    }
+
+    const isAdminStaff = normalizeRole(member.role) === 'admin';
+    const expectedPin = String(member.pin || '').trim();
+    const isValidPin = isAdminStaff
+      ? securityService.verifyPin(entered) || (expectedPin.length > 0 && entered === expectedPin)
+      : expectedPin.length > 0 && entered === expectedPin;
+
+    if (!isValidPin) {
+      setStaffLoginError('رمز الدخول (PIN) غير صحيح ❌');
+      onShowToast('رمز الدخول (PIN) غير صحيح ❌', 'error');
+      return;
+    }
+
+    const normalizedRole = normalizeRole(member.role);
+    const branch = branches.find((b) => b.id === member.branchId) || branches[0];
+    const branchId = normalizedRole === 'admin' ? 'all' : (branch?.id || member.branchId);
+    const branchName = normalizedRole === 'admin' ? 'كافة الفروع والإدارات' : (branch?.name || member.branchName);
+    const resolvedTill =
+      normalizedRole === 'admin'
+        ? undefined
+        : resolveBranchCashTill(branchId, branches, cashTills, member.assignedCashTillId);
+    const resolvedGroup =
+      normalizedRole === 'admin'
+        ? undefined
+        : resolveBranchCustomerGroups(branchId, branches, customerGroups, true, member.assignedCustomerGroupId)[0];
+
+    completeLogin({
+      staffId: member.id,
+      email: member.email || `staff.${member.id}@mabarzi-optics.ye`,
+      name: member.name,
+      role: normalizedRole,
+      branchId,
+      branchName,
+      assignedCashTillId: resolvedTill?.id,
+      assignedCustomerGroupId: resolvedGroup?.id,
+      permissions: member.permissions,
+      token: `staff-token-${Date.now()}`,
+      loginTime: new Date().toISOString()
+    });
+  };
+
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const email = emailInput.trim().toLowerCase();
     if (!email) {
       onShowToast('يرجى إدخال البريد الإلكتروني المعتمد', 'error');
+      return;
+    }
+
+    const matchedStaff = staff.find((s) => s.email && s.email.trim().toLowerCase() === email);
+    if (matchedStaff && matchedStaff.active === false) {
+      setStaffLoginError(REVOCATION_ALERT_MESSAGE);
+      onShowToast(REVOCATION_ALERT_MESSAGE, 'error');
       return;
     }
 
@@ -148,17 +260,33 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     }
 
     const role: UserRole = isMasterAdmin ? 'admin' : 'sales';
-    const branchId = isMasterAdmin ? 'all' : selectedBranchId;
+    const branchId = isMasterAdmin ? 'all' : (matchedStaff?.branchId || selectedBranchId);
     const branchObj = branches.find((b) => b.id === branchId);
     const branchName = isMasterAdmin ? 'كافة الفروع والإدارات' : (branchObj ? branchObj.name : 'فرع محدد');
-    const name = nameInput.trim() || (isMasterAdmin ? `المدير / المحاسب (${center?.shortName || center?.name || 'المركز'})` : `موظف مبيعات (${email.split('@')[0]})`);
+    const name =
+      nameInput.trim() ||
+      matchedStaff?.name ||
+      (isMasterAdmin ? `المدير / المحاسب (${center?.shortName || center?.name || 'المركز'})` : `موظف مبيعات (${email.split('@')[0]})`);
+
+    const resolvedTill =
+      role === 'sales'
+        ? resolveBranchCashTill(branchId, branches, cashTills, matchedStaff?.assignedCashTillId)
+        : undefined;
+    const resolvedGroup =
+      role === 'sales'
+        ? resolveBranchCustomerGroups(branchId, branches, customerGroups, true, matchedStaff?.assignedCustomerGroupId)[0]
+        : undefined;
 
     completeLogin({
+      staffId: matchedStaff?.id,
       email,
       name,
       role,
       branchId,
       branchName,
+      assignedCashTillId: resolvedTill?.id,
+      assignedCustomerGroupId: resolvedGroup?.id,
+      permissions: matchedStaff?.permissions,
       token: `token-${Date.now()}`,
       loginTime: new Date().toISOString()
     });
@@ -166,34 +294,46 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/90 backdrop-blur-md animate-fadeIn"
       style={{ touchAction: 'pan-y' }}
       dir="rtl"
     >
       <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Sticky Top Navigation Bar with Back & Close Buttons */}
-        <div className="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-slate-900/95 backdrop-blur border-b border-slate-800">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex items-center gap-1 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 cursor-pointer"
-          >
-            <span>← رجوع</span>
-          </button>
+        {/* Sticky Top Navigation Bar with Back & Close Buttons (locked when forced login is active) */}
+        <div className="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-slate-900/95 backdrop-blur border-b border-slate-800 gap-2">
+          {!isForcedLogin ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex items-center gap-1 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 cursor-pointer touch-manipulation"
+            >
+              <span>← رجوع</span>
+            </button>
+          ) : (
+            <span className="px-2.5 py-1 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] font-bold">
+              🔒 دخول إلزامي
+            </span>
+          )}
 
-          <div className="flex items-center gap-2">
-            <span className="text-base">🔐</span>
-            <h3 className="text-sm font-black text-white">الأمان وتسجيل الدخول المعتمد (RBAC)</h3>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base shrink-0">🔐</span>
+            <h3 className="text-sm font-black text-white truncate">الأمان وتسجيل الدخول المعتمد (RBAC)</h3>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-rose-900/40 text-slate-400 hover:text-rose-400 font-bold transition text-sm cursor-pointer"
-            title="إغلاق"
-          >
-            ×
-          </button>
+          {!isForcedLogin ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-rose-900/40 text-slate-400 hover:text-rose-400 font-bold transition text-sm cursor-pointer touch-manipulation shrink-0"
+              title="إغلاق"
+            >
+              ×
+            </button>
+          ) : (
+            <span className="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/60 text-slate-500 text-xs shrink-0">
+              ⛔
+            </span>
+          )}
         </div>
 
         {/* Scrollable Body */}
@@ -201,39 +341,127 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
           className="flex-1 overflow-y-auto p-4 pb-24 space-y-4 text-xs"
           style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
         >
+          {/* Forced Revocation Banner */}
+          {(revocationMessage || staffLoginError) && (
+            <div className="p-3.5 rounded-2xl bg-rose-950/80 border border-rose-500/60 text-rose-100 flex items-start gap-2.5 shadow-lg">
+              <span className="text-xl shrink-0">⛔</span>
+              <div className="space-y-0.5">
+                <p className="font-black text-xs sm:text-sm text-rose-200">
+                  {revocationMessage || staffLoginError}
+                </p>
+                <p className="text-[11px] text-rose-300/90 leading-relaxed">
+                  لا يمكن متابعة العمل بحساب موقوف أو محذوف. يرجى تسجيل الدخول بحساب مفعّل أو إدخال رمز المدير العام.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Current Active Session Card */}
-          <div className="p-3.5 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 rounded-2xl border border-sky-500/30 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400 font-bold flex items-center gap-1.5">
-                <span>👤</span>
-                <span>الحساب النشط حالياً:</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  currentRoleNormalized === 'admin'
-                    ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
-                    : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
-                }`}
+          {!isForcedLogin && (
+            <div className="p-3.5 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 rounded-2xl border border-sky-500/30 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400 font-bold flex items-center gap-1.5">
+                  <span>👤</span>
+                  <span>الحساب النشط حالياً:</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    currentRoleNormalized === 'admin'
+                      ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+                      : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
+                  }`}
+                >
+                  {currentRoleNormalized === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-black text-white">{currentSession.name}</span>
+                <span className="font-mono text-sky-400 text-[11px]">{currentSession.email}</span>
+              </div>
+
+              <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800 pt-1.5">
+                <span>الفرع المخصص: <strong className="text-slate-200">{currentSession.branchName}</strong></span>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  {currentRoleNormalized === 'sales' ? '🔒 مقيد بالوردية والفرع' : '🌐 صلاحية إدارية شاملة'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Employee PIN Login Form (available in non-admin, forced login, or Admin 'staff_pin' tab) */}
+          {(currentRoleNormalized !== 'admin' || isForcedLogin || mode === 'staff_pin') && (
+            <form
+              onSubmit={handleStaffPinLogin}
+              className="space-y-3 p-4 bg-slate-950/90 rounded-2xl border border-sky-500/35"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="text-xl">🔑</span>
+                <div className="space-y-0.5">
+                  <h4 className="font-black text-white text-xs sm:text-sm">
+                    دخول الموظف بالرمز الشخصي (PIN)
+                  </h4>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    يتم التحقق الفوري من حالة الحساب (مفعّل/موقوف) وربط الفرع والصندوق المخصص تلقائياً.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold text-xs mb-1">اختر الموظف:</label>
+                <select
+                  value={selectedStaffId}
+                  onChange={(e) => {
+                    setSelectedStaffId(e.target.value);
+                    setStaffLoginError(null);
+                  }}
+                  className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs font-bold focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} — {s.branchName} {s.active === false ? '⛔ (موقوف)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sky-300 font-bold text-xs mb-1">رمز الدخول (PIN) *:</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type={showStaffPinChars ? 'text' : 'password'}
+                    inputMode="numeric"
+                    required
+                    value={staffPinInput}
+                    onChange={(e) => {
+                      setStaffPinInput(e.target.value);
+                      setStaffLoginError(null);
+                    }}
+                    placeholder="أدخل رمز PIN الخاص بالموظف..."
+                    className="flex-1 min-h-[44px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm tracking-widest focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffPinChars((v) => !v)}
+                    className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer touch-manipulation"
+                    title={showStaffPinChars ? 'إخفاء الرمز' : 'إظهار الرمز'}
+                  >
+                    {showStaffPinChars ? '🙈' : '👁️'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-black rounded-xl text-xs shadow-lg transition cursor-pointer active:scale-98 touch-manipulation"
               >
-                {currentRoleNormalized === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
-              </span>
-            </div>
+                🔑 دخول الموظف وتفعيل الصلاحية
+              </button>
+            </form>
+          )}
 
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-black text-white">{currentSession.name}</span>
-              <span className="font-mono text-sky-400 text-[11px]">{currentSession.email}</span>
-            </div>
-
-            <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800 pt-1.5">
-              <span>الفرع المخصص: <strong className="text-slate-200">{currentSession.branchName}</strong></span>
-              <span className="text-[10px] text-slate-500 font-mono">
-                {currentRoleNormalized === 'sales' ? '🔒 مقيد بالوردية والفرع' : '🌐 صلاحية إدارية شاملة'}
-              </span>
-            </div>
-          </div>
-
-          {/* Strict Admin PIN Gate when locked in Employee / Branch Mode */}
-          {currentRoleNormalized !== 'admin' ? (
+          {/* Strict Admin PIN Gate when locked in Employee / Branch Mode or Forced Login */}
+          {currentRoleNormalized !== 'admin' || isForcedLogin ? (
             <form
               onSubmit={handleAdminPinUnlock}
               className="space-y-3 p-4 bg-slate-950 rounded-2xl border border-amber-500/35"
@@ -242,10 +470,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 <span className="text-xl">🔒</span>
                 <div className="space-y-0.5">
                   <h4 className="font-black text-white text-xs sm:text-sm">
-                    فك قفل الإدارة / تبديل الفرع
+                    فك قفل الإدارة / دخول المدير العام
                   </h4>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    الجلسة مقفلة حالياً على فرع <strong className="text-amber-300">{currentSession.branchName}</strong>. أدخل رمز الأمان الإداري المعتمد لدى المدير العام للمتابعة.
+                    {isForcedLogin
+                      ? 'يمكن للمدير العام الدخول مباشرة برمز الأمان الإداري لإدارة الحسابات والصلاحيات.'
+                      : `الجلسة مقفلة حالياً على فرع ${currentSession.branchName}. أدخل رمز الأمان الإداري المعتمد لدى المدير العام للمتابعة.`}
                   </p>
                 </div>
               </div>
@@ -258,7 +488,6 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   type="password"
                   inputMode="numeric"
                   required
-                  autoFocus
                   value={adminPinInput}
                   onChange={(e) => setAdminPinInput(e.target.value)}
                   placeholder="أدخل رمز الأمان الإداري..."
@@ -268,7 +497,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl text-xs shadow-lg transition cursor-pointer active:scale-98"
+                className="w-full min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black rounded-xl text-xs shadow-lg transition cursor-pointer active:scale-98 touch-manipulation"
               >
                 🔐 تحقق وفتح واجهة المدير / المحاسب
               </button>
@@ -276,22 +505,33 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
           ) : (
             <>
               {/* Mode Switcher Tabs (Admin Only) */}
-              <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-2xl border border-slate-800">
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-2xl border border-slate-800">
                 <button
                   type="button"
                   onClick={() => setMode('presets')}
-                  className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
+                  className={`py-2 px-2 rounded-xl font-bold transition cursor-pointer text-[11px] ${
                     mode === 'presets'
                       ? 'bg-sky-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <span>⚡ قفل على فرع / موظف</span>
+                  <span>⚡ قفل على فرع</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('staff_pin')}
+                  className={`py-2 px-2 rounded-xl font-bold transition cursor-pointer text-[11px] ${
+                    mode === 'staff_pin'
+                      ? 'bg-sky-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>🔑 دخول موظف</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMode('custom')}
-                  className={`py-2 px-3 rounded-xl font-bold transition cursor-pointer text-xs ${
+                  className={`py-2 px-2 rounded-xl font-bold transition cursor-pointer text-[11px] ${
                     mode === 'custom'
                       ? 'bg-sky-600 text-white shadow-md'
                       : 'text-slate-400 hover:text-white'
@@ -375,7 +615,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
           )}
 
           {/* Mode 2: Custom Email Form (Admin Only) */}
-          {currentRoleNormalized === 'admin' && mode === 'custom' && (
+          {currentRoleNormalized === 'admin' && !isForcedLogin && mode === 'custom' && (
             <form onSubmit={handleCustomSubmit} className="space-y-3 p-3 bg-slate-950/60 rounded-2xl border border-slate-800">
               <div>
                 <label className="block text-slate-300 font-bold mb-1">البريد الإلكتروني المعتمد *:</label>
@@ -457,30 +697,38 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
           <div className="p-3 bg-slate-950/50 rounded-2xl border border-slate-800 space-y-1 text-[11px] text-slate-400">
             <p className="font-bold text-slate-300">🛡️ ضوابط الصلاحيات وسرية البيانات:</p>
             <p>• دور <strong className="text-amber-300">موظف المبيعات</strong> مقتصر على إدخال حركة الوردية اليومية فقط (مبيعات، سند قبض، مصروف، سلفة شخصية، مشتريات عدسات/إطارات).</p>
-            <p>• يتم أرشفة سجلات الوردية وتصفير واجهة المبيعات تلقائياً فور إغلاق الدوام مع بقاء كامل السجلات لدى <strong className="text-emerald-300">المدير / المحاسب</strong>.</p>
+            <p>• يتم أرشفة سجلات الوردية وتصفير واجهة المبيعات تلقائياً فور إغلاق الدوام، وإخراج أي حساب موقوف فوراً لحماية بيانات <strong className="text-emerald-300">{center?.shortName || 'المركز'}</strong>.</p>
           </div>
         </div>
 
         {/* Modal Sticky Footer */}
         <div className="p-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onLogout();
-              onClose();
-            }}
-            className="py-2.5 px-3 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold rounded-xl text-xs transition cursor-pointer"
-          >
-            تسجيل الخروج 🚪
-          </button>
+          {!isForcedLogin ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onLogout();
+                  onClose();
+                }}
+                className="py-2.5 px-3 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold rounded-xl text-xs transition cursor-pointer"
+              >
+                تسجيل الخروج 🚪
+              </button>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="py-2.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition cursor-pointer"
-          >
-            إغلاق النافذة
-          </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-2.5 px-5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition cursor-pointer"
+              >
+                إغلاق النافذة
+              </button>
+            </>
+          ) : (
+            <div className="w-full text-center text-[11px] text-rose-300 font-bold py-1">
+              ⛔ الجلسة مغلقة أمنياً — سجل الدخول بحساب مفعّل للمتابعة
+            </div>
+          )}
         </div>
       </div>
     </div>

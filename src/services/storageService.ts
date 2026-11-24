@@ -485,7 +485,16 @@ export const storageService = {
   },
 
   getStaff(): StaffMember[] {
-    return safeGet<StaffMember[]>(STORAGE_KEYS.STAFF, INITIAL_STAFF);
+    const raw = safeGet<StaffMember[]>(STORAGE_KEYS.STAFF, INITIAL_STAFF);
+    return raw.map((member, idx) => {
+      const seed = INITIAL_STAFF.find((s) => s.id === member.id);
+      const fallbackPin = seed?.pin || String(2100 + idx);
+      return {
+        ...member,
+        pin: member.pin && String(member.pin).trim().length > 0 ? String(member.pin).trim() : fallbackPin,
+        active: member.active !== false
+      };
+    });
   },
   saveStaff(staff: StaffMember[]): boolean {
     return safeSet(STORAGE_KEYS.STAFF, staff);

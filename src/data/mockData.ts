@@ -839,6 +839,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '9:00 ص - 9:00 م',
     maxAdvanceLimitYER: 150000,
     currentAdvanceBalanceYER: 0,
+    pin: '1234',
+    assignedCashTillId: 'till-main',
+    assignedCustomerGroupId: 'grp-retail',
     active: true
   },
   {
@@ -859,6 +862,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '9:30 ص - 8:30 م',
     maxAdvanceLimitYER: 100000,
     currentAdvanceBalanceYER: 35000,
+    pin: '2026',
+    assignedCashTillId: 'till-main',
+    assignedCustomerGroupId: 'grp-retail',
     active: true
   },
   {
@@ -871,6 +877,7 @@ export const INITIAL_STAFF: StaffMember[] = [
     branchId: 'br-mabarzi-main',
     branchName: 'المركز الرئيسي - شارع الزبيري',
     phone: '774411223',
+    email: 'ahmed.main@mabarzi-optics.ye',
     salaryYER: 180000,
     baseSalaryYER: 180000,
     commissionPercentage: 5,
@@ -878,6 +885,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '9:00 ص - 2:00 م',
     maxAdvanceLimitYER: 60000,
     currentAdvanceBalanceYER: 20000,
+    pin: '3031',
+    assignedCashTillId: 'till-main',
+    assignedCustomerGroupId: 'grp-retail',
     active: true
   },
   {
@@ -890,6 +900,7 @@ export const INITIAL_STAFF: StaffMember[] = [
     branchId: 'br-mabarzi-main',
     branchName: 'المركز الرئيسي - شارع الزبيري',
     phone: '775588990',
+    email: 'waseem.tech@mabarzi-optics.ye',
     salaryYER: 220000,
     baseSalaryYER: 220000,
     commissionPercentage: 2,
@@ -897,6 +908,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '3:00 م - 9:30 م',
     maxAdvanceLimitYER: 80000,
     currentAdvanceBalanceYER: 15000,
+    pin: '4041',
+    assignedCashTillId: 'till-main',
+    assignedCustomerGroupId: 'grp-retail',
     active: true
   },
   {
@@ -909,6 +923,7 @@ export const INITIAL_STAFF: StaffMember[] = [
     branchId: 'br-mabarzi-hadda',
     branchName: 'فرع حدة',
     phone: '772233114',
+    email: 'majed.hadda@mabarzi-optics.ye',
     salaryYER: 280000,
     baseSalaryYER: 280000,
     commissionPercentage: 4,
@@ -916,6 +931,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '10:00 ص - 9:00 م',
     maxAdvanceLimitYER: 100000,
     currentAdvanceBalanceYER: 0,
+    pin: '5051',
+    assignedCashTillId: 'till-hadda',
+    assignedCustomerGroupId: 'grp-hadda-retail',
     active: true
   },
   {
@@ -928,6 +946,7 @@ export const INITIAL_STAFF: StaffMember[] = [
     branchId: 'br-mabarzi-shamila',
     branchName: 'فرع شميلة',
     phone: '776655443',
+    email: 'khaled.shamila@mabarzi-optics.ye',
     salaryYER: 190000,
     baseSalaryYER: 190000,
     commissionPercentage: 4,
@@ -935,6 +954,9 @@ export const INITIAL_STAFF: StaffMember[] = [
     workingHours: '9:30 ص - 9:00 م',
     maxAdvanceLimitYER: 70000,
     currentAdvanceBalanceYER: 0,
+    pin: '6061',
+    assignedCashTillId: 'till-shamila',
+    assignedCustomerGroupId: 'grp-shamila-retail',
     active: true
   }
 ];

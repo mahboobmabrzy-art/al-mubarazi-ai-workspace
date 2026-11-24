@@ -143,6 +143,8 @@ interface SalesInvoicesViewProps {
   onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onOpenDocumentArchive?: () => void;
   documentArchivesCount?: number;
+  preferredCashTillId?: string;
+  preferredCustomerGroupId?: string;
 }
 
 // Fast Touch Quick-Tap Presets for Fast Mobile POS Sales
@@ -223,7 +225,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onAddSalesReturn,
   onArchiveDocument,
   onOpenDocumentArchive,
-  documentArchivesCount = 0
+  documentArchivesCount = 0,
+  preferredCashTillId,
+  preferredCustomerGroupId
 }) => {
   // Filters (نقداً / أجل / تأمين / مردودات)
   const [searchTerm, setSearchTerm] = useState('');
@@ -363,8 +367,20 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   // Available cash tills, customer groups, and staff strictly isolated to the active branch
   const activeBranchId = isBranchRestricted ? effectiveBranchId : branchId;
-  const availableBranchTills = resolveBranchTills(activeBranchId, branches, cashTills, isBranchRestricted);
-  const availableBranchGroups = resolveBranchCustomerGroups(activeBranchId, branches, customerGroups, isBranchRestricted);
+  const availableBranchTills = resolveBranchTills(
+    activeBranchId,
+    branches,
+    cashTills,
+    isBranchRestricted,
+    isBranchRestricted ? preferredCashTillId : undefined
+  );
+  const availableBranchGroups = resolveBranchCustomerGroups(
+    activeBranchId,
+    branches,
+    customerGroups,
+    isBranchRestricted,
+    isBranchRestricted ? preferredCustomerGroupId : undefined
+  );
   const allowedBranchStaff = resolveBranchStaff(activeBranchId, staff, isBranchRestricted);
 
   const [selectedGroupId, setSelectedGroupId] = useState(

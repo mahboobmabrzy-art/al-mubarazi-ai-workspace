@@ -472,6 +472,9 @@ export interface StaffMember {
   commissionType?: 'percentage' | 'fixed' | 'none'; // نمط العمولة المرن
   commissionValue?: number; // القيمة أو النسبة المحددة يدوياً بحرية
   totalCommissionsEarnedYER?: number; // إجمالي العمولات المستحقة
+  pin?: string; // رمز الدخول الرقمي الشخصي للموظف (PIN)
+  assignedCashTillId?: string; // الصندوق النقدي المخصص للموظف عند النقل أو التعيين
+  assignedCustomerGroupId?: string; // مجموعة العملاء المخصصة للموظف
   active: boolean;
 }
 
@@ -738,6 +741,10 @@ export interface AuthUserSession {
   role: UserRole;
   branchId: string;
   branchName: string;
+  staffId?: string;
+  assignedCashTillId?: string;
+  assignedCustomerGroupId?: string;
+  permissions?: any;
   token?: string;
   loginTime: string;
 }
