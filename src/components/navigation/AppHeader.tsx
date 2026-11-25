@@ -259,21 +259,27 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </button>
           )}
 
-          {isAdmin && onOpenAuditModal && (
+          {onOpenAuditModal && (
             <button
               type="button"
               onClick={onOpenAuditModal}
               title={
                 labOrdersOverdueCount > 0
-                  ? `الإشعارات والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
-                  : 'الإشعارات والتنبيهات الرقابية'
+                  ? `${isAdmin ? 'الإشعارات والتنبيهات' : 'إشعارات وتذكيرات الفرع'} (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
+                  : isAdmin
+                  ? 'الإشعارات والتنبيهات الرقابية'
+                  : 'إشعارات وتذكيرات الفرع'
               }
-              className="px-2 py-1.5 rounded-xl border border-slate-800 bg-slate-950/90 hover:border-amber-500/40 hover:bg-slate-900 text-slate-200 text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95"
+              className={`px-2 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95 ${
+                alertsCount > 0
+                  ? 'border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                  : 'border-slate-800 bg-slate-950/90 hover:border-amber-500/40 hover:bg-slate-900 text-slate-200'
+              }`}
               aria-label="عرض قائمة الإشعارات"
             >
               <span>🔔</span>
               {alertsCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 font-mono text-[10px] font-bold leading-tight">
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-100 font-mono text-[10px] font-bold leading-tight">
                   {alertsCount}
                 </span>
               )}
@@ -421,19 +427,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none horizontal-scroll-bar pb-0.5"
           >
 
-          {/* Bank / Cash Voucher Quick Action */}
-          {onOpenBankVoucher && (
-            <button
-              type="button"
-              onClick={onOpenBankVoucher}
-              className="h-9 px-2.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/35 text-indigo-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
-              title={!isAdmin ? 'إصدار سند قبض للفرع' : 'إصدار سند قبض أو سند صرف بنكي مصنف'}
-            >
-              <span>{!isAdmin ? '💵' : '🏦'}</span>
-              <span>{!isAdmin ? 'سند قبض' : 'سند صرف/قبض'}</span>
-            </button>
-          )}
-
         {/* 1-Click Daily Branch Export & WhatsApp Hub (Admin Only) */}
         {isAdmin && onOpenDailyExportHub && (
           <button
@@ -540,8 +533,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* Smart Control & Audit Alerts Bell (Admin Only) */}
-        {isAdmin && onOpenAuditModal && (
+        {/* Smart Branch & Audit Alerts Bell */}
+        {onOpenAuditModal && (
           <button
             type="button"
             onClick={onOpenAuditModal}
@@ -552,12 +545,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }`}
             title={
               labOrdersOverdueCount > 0
-                ? `قائمة الإشعارات والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
-                : 'الآلية الرقابية الذكية وقائمة الإشعارات'
+                ? `إشعارات الفرع والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
+                : isAdmin
+                ? 'الآلية الرقابية الذكية وقائمة الإشعارات'
+                : 'إشعارات طلبيات الفرع والتذكيرات المهمة'
             }
           >
             <Bell className="w-3.5 h-3.5" />
-            <span>التنبيهات</span>
+            <span>{isAdmin ? 'التنبيهات' : 'إشعارات الفرع'}</span>
             {alertsCount > 0 && (
               <span className="bg-amber-500/25 text-amber-200 border border-amber-400/40 font-mono text-[10px] px-1.5 rounded-full font-bold">
                 {alertsCount}

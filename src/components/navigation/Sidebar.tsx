@@ -292,15 +292,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
 
-              {/* Smart Audit Alerts Button - Admin Only */}
-              {isAdmin && onOpenAuditModal && (
+              {/* Smart Branch & Audit Alerts Button */}
+              {onOpenAuditModal && (
                 <button
                   onClick={onOpenAuditModal}
                   className="w-full py-1.5 px-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-300 text-xs font-bold flex items-center justify-between transition cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">
                     <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-                    <span>الرقابة الذكية والتنبيهات</span>
+                    <span>{isAdmin ? 'الرقابة الذكية والتنبيهات' : 'إشعارات وتذكيرات الفرع'}</span>
                   </span>
                   {alertsCount > 0 && (
                     <span className="bg-amber-500/25 text-amber-200 border border-amber-400/40 font-bold text-[10px] px-1.5 py-0.2 rounded-full font-mono">

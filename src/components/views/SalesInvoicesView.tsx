@@ -78,7 +78,8 @@ import {
   SalesReturnRecord,
   DocumentArchiveRecord,
   HearingAidWarrantyInfo,
-  HearingAidOperationType
+  HearingAidOperationType,
+  ExternalLabOrder
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
 import {
@@ -109,21 +110,6 @@ interface SalesInvoicesViewProps {
   onDeleteInvoice: (id: string) => void;
   onUpdateInvoiceStatus: (id: string, status: InvoiceRecord['status']) => void;
   onOpenReceipt: (inv: InvoiceRecord) => void;
-  onAddBranch: (b: BranchItem) => void;
-  onUpdateBranch?: (b: BranchItem) => void;
-  onDeleteBranch?: (id: string) => void;
-  onAddCashTill: (t: CashTillItem) => void;
-  onUpdateCashTill?: (t: CashTillItem) => void;
-  onDeleteCashTill?: (id: string) => void;
-  onAddBankAccount: (a: BankAccountItem) => void;
-  onUpdateBankAccount?: (a: BankAccountItem) => void;
-  onDeleteBankAccount?: (id: string) => void;
-  onAddCustomerGroup: (g: CustomerGroupItem) => void;
-  onUpdateCustomerGroup?: (g: CustomerGroupItem) => void;
-  onDeleteCustomerGroup?: (id: string) => void;
-  onAddProduct?: (p: ProductItem) => void;
-  onUpdateProduct?: (p: ProductItem) => void;
-  onDeleteProduct?: (id: string) => void;
   onAddBankDeposit?: (dep: BankDepositConfirmation) => void;
   onPayInstallment?: (
     invoiceId: string,
@@ -134,8 +120,9 @@ interface SalesInvoicesViewProps {
     notes?: string
   ) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
-  onOpenEndOfDayModal?: () => void;
   onOpenReceiptModal?: () => void;
+  labOrders?: ExternalLabOrder[];
+  onOpenBranchLabOrders?: () => void;
   opticalCatalog?: OpticalCatalogSettings;
   onNavigateToSettings?: () => void;
   salesReturns?: SalesReturnRecord[];
@@ -146,18 +133,6 @@ interface SalesInvoicesViewProps {
   preferredCashTillId?: string;
   preferredCustomerGroupId?: string;
 }
-
-// Fast Touch Quick-Tap Presets for Fast Mobile POS Sales
-const QUICK_POS_ITEMS = [
-  { name: 'نظارة طبية كاملة (إطار + عدسات)', price: 18000, category: 'optics' as ProductCategory, icon: '👓' },
-  { name: 'عدسات حماية بلو كات Blue-Cut', price: 9000, category: 'optics' as ProductCategory, icon: '🛡️' },
-  { name: 'إطار طبي مرن TR90', price: 12000, category: 'optics' as ProductCategory, icon: '🕶️' },
-  { name: 'فحص نظر كمبيوتري شامل', price: 3000, category: 'services' as ProductCategory, icon: '🔬' },
-  { name: 'سماعة رقمية داخل الأذن CIC', price: 75000, category: 'audiology' as ProductCategory, icon: '🦻' },
-  { name: 'صيانة نظارة وضبط وسادات', price: 1500, category: 'services' as ProductCategory, icon: '🔧' },
-  { name: 'محلول حفظ العدسات 360ml', price: 3500, category: 'accessories' as ProductCategory, icon: '💧' },
-  { name: 'كرت بطاريات سماعات طبية (6)', price: 2500, category: 'audiology' as ProductCategory, icon: '🔋' }
-];
 
 const calcWarrantyEndDate = (startIso: string, durationVal: number, unit: 'أشهر' | 'سنوات'): string => {
   const base = startIso ? new Date(`${startIso}T00:00:00`) : new Date();
@@ -199,26 +174,12 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onDeleteInvoice,
   onUpdateInvoiceStatus,
   onOpenReceipt,
-  onAddBranch,
-  onUpdateBranch,
-  onDeleteBranch,
-  onAddCashTill,
-  onUpdateCashTill,
-  onDeleteCashTill,
-  onAddBankAccount,
-  onUpdateBankAccount,
-  onDeleteBankAccount,
-  onAddCustomerGroup,
-  onUpdateCustomerGroup,
-  onDeleteCustomerGroup,
-  onAddProduct,
-  onUpdateProduct,
-  onDeleteProduct,
   onAddBankDeposit,
   onPayInstallment,
   onShowToast,
-  onOpenEndOfDayModal,
   onOpenReceiptModal,
+  labOrders = [],
+  onOpenBranchLabOrders,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
   onNavigateToSettings,
   salesReturns = [],
@@ -288,19 +249,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [haDurationUnit, setHaDurationUnit] = useState<'أشهر' | 'سنوات'>('أشهر');
   const [haWarrantyStart, setHaWarrantyStart] = useState(() => new Date().toISOString().slice(0, 10));
   const [haOperationType, setHaOperationType] = useState<HearingAidOperationType>('بيع جديد');
-
-  // Sub-modal states for Editing & Deleting dropdown options
-  const [editingBranch, setEditingBranch] = useState<BranchItem | null>(null);
-  const [branchToDelete, setBranchToDelete] = useState<BranchItem | null>(null);
-
-  const [editingTill, setEditingTill] = useState<CashTillItem | null>(null);
-  const [tillToDelete, setTillToDelete] = useState<CashTillItem | null>(null);
-
-  const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
-  const [productToDelete, setProductToDelete] = useState<ProductItem | null>(null);
-
-  const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
-  const [bankToDelete, setBankToDelete] = useState<BankAccountItem | null>(null);
 
   // OCR & Image Capture States
   const [showOCRModal, setShowOCRModal] = useState(false);
@@ -418,12 +366,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [manualTotalAmount, setManualTotalAmount] = useState<number | null>(null);
   const [isTotalManuallyEdited, setIsTotalManuallyEdited] = useState(false);
 
-  // Custom text typing states for open, dynamic product entry
-  const [isCustomProduct, setIsCustomProduct] = useState(false);
-  const [customProductName, setCustomProductName] = useState('');
-  const [customProductPrice, setCustomProductPrice] = useState<number>(0);
-  const [customProductCategory, setCustomProductCategory] = useState<ProductCategory>('optics');
-
   // 100% Free & Manual Discount (Amount or Percentage)
   const [discountType, setDiscountType] = useState<'amount' | 'percentage'>('amount');
   const [discountValueInput, setDiscountValueInput] = useState<number>(0);
@@ -458,9 +400,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Handle barcode scanned product selection
   const handleBarcodeProductScanned = (product: ProductItem, scannedCode: string) => {
     setSelectedProdId(product.id);
-    setIsCustomProduct(false);
-    setCustomProductName('');
-    setCustomProductPrice(0);
     const price = product.sellingPriceYER || 0;
     const currentQ = quantity || 1;
     const newTot = price * currentQ;
@@ -518,9 +457,6 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setSalesStaffId('');
     setCommissionType('none');
     setCommissionRate(0);
-    setIsCustomProduct(false);
-    setCustomProductName('');
-    setCustomProductPrice(0);
     setIsInsuranceOrder(false);
     setInsuranceCode('');
     setApprovalNumber('');
@@ -598,7 +534,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
   // Calculations for active selection in New Invoice
   const selectedProduct = products.find((p) => p.id === selectedProdId) || products[0];
-  const unitPrice = isCustomProduct ? customProductPrice : (selectedProduct?.sellingPriceYER || 0);
+  const unitPrice = selectedProduct?.sellingPriceYER || 0;
   const rawTotal = unitPrice * quantity;
 
   // Effective Total Amount in selected currency (for standard orders) or YER (for YER/insurance)
@@ -801,11 +737,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     const till = cashTills.find((t) => t.id === selectedCashTillId) || availableBranchTills[0];
     const bank = bankAccounts.find((b) => b.id === selectedBankAccountId);
 
-    const finalProdName = isCustomProduct && customProductName.trim() ? customProductName.trim() : (selectedProduct?.name || 'صنف مخصص');
-    const finalProdId = isCustomProduct ? `custom-prod-${Date.now()}` : (selectedProduct?.id || 'prod-custom');
-    const finalProdCategory = isCustomProduct ? customProductCategory : (selectedProduct?.category || 'optics');
-    const finalUnitPrice = isCustomProduct ? customProductPrice : (selectedProduct?.sellingPriceYER || 0);
-    const finalCostPrice = isCustomProduct ? Math.round(customProductPrice * 0.7) : (selectedProduct?.costPriceYER || 0);
+    const finalProdName = selectedProduct?.name || 'صنف بصري / سمعي';
+    const finalProdId = selectedProduct?.id || 'prod-catalog';
+    const finalProdCategory = selectedProduct?.category || 'optics';
+    const finalUnitPrice = selectedProduct?.sellingPriceYER || 0;
+    const finalCostPrice = selectedProduct?.costPriceYER || 0;
 
     const now = new Date();
     const invoiceNum = previewInvoiceNumber.trim() || `INV-2026-${Math.floor(100 + Math.random() * 900)}`;
@@ -1008,6 +944,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         date: now.toISOString().slice(0, 16).replace('T', ' '),
         bankAccountId: bank.id,
         bankName: bank.bankName,
+        branchId: finalBranchId,
+        branchName: finalBranchName,
         referenceNumber: bankReferenceNumber || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
         amountYER: currentPaidYER,
         depositorName: customerName.trim(),
@@ -1134,17 +1072,21 @@ ${itemsText}
               </button>
             )}
 
-            {/* End of Day Shift Close Button */}
-            {onOpenEndOfDayModal && (
+            {/* Branch External Lab Orders Button (Strictly scoped to active branch) */}
+            {onOpenBranchLabOrders && (
               <button
                 type="button"
-                onClick={onOpenEndOfDayModal}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
-                title="إغلاق وترحيل نهاية الدوام اليومي ومطابقة الصندوق مع Google Sheets"
+                onClick={onOpenBranchLabOrders}
+                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/35 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                title="متابعة وإصدار الطلبيات الخارجية للفرع (عدسات المعامل الخارجية)"
               >
-                <span>🌙</span>
-                <span className="hidden sm:inline">إغلاق وترحيل الدوام</span>
-                <span className="sm:hidden">إغلاق الدوام</span>
+                <span>🧪</span>
+                <span>الطلبيات الخارجية للفروع</span>
+                {labOrders.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-cyan-500/25 text-cyan-100 border border-cyan-400/40 font-mono text-[10px]">
+                    {labOrders.length}
+                  </span>
+                )}
               </button>
             )}
 
@@ -2517,10 +2459,10 @@ ${itemsText}
                 </div>
               </div>
 
-              {/* Product selection (Clean dropdown or custom typing) */}
+              {/* Product selection (Strictly bound to Settings catalog) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300 font-bold text-xs">المنتج / الباقة التسعيرية:</label>
+                  <label className="text-slate-300 font-bold text-xs">المنتج / الباقة التسعيرية (معتمد من الإعدادات):</label>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -2531,68 +2473,30 @@ ${itemsText}
                       <Camera className="w-3 h-3 text-emerald-300" />
                       <span>📷 مسح باركود</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsCustomProduct(!isCustomProduct);
-                        if (!isCustomProduct) {
-                          setCustomProductName('');
-                          setCustomProductPrice(0);
-                        }
-                      }}
-                      className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                    >
-                      {isCustomProduct ? '📋 اختيار من القائمة' : '✏️ كتابة صنف وسعر حر'}
-                    </button>
                   </div>
                 </div>
 
-                {isCustomProduct ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      placeholder="اكتب اسم الصنف بحرية (مثل: نظارة طبية + عدسات بلوكات)"
-                      value={customProductName}
-                      onChange={(e) => setCustomProductName(e.target.value)}
-                      className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-amber-400 font-semibold"
-                    />
-                    <NumericInput
-                      min={0}
-                      value={customProductPrice}
-                      onValueChange={(val) => {
-                        const p = Math.max(0, val);
-                        setCustomProductPrice(p);
-                        const totInCurr = invoiceCurrency === 'YER' ? p * quantity : Number(((p * quantity) / currentExchangeRate).toFixed(2));
-                        setManualTotalAmount(totInCurr);
-                        if (paymentTerm === 'نقداً') setPaidAmount(totInCurr);
-                      }}
-                      placeholder="السعر الفردي (ر.ي)"
-                      className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-400 font-bold"
-                    />
-                  </div>
-                ) : (
-                  <select
-                    value={selectedProdId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setSelectedProdId(id);
-                      const pr = products.find((p) => p.id === id);
-                      const price = pr?.sellingPriceYER || 0;
-                      const newTot = invoiceCurrency === 'YER' ? price * quantity : Number(((price * quantity) / currentExchangeRate).toFixed(2));
-                      setManualTotalAmount(newTot);
-                      setIsTotalManuallyEdited(false);
-                      if (paymentTerm === 'نقداً') setPaidAmount(newTot);
-                    }}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-semibold focus:border-sky-500"
-                  >
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        [{p.category === 'optics' ? 'بصريات' : p.category === 'audiology' ? 'سمعيات' : 'خدمات'}]{' '}
-                        {p.name} - {p.sellingPriceYER.toLocaleString()} ر.ي
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <select
+                  value={selectedProdId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedProdId(id);
+                    const pr = products.find((p) => p.id === id);
+                    const price = pr?.sellingPriceYER || 0;
+                    const newTot = invoiceCurrency === 'YER' ? price * quantity : Number(((price * quantity) / currentExchangeRate).toFixed(2));
+                    setManualTotalAmount(newTot);
+                    setIsTotalManuallyEdited(false);
+                    if (paymentTerm === 'نقداً') setPaidAmount(newTot);
+                  }}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-semibold focus:border-sky-500"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.category === 'optics' ? 'بصريات' : p.category === 'audiology' ? 'سمعيات' : 'خدمات'}]{' '}
+                      {p.name} - {p.sellingPriceYER.toLocaleString()} ر.ي
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* 1. نوع الفاتورة + العملة (ري / رس / دولار) */}
@@ -2856,51 +2760,17 @@ ${itemsText}
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] text-slate-400">المصرف / الحساب البنكي المودع به:</label>
-                      {isAdmin && (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {onNavigateToSettings && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowNewInvoiceModal(false);
-                                onNavigateToSettings();
-                              }}
-                              className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
-                            >
-                              ⚙️ إدارة المصارف من الإعدادات
-                            </button>
-                          )}
-                          {bankAccounts.length > 0 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const cur = bankAccounts.find((b) => b.id === selectedBankAccountId) || bankAccounts[0];
-                                  if (cur) setEditingBank({ ...cur });
-                                }}
-                                className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer flex items-center gap-0.5"
-                                title="تعديل بيانات الحساب المصرفي"
-                              >
-                                <Edit2 className="w-3 h-3" />
-                                <span>تعديل</span>
-                              </button>
-                              {bankAccounts.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const cur = bankAccounts.find((b) => b.id === selectedBankAccountId) || bankAccounts[0];
-                                    if (cur) setBankToDelete(cur);
-                                  }}
-                                  className="text-[10px] text-rose-400 hover:text-rose-300 font-bold cursor-pointer flex items-center gap-0.5"
-                                  title="حذف الحساب المصرفي"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                  <span>حذف</span>
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
+                      {isAdmin && onNavigateToSettings && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewInvoiceModal(false);
+                            onNavigateToSettings();
+                          }}
+                          className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                        >
+                          ⚙️ إدارة المصارف من الإعدادات
+                        </button>
                       )}
                     </div>
                     <select
@@ -2944,15 +2814,13 @@ ${itemsText}
                   onClick={() => setShowWarrantyFields(!showWarrantyFields)}
                   className="px-2.5 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/30 font-bold text-[11px] cursor-pointer"
                 >
-                  {showWarrantyFields ||
-                  (isCustomProduct ? customProductCategory === 'audiology' : selectedProduct?.category === 'audiology')
+                  {showWarrantyFields || selectedProduct?.category === 'audiology'
                     ? '🔽 مفعّل'
                     : '➕ تفعيل ضمان السماعة'}
                 </button>
               </div>
 
-              {(showWarrantyFields ||
-                (isCustomProduct ? customProductCategory === 'audiology' : selectedProduct?.category === 'audiology')) && (
+              {(showWarrantyFields || selectedProduct?.category === 'audiology') && (
                 <div className="space-y-2.5 pt-1 border-t border-purple-500/20">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
@@ -3105,383 +2973,7 @@ ${itemsText}
         </form>
       </Modal>
 
-      {/* Inline add modals confined strictly to centralized Settings */}
-
-      {/* 5. Edit Branch Modal */}
-      <Modal
-        isOpen={!!editingBranch}
-        onClose={() => setEditingBranch(null)}
-        title="تعديل بيانات الفرع"
-        maxWidth="sm"
-      >
-        {editingBranch && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (onUpdateBranch) {
-                onUpdateBranch(editingBranch);
-              }
-              setEditingBranch(null);
-              onShowToast(`تم تحديث بيانات الفرع (${editingBranch.name}) بنجاح`, 'success');
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div>
-              <label className="block text-slate-300 mb-1">اسم الفرع:</label>
-              <input
-                type="text"
-                required
-                value={editingBranch.name}
-                onChange={(e) => setEditingBranch({ ...editingBranch, name: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">المدينة:</label>
-              <input
-                type="text"
-                value={editingBranch.city}
-                onChange={(e) => setEditingBranch({ ...editingBranch, city: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">العنوان:</label>
-              <input
-                type="text"
-                value={editingBranch.address}
-                onChange={(e) => setEditingBranch({ ...editingBranch, address: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">الهاتف:</label>
-              <input
-                type="text"
-                value={editingBranch.phone}
-                onChange={(e) => setEditingBranch({ ...editingBranch, phone: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingBranch(null)}
-                className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300 cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-sky-600 rounded-xl text-white font-bold cursor-pointer"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Delete Branch Confirmation */}
-      <ConfirmDeleteModal
-        isOpen={!!branchToDelete}
-        title="تأكيد حذف الفرع من النظام"
-        itemName={branchToDelete ? branchToDelete.name : ''}
-        warningText="سيتم حذف الفرع المحدد من قائمة الفروع."
-        onConfirm={() => {
-          if (branchToDelete && onDeleteBranch) {
-            onDeleteBranch(branchToDelete.id);
-            if (branchId === branchToDelete.id) {
-              const remaining = branches.filter((b) => b.id !== branchToDelete.id);
-              if (remaining.length > 0) setBranchId(remaining[0].id);
-            }
-            setBranchToDelete(null);
-          }
-        }}
-        onClose={() => setBranchToDelete(null)}
-      />
-
-      {/* 6. Edit Cash Till Modal */}
-      <Modal
-        isOpen={!!editingTill}
-        onClose={() => setEditingTill(null)}
-        title="تعديل بيانات الصندوق النقدي"
-        maxWidth="sm"
-      >
-        {editingTill && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (onUpdateCashTill) {
-                onUpdateCashTill(editingTill);
-              }
-              setEditingTill(null);
-              onShowToast(`تم تحديث الصندوق (${editingTill.name}) بنجاح`, 'success');
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div>
-              <label className="block text-slate-300 mb-1">اسم الصندوق:</label>
-              <input
-                type="text"
-                required
-                value={editingTill.name}
-                onChange={(e) => setEditingTill({ ...editingTill, name: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">أمين الصندوق المسؤول:</label>
-              <input
-                type="text"
-                value={editingTill.custodianName}
-                onChange={(e) => setEditingTill({ ...editingTill, custodianName: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">الرصيد النقدي الحالي (ر.ي):</label>
-              <NumericInput
-                min={0}
-                value={editingTill.currentBalanceYER}
-                onValueChange={(val) => setEditingTill({ ...editingTill, currentBalanceYER: val })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingTill(null)}
-                className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300 cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-teal-600 rounded-xl text-white font-bold cursor-pointer"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Delete Cash Till Confirmation */}
-      <ConfirmDeleteModal
-        isOpen={!!tillToDelete}
-        title="تأكيد حذف الصندوق النقدي"
-        itemName={tillToDelete ? tillToDelete.name : ''}
-        warningText="سيتم حذف الصندوق النقدي المحدد وإزالته من خيارات السداد."
-        onConfirm={() => {
-          if (tillToDelete && onDeleteCashTill) {
-            onDeleteCashTill(tillToDelete.id);
-            if (selectedCashTillId === tillToDelete.id) {
-              const remaining = availableBranchTills.filter((t) => t.id !== tillToDelete.id);
-              if (remaining.length > 0) setSelectedCashTillId(remaining[0].id);
-            }
-            setTillToDelete(null);
-          }
-        }}
-        onClose={() => setTillToDelete(null)}
-      />
-
-      {/* Inline add product modal confined strictly to centralized Settings */}
-
-      {/* 9. Edit Product Modal */}
-      <Modal
-        isOpen={!!editingProduct}
-        onClose={() => setEditingProduct(null)}
-        title="تعديل بيانات الصنف في القائمة"
-        maxWidth="sm"
-      >
-        {editingProduct && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (onUpdateProduct) {
-                onUpdateProduct(editingProduct);
-              }
-              setEditingProduct(null);
-              onShowToast(`تم تحديث بيانات الصنف (${editingProduct.name}) بنجاح`, 'success');
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div>
-              <label className="block text-slate-300 mb-1">اسم الصنف:</label>
-              <input
-                type="text"
-                required
-                value={editingProduct.name}
-                onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-slate-300 mb-1">التصنيف:</label>
-                <select
-                  value={editingProduct.category}
-                  onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value as ProductCategory })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-                >
-                  <option value="optics">بصريات ونظارات</option>
-                  <option value="audiology">سمعيات وسماعات</option>
-                  <option value="services">فحوصات وخدمات</option>
-                  <option value="accessories">إكسسوارات</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-slate-300 mb-1">سعر البيع (ر.ي):</label>
-                <NumericInput
-                  min={0}
-                  required
-                  value={editingProduct.sellingPriceYER}
-                  onValueChange={(val) => setEditingProduct({ ...editingProduct, sellingPriceYER: val })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">الماركة:</label>
-              <input
-                type="text"
-                value={editingProduct.brand}
-                onChange={(e) => setEditingProduct({ ...editingProduct, brand: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingProduct(null)}
-                className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300 cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-sky-600 rounded-xl text-white font-bold cursor-pointer"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Delete Product Confirmation */}
-      <ConfirmDeleteModal
-        isOpen={!!productToDelete}
-        title="تأكيد حذف الصنف من القائمة"
-        itemName={productToDelete ? productToDelete.name : ''}
-        warningText="سيتم حذف هذا الصنف من قائمة المنتجات المتاحة في القوائم المنسدلة."
-        onConfirm={() => {
-          if (productToDelete && onDeleteProduct) {
-            onDeleteProduct(productToDelete.id);
-            if (selectedProdId === productToDelete.id) {
-              const remaining = products.filter((p) => p.id !== productToDelete.id);
-              if (remaining.length > 0) setSelectedProdId(remaining[0].id);
-            }
-            setProductToDelete(null);
-          }
-        }}
-        onClose={() => setProductToDelete(null)}
-      />
-
-      {/* 10. Edit Bank Account Modal */}
-      <Modal
-        isOpen={!!editingBank}
-        onClose={() => setEditingBank(null)}
-        title="تعديل بيانات الحساب المصرفي / المحفظة"
-        maxWidth="sm"
-      >
-        {editingBank && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (onUpdateBankAccount) {
-                onUpdateBankAccount(editingBank);
-              }
-              setEditingBank(null);
-              onShowToast(`تم تحديث بيانات المصرف (${editingBank.bankName}) بنجاح`, 'success');
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div>
-              <label className="block text-slate-300 mb-1">اسم المصرف أو المحفظة:</label>
-              <input
-                type="text"
-                required
-                value={editingBank.bankName}
-                onChange={(e) => setEditingBank({ ...editingBank, bankName: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">رقم الحساب / الآيبان:</label>
-              <input
-                type="text"
-                value={editingBank.accountNumber}
-                onChange={(e) => setEditingBank({ ...editingBank, accountNumber: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">اسم صاحب الحساب:</label>
-              <input
-                type="text"
-                value={editingBank.accountHolder}
-                onChange={(e) => setEditingBank({ ...editingBank, accountHolder: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-300 mb-1">الرصيد الدفتري (ر.ي):</label>
-              <NumericInput
-                min={0}
-                value={editingBank.currentBalanceYER}
-                onValueChange={(val) => setEditingBank({ ...editingBank, currentBalanceYER: val })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
-              />
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingBank(null)}
-                className="py-2 px-3 bg-slate-800 rounded-xl text-slate-300 cursor-pointer"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-sky-600 rounded-xl text-white font-bold cursor-pointer"
-              >
-                حفظ التعديلات
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* Delete Bank Account Confirmation */}
-      <ConfirmDeleteModal
-        isOpen={!!bankToDelete}
-        title="تأكيد حذف الحساب المصرفي"
-        itemName={bankToDelete ? bankToDelete.bankName : ''}
-        warningText="سيتم حذف هذا الحساب المصرفي من قائمة الحسابات المعتمدة."
-        onConfirm={() => {
-          if (bankToDelete && onDeleteBankAccount) {
-            onDeleteBankAccount(bankToDelete.id);
-            if (selectedBankAccountId === bankToDelete.id) {
-              const remaining = bankAccounts.filter((b) => b.id !== bankToDelete.id);
-              if (remaining.length > 0) setSelectedBankAccountId(remaining[0].id);
-            }
-            setBankToDelete(null);
-          }
-        }}
-        onClose={() => setBankToDelete(null)}
-      />
+      {/* Master data edit/delete modals confined strictly to centralized Settings */}
 
       {/* Delete Confirmation Modal */}
       <ConfirmDeleteModal

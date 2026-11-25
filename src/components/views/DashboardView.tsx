@@ -624,17 +624,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span>🏛️</span>
               <span>قيود ERP</span>
             </button>
-            {onOpenEndOfDayModal && (
-              <button
-                type="button"
-                onClick={onOpenEndOfDayModal}
-                className="py-2.5 px-3 rounded-2xl bg-amber-950/70 hover:bg-amber-900/80 text-amber-300 border border-amber-500/30 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                title="إغلاق وترحيل نهاية الدوام"
-              >
-                <span>🌙</span>
-                <span>إغلاق الدوام</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => onNavigateTab('settings')}

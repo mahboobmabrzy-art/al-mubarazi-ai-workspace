@@ -5,7 +5,10 @@ import {
   LabOrderStatus,
   PatientExamRecord,
   CustomerItem,
-  CenterInfo
+  CenterInfo,
+  BranchItem,
+  UserRole,
+  SupplierItem
 } from '../../types';
 
 interface ExternalLabOrdersModalProps {
@@ -18,6 +21,10 @@ interface ExternalLabOrdersModalProps {
   customers: CustomerItem[];
   centerInfo: CenterInfo;
   activeBranchName: string;
+  branches?: BranchItem[];
+  activeBranchId?: string;
+  currentUserRole?: UserRole;
+  suppliers?: SupplierItem[];
 }
 
 const LAB_OPTIONS = [
@@ -47,7 +54,11 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   exams,
   customers,
   centerInfo,
-  activeBranchName
+  activeBranchName,
+  branches = [],
+  activeBranchId = 'all',
+  currentUserRole = 'admin',
+  suppliers = []
 }) => {
   const [activeTab, setActiveTab] = useState<'list' | 'new'>('list');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -55,10 +66,48 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<ExternalLabOrder | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const labSuppliers = useMemo(() => {
+    const fromSettings = suppliers
+      .filter((s) => s.category === 'عدسات طبية ورقمية')
+      .map((s) => s.company || s.name);
+    return Array.from(new Set([...fromSettings, ...LAB_OPTIONS].filter(Boolean)));
+  }, [suppliers]);
+
+  const activeBranchObj = useMemo(
+    () => (activeBranchId && activeBranchId !== 'all' ? branches.find((b) => b.id === activeBranchId) : undefined),
+    [branches, activeBranchId]
+  );
+
+  const resolvedBranchName = activeBranchObj?.name || activeBranchName || centerInfo.shortName;
+
+  const branchScopedOrders = useMemo(() => {
+    if (currentUserRole === 'admin' && (!activeBranchId || activeBranchId === 'all')) {
+      return orders;
+    }
+    if (!activeBranchId || activeBranchId === 'all') {
+      return currentUserRole === 'admin' ? orders : [];
+    }
+    return orders.filter(
+      (o) => o.branchId === activeBranchId || (resolvedBranchName ? o.branchName === resolvedBranchName : false)
+    );
+  }, [orders, currentUserRole, activeBranchId, resolvedBranchName]);
+
+  const branchScopedExams = useMemo(() => {
+    if (currentUserRole === 'admin' && (!activeBranchId || activeBranchId === 'all')) {
+      return exams;
+    }
+    const branchCustomerPhones = new Set(
+      customers
+        .filter((c) => !activeBranchId || activeBranchId === 'all' || c.branchId === activeBranchId)
+        .map((c) => c.phone)
+    );
+    return exams.filter((ex) => branchCustomerPhones.size === 0 || branchCustomerPhones.has(ex.phone));
+  }, [exams, customers, currentUserRole, activeBranchId]);
+
   // New Order Form State
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
-  const [labName, setLabName] = useState(LAB_OPTIONS[0]);
+  const [labName, setLabName] = useState(labSuppliers[0] || LAB_OPTIONS[0]);
   const [lensType, setLensType] = useState(LENS_PRESETS[0]);
   const [customLensType, setCustomLensType] = useState('');
   const [frameDetails, setFrameDetails] = useState('إطار المريض الشخصي');
@@ -109,16 +158,16 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
   // Count overdue & pending
   const overdueCount = useMemo(() => {
-    return orders.filter(o => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr).length;
-  }, [orders, todayStr]);
+    return branchScopedOrders.filter(o => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr).length;
+  }, [branchScopedOrders, todayStr]);
 
   const dueSoonCount = useMemo(() => {
-    return orders.filter(o => o.status !== 'تم التسليم للعميل' && (o.expectedDeliveryDate === todayStr || getDaysRemaining(o.expectedDeliveryDate) === 1)).length;
-  }, [orders, todayStr]);
+    return branchScopedOrders.filter(o => o.status !== 'تم التسليم للعميل' && (o.expectedDeliveryDate === todayStr || getDaysRemaining(o.expectedDeliveryDate) === 1)).length;
+  }, [branchScopedOrders, todayStr]);
 
   // Filtered orders
   const filteredOrders = useMemo(() => {
-    return orders.filter(o => {
+    return branchScopedOrders.filter(o => {
       const matchSearch =
         o.orderNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
         o.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -133,7 +182,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       if (statusFilter === 'due_soon') return o.status !== 'تم التسليم للعميل' && (o.expectedDeliveryDate === todayStr || getDaysRemaining(o.expectedDeliveryDate) === 1);
       return o.status === statusFilter;
     });
-  }, [orders, searchQuery, statusFilter, todayStr]);
+  }, [branchScopedOrders, searchQuery, statusFilter, todayStr]);
 
   // Fill refraction from an existing exam
   const handleSelectExam = (examId: string) => {
@@ -189,7 +238,8 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       remainingYER: remaining,
       status: 'مرسلة للمعمل الخارجي',
       isUrgent,
-      branchName: activeBranchName || centerInfo.shortName,
+      branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : (branches[0]?.id || 'br-mabarzi-main'),
+      branchName: resolvedBranchName,
       notes: notes.trim(),
       createdAt: new Date().toLocaleString('ar-YE')
     };
@@ -263,13 +313,13 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-xl font-bold tracking-tight truncate">طلبيات المعامل الخارجية</h2>
+                <h2 className="text-sm sm:text-xl font-bold tracking-tight truncate">الطلبيات الخارجية للفروع والمعامل</h2>
                 <span className="bg-teal-500/30 text-teal-100 text-xs px-2.5 py-0.5 rounded-full border border-teal-300/30 font-medium hidden sm:inline">
-                  متابعة التسليم وتفادي التأخير
+                  {activeBranchId && activeBranchId !== 'all' ? `فرع: ${resolvedBranchName}` : 'كافة الفروع'}
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-teal-100/90 mt-0.5 truncate">
-                متابعة دقيقة لكل فحص طبي وتنبيه قبل تأخر التسليم
+                متابعة طلبيات العدسات الخارجية وتنبيهات مواعيد التسليم المعزولة لكل فرع
               </p>
             </div>
           </div>
@@ -343,7 +393,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                   className="w-full bg-white border border-cyan-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-cyan-500 outline-none"
                 >
                   <option value="">-- اختر فحص المريض لجلب مقاس العدسات تلقائياً --</option>
-                  {exams.slice(0, 15).map(exam => (
+                  {branchScopedExams.slice(0, 15).map(exam => (
                     <option key={exam.id} value={exam.id}>
                       {exam.patientName} - {exam.date} {exam.optics ? `(R: ${exam.optics.rightEyeSphere} / L: ${exam.optics.leftEyeSphere})` : ''}
                     </option>
@@ -384,7 +434,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                     onChange={(e) => setLabName(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
                   >
-                    {LAB_OPTIONS.map(lab => (
+                    {labSuppliers.map(lab => (
                       <option key={lab} value={lab}>{lab}</option>
                     ))}
                   </select>

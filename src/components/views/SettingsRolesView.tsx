@@ -37,7 +37,10 @@ import {
   CurrencyConfig,
   OpticalCatalogSettings,
   ThermalPrinterConfig,
-  InsuranceCompanyItem
+  InsuranceCompanyItem,
+  ProductItem,
+  ProductCategory,
+  PurchaseReferenceItem
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG, DEFAULT_PRINTER_CONFIG } from '../../data/mockData';
 import { securityService } from '../../services/securityService';
@@ -115,6 +118,15 @@ interface SettingsRolesViewProps {
   onAddInsuranceCompany?: (c: InsuranceCompanyItem) => void;
   onUpdateInsuranceCompany?: (c: InsuranceCompanyItem) => void;
   onDeleteInsuranceCompany?: (id: string) => void;
+  // Products & Purchase Reference Items (Master Catalog Governance)
+  products?: ProductItem[];
+  onAddProduct?: (p: ProductItem) => void;
+  onUpdateProduct?: (p: ProductItem) => void;
+  onDeleteProduct?: (id: string) => void;
+  purchaseReferenceItems?: PurchaseReferenceItem[];
+  onAddPurchaseRefItem?: (item: PurchaseReferenceItem) => void;
+  onUpdatePurchaseRefItem?: (item: PurchaseReferenceItem) => void;
+  onDeletePurchaseRefItem?: (id: string) => void;
   onAdminPinChanged?: (action: 'updated' | 'reset') => void;
   onOpenBackupModal?: () => void;
 }
@@ -170,6 +182,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onAddInsuranceCompany,
   onUpdateInsuranceCompany,
   onDeleteInsuranceCompany,
+  products = [],
+  onAddProduct,
+  onUpdateProduct,
+  onDeleteProduct,
+  purchaseReferenceItems = [],
+  onAddPurchaseRefItem,
+  onUpdatePurchaseRefItem,
+  onDeletePurchaseRefItem,
   onAdminPinChanged,
   onOpenBackupModal
 }) => {
@@ -418,6 +438,22 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     draft: string;
   } | null>(null);
   const [printerDraft, setPrinterDraft] = useState<ThermalPrinterConfig>(printerSettings);
+
+  // Master Products Catalog State (Admin-Only CRUD in Settings)
+  const [prodName, setProdName] = useState('');
+  const [prodCategory, setProdCategory] = useState<ProductCategory>('optics');
+  const [prodBrand, setProdBrand] = useState('');
+  const [prodSellingPrice, setProdSellingPrice] = useState<number>(0);
+  const [prodCostPrice, setProdCostPrice] = useState<number>(0);
+  const [prodBarcode, setProdBarcode] = useState('');
+  const [editingProdId, setEditingProdId] = useState<string | null>(null);
+
+  // Master Purchase Reference Items State (Admin-Only CRUD in Settings)
+  const [refItemName, setRefItemName] = useState('');
+  const [refItemType, setRefItemType] = useState('');
+  const [refMeasurement, setRefMeasurement] = useState('');
+  const [refCategory, setRefCategory] = useState<NonNullable<PurchaseReferenceItem['category']>>('عدسات طبية ورقمية');
+  const [editingRefId, setEditingRefId] = useState<string | null>(null);
 
   useEffect(() => {
     setPrinterDraft(printerSettings);
@@ -2923,6 +2959,381 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* Admin Master Products & Services Catalog (إدارة قائمة الأصناف والأسعار المعتمدة) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <span>📦</span>
+                  <span>إدارة كتالوج المنتجات والخدمات المعتمدة ({products.length})</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  تظهر هذه الأصناف وأسعارها حصراً في القائمة المنسدلة لفواتير المبيعات دون السماح للموظفين بإضافة أصناف عشوائية
+                </p>
+              </div>
+              <span className="text-[11px] bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2.5 py-1 rounded-full font-bold self-start sm:self-auto">
+                🔒 صلاحية المدير / المحاسب فقط
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!prodName.trim()) {
+                  onShowToast('يرجى إدخال اسم الصنف أو الخدمة', 'error');
+                  return;
+                }
+                if (editingProdId) {
+                  const existing = products.find((p) => p.id === editingProdId);
+                  if (existing && onUpdateProduct) {
+                    onUpdateProduct({
+                      ...existing,
+                      name: prodName.trim(),
+                      category: prodCategory,
+                      brand: prodBrand.trim() || 'المبرزي',
+                      sellingPriceYER: Math.max(0, prodSellingPrice),
+                      costPriceYER: Math.max(0, prodCostPrice),
+                      barcode: prodBarcode.trim() || undefined
+                    });
+                  }
+                  setEditingProdId(null);
+                } else if (onAddProduct) {
+                  onAddProduct({
+                    id: `prod-${Date.now()}`,
+                    name: prodName.trim(),
+                    category: prodCategory,
+                    brand: prodBrand.trim() || 'المبرزي',
+                    sellingPriceYER: Math.max(0, prodSellingPrice),
+                    costPriceYER: Math.max(0, prodCostPrice),
+                    stockQty: 25,
+                    description: prodName.trim(),
+                    features: [],
+                    isHighMargin: prodSellingPrice > prodCostPrice,
+                    barcode: prodBarcode.trim() || undefined
+                  });
+                }
+                setProdName('');
+                setProdBrand('');
+                setProdSellingPrice(0);
+                setProdCostPrice(0);
+                setProdBarcode('');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs bg-slate-950/70 border border-slate-800 rounded-2xl p-3"
+            >
+              <div className="lg:col-span-2">
+                <label className="block text-slate-300 font-bold mb-1">اسم الصنف / الخدمة:</label>
+                <input
+                  type="text"
+                  required
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  placeholder="مثال: عدسة بلو كات ألمانية 1.61"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">التصنيف:</label>
+                <select
+                  value={prodCategory}
+                  onChange={(e) => setProdCategory(e.target.value as ProductCategory)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold cursor-pointer"
+                >
+                  <option value="optics">👓 بصريات وعدسات</option>
+                  <option value="audiology">👂 سمعيات وقوالب</option>
+                  <option value="services">🛠️ خدمات وفحص</option>
+                  <option value="accessories">🧴 ملحقات وبطاريات</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">العلامة / الماركة:</label>
+                <input
+                  type="text"
+                  value={prodBrand}
+                  onChange={(e) => setProdBrand(e.target.value)}
+                  placeholder="Zeiss / Signia..."
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">سعر البيع (ر.ي):</label>
+                <NumericInput
+                  min={0}
+                  value={prodSellingPrice}
+                  onValueChange={(v) => setProdSellingPrice(v || 0)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-center"
+                />
+              </div>
+              <div className="flex flex-col justify-between gap-1">
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">التكلفة (ر.ي):</label>
+                  <NumericInput
+                    min={0}
+                    value={prodCostPrice}
+                    onValueChange={(v) => setProdCostPrice(v || 0)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-mono font-bold text-center"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-2 lg:col-span-4">
+                <input
+                  type="text"
+                  value={prodBarcode}
+                  onChange={(e) => setProdBarcode(e.target.value)}
+                  placeholder="الباركود (اختياري)"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2 flex items-center justify-end gap-2">
+                {editingProdId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProdId(null);
+                      setProdName('');
+                      setProdBrand('');
+                      setProdSellingPrice(0);
+                      setProdCostPrice(0);
+                      setProdBarcode('');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer shadow-md"
+                >
+                  {editingProdId ? '💾 تحديث الصنف' : '➕ إضافة صنف للكتالوج'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+              {products.map((prod) => (
+                <div
+                  key={prod.id}
+                  className="bg-slate-950/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-white truncate">{prod.name}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {prod.brand} • بيع:{' '}
+                      <span className="text-emerald-300 font-mono font-bold">
+                        {prod.sellingPriceYER.toLocaleString()} ر.ي
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProdId(prod.id);
+                        setProdName(prod.name);
+                        setProdCategory(prod.category);
+                        setProdBrand(prod.brand);
+                        setProdSellingPrice(prod.sellingPriceYER);
+                        setProdCostPrice(prod.costPriceYER);
+                        setProdBarcode(prod.barcode || '');
+                      }}
+                      className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 text-sky-300 border border-slate-700 cursor-pointer"
+                      title="تعديل الصنف"
+                    >
+                      ✏️
+                    </button>
+                    {onDeleteProduct && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            title: 'حذف صنف من الكتالوج',
+                            itemName: prod.name,
+                            onConfirm: () => onDeleteProduct(prod.id)
+                          })
+                        }
+                        className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600/20 text-rose-400 border border-slate-700 cursor-pointer"
+                        title="حذف الصنف"
+                      >
+                        🗑️
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Admin Master Purchase Reference Items (جدول أصناف المشتريات والعدسات المرجعي) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="font-bold text-white text-base flex items-center gap-2">
+                  <span>🧾</span>
+                  <span>جدول أصناف المشتريات والعدسات المرجعي ({purchaseReferenceItems.length})</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  تغذّي هذه القائمة المرجعية جدول قياسات العدسات ومشتريات الفروع في تبويب الموردون والمشتريات
+                </p>
+              </div>
+              <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-full font-bold self-start sm:self-auto">
+                🔒 إدارة مركزية من الإعدادات فقط
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!refItemName.trim()) {
+                  onShowToast('يرجى إدخال اسم الصنف المرجعي', 'error');
+                  return;
+                }
+                if (editingRefId) {
+                  const existing = purchaseReferenceItems.find((it) => it.id === editingRefId);
+                  if (existing && onUpdatePurchaseRefItem) {
+                    onUpdatePurchaseRefItem({
+                      ...existing,
+                      itemName: refItemName.trim(),
+                      itemType: refItemType.trim() || 'عدسة طبية',
+                      measurement: refMeasurement.trim() || 'حسب الوصفة R/L',
+                      category: refCategory
+                    });
+                  }
+                  setEditingRefId(null);
+                } else if (onAddPurchaseRefItem) {
+                  onAddPurchaseRefItem({
+                    id: `pref-${Date.now()}`,
+                    itemName: refItemName.trim(),
+                    itemType: refItemType.trim() || 'عدسة طبية',
+                    measurement: refMeasurement.trim() || 'حسب الوصفة R/L',
+                    category: refCategory,
+                    createdAt: new Date().toISOString().split('T')[0]
+                  });
+                }
+                setRefItemName('');
+                setRefItemType('');
+                setRefMeasurement('');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs bg-slate-950/70 border border-slate-800 rounded-2xl p-3"
+            >
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">اسم الصنف المرجعي:</label>
+                <input
+                  type="text"
+                  required
+                  value={refItemName}
+                  onChange={(e) => setRefItemName(e.target.value)}
+                  placeholder="مثال: عدسة مضغوطة 1.67"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">النوع:</label>
+                <input
+                  type="text"
+                  value={refItemType}
+                  onChange={(e) => setRefItemType(e.target.value)}
+                  placeholder="مثال: Blue Cut / Photochromic"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">القياس / القطر:</label>
+                <input
+                  type="text"
+                  value={refMeasurement}
+                  onChange={(e) => setRefMeasurement(e.target.value)}
+                  placeholder="مثال: 70mm / حسب R-L"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">الفئة:</label>
+                <select
+                  value={refCategory}
+                  onChange={(e) =>
+                    setRefCategory(e.target.value as NonNullable<PurchaseReferenceItem['category']>)
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold cursor-pointer"
+                >
+                  <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
+                  <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
+                  <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
+                  <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                </select>
+              </div>
+              <div className="flex items-end gap-2">
+                {editingRefId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRefId(null);
+                      setRefItemName('');
+                      setRefItemType('');
+                      setRefMeasurement('');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="w-full px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold cursor-pointer shadow-md"
+                >
+                  {editingRefId ? '💾 تحديث' : '➕ إضافة للمرجع'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+              {purchaseReferenceItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-slate-950/90 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-white truncate">{item.itemName}</p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {item.itemType} • {item.measurement}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRefId(item.id);
+                        setRefItemName(item.itemName);
+                        setRefItemType(item.itemType);
+                        setRefMeasurement(item.measurement);
+                        setRefCategory(item.category || 'عدسات طبية ورقمية');
+                      }}
+                      className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 text-sky-300 border border-slate-700 cursor-pointer"
+                      title="تعديل"
+                    >
+                      ✏️
+                    </button>
+                    {onDeletePurchaseRefItem && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            title: 'حذف صنف مرجعي',
+                            itemName: item.itemName,
+                            onConfirm: () => onDeletePurchaseRefItem(item.id)
+                          })
+                        }
+                        className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600/20 text-rose-400 border border-slate-700 cursor-pointer"
+                        title="حذف"
+                      >
+                        🗑️
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

@@ -103,6 +103,13 @@ import { filterRecordsForActiveShift } from './utils/shiftFilter';
 import {
   resolveEffectiveBranchId,
   resolveBranchCashTill,
+  resolveBranchCustomers,
+  resolveBranchLabOrders,
+  resolveBranchAlerts,
+  resolveBranchBankDeposits,
+  resolveBranchInvoices,
+  resolveBranchInsuranceClaims,
+  isAlertInBranch,
   validateAndSyncStaffSession,
   REVOCATION_ALERT_MESSAGE
 } from './utils/branchIsolation';
@@ -514,30 +521,78 @@ export default function App() {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  // Active-shift isolated datasets for 'sales' role (reset immediately upon End-of-Shift closure)
+  // Active-shift + strict branch isolated datasets for 'sales' role
+  const activeSalesBranchObj = useMemo(
+    () => branches.find((b) => b.id === effectiveSalesBranchId),
+    [branches, effectiveSalesBranchId]
+  );
+
+  const isRecordInSalesBranch = (branchId?: string, branchName?: string): boolean => {
+    if (!effectiveSalesBranchId || effectiveSalesBranchId === 'all') return true;
+    if (branchId && branchId === effectiveSalesBranchId) return true;
+    if (!branchId && activeSalesBranchObj?.name && branchName === activeSalesBranchObj.name) return true;
+    return false;
+  };
+
   const activeSalesInvoices = useMemo(
-    () => filterRecordsForActiveShift(invoices, shiftCutoffAt),
-    [invoices, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(invoices, shiftCutoffAt).filter((inv) =>
+        isRecordInSalesBranch(inv.branchId, inv.branchName)
+      ),
+    [invoices, shiftCutoffAt, effectiveSalesBranchId, activeSalesBranchObj]
   );
   const activeSalesReceipts = useMemo(
-    () => filterRecordsForActiveShift(receipts, shiftCutoffAt),
-    [receipts, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(receipts, shiftCutoffAt).filter((rec) => {
+        if (!effectiveSalesBranchId || effectiveSalesBranchId === 'all') return true;
+        if (activeSalesBranchObj?.name && rec.branchName === activeSalesBranchObj.name) return true;
+        if (rec.channelType === 'till' && rec.channelDestination) {
+          const matchedTill = cashTills.find(
+            (t) => t.branchId === effectiveSalesBranchId && t.name === rec.channelDestination
+          );
+          if (matchedTill) return true;
+        }
+        return false;
+      }),
+    [receipts, shiftCutoffAt, effectiveSalesBranchId, activeSalesBranchObj, cashTills]
   );
   const activeSalesExpenses = useMemo(
-    () => filterRecordsForActiveShift(expenses, shiftCutoffAt),
-    [expenses, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(expenses, shiftCutoffAt).filter((exp) =>
+        isRecordInSalesBranch(exp.branchId, exp.branchName)
+      ),
+    [expenses, shiftCutoffAt, effectiveSalesBranchId, activeSalesBranchObj]
   );
   const activeSalesAdvances = useMemo(
-    () => filterRecordsForActiveShift(advances, shiftCutoffAt),
-    [advances, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(advances, shiftCutoffAt).filter((adv) => {
+        if (!effectiveSalesBranchId || effectiveSalesBranchId === 'all') return true;
+        const till = cashTills.find((t) => t.id === adv.paidFromCashTillId);
+        return Boolean(till && till.branchId === effectiveSalesBranchId);
+      }),
+    [advances, shiftCutoffAt, effectiveSalesBranchId, cashTills]
   );
   const activeSalesSupplyInvoices = useMemo(
-    () => filterRecordsForActiveShift(supplyInvoices, shiftCutoffAt),
-    [supplyInvoices, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(supplyInvoices, shiftCutoffAt).filter((sup) =>
+        isRecordInSalesBranch(sup.branchId, sup.branchName)
+      ),
+    [supplyInvoices, shiftCutoffAt, effectiveSalesBranchId, activeSalesBranchObj]
   );
   const activeSalesReturns = useMemo(
-    () => filterRecordsForActiveShift(salesReturns, shiftCutoffAt),
-    [salesReturns, shiftCutoffAt]
+    () =>
+      filterRecordsForActiveShift(salesReturns, shiftCutoffAt).filter((ret) =>
+        isRecordInSalesBranch(ret.branchId, ret.branchName)
+      ),
+    [salesReturns, shiftCutoffAt, effectiveSalesBranchId, activeSalesBranchObj]
+  );
+  const activeSalesLabOrders = useMemo(
+    () => resolveBranchLabOrders(effectiveSalesBranchId, branches, labOrders, true),
+    [effectiveSalesBranchId, branches, labOrders]
+  );
+  const activeSalesCustomers = useMemo(
+    () => resolveBranchCustomers(effectiveSalesBranchId, customers, true),
+    [effectiveSalesBranchId, customers]
   );
 
   const handleShiftClosed = (closedAtIso: string) => {
@@ -1037,9 +1092,10 @@ export default function App() {
         e.preventDefault();
         openTabDirectly('sales');
       }
-      // F4 -> Quick Receipt Voucher
+      // F4 -> Quick Receipt Voucher inside Sales Tab
       if (e.key === 'F4') {
         e.preventDefault();
+        openTabDirectly('sales');
         setShowReceiptModal(true);
       }
     };
@@ -1085,10 +1141,8 @@ export default function App() {
       if (!securityService.canAccessTab('sales', currentTab)) {
         setCurrentTab('sales');
       }
-      setShowAuditModal(false);
       setShowCurrencyModal(false);
       setShowGoogleSheetsModal(false);
-      setShowLabOrdersModal(false);
       setShowDailyExportHubModal(false);
     }
   }, [isAdmin, currentTab]);
@@ -1686,10 +1740,36 @@ export default function App() {
   };
 
   const handleUpdateInsuranceClaim = (claim: InsuranceClaimRecord) => {
+    const prev = insuranceClaims.find((c) => c.id === claim.id);
     const updated = insuranceClaims.map((c) => (c.id === claim.id ? claim : c));
     setInsuranceClaims(updated);
     storageService.saveInsuranceClaims(updated);
     syncRelationalDoc('insuranceClaims', claim).catch(() => {});
+    if (
+      prev?.claimStatus !== claim.claimStatus &&
+      (claim.claimStatus === 'معتمدة ومطابقة' || claim.claimStatus === 'مسددة من التأمين')
+    ) {
+      const targetBranch = branches.find((b) => b.id === claim.branchId);
+      const nowIso = new Date().toISOString();
+      handleTriggerAuditAlert({
+        id: `alert-ins-${Date.now()}`,
+        type: 'accounting_approval',
+        title: `🛡️ اعتماد مطالبة تأمين (${claim.claimNumber})`,
+        description: `تم تحديث حالة مطالبة ${claim.patientName} (${claim.insuranceCompanyName}) إلى: ${claim.claimStatus} بمبلغ ${claim.insuranceNetClaimYER.toLocaleString()} ر.ي`,
+        severity: 'info',
+        date: nowIso.slice(0, 10),
+        referenceId: claim.claimNumber,
+        isResolved: false,
+        isRead: false,
+        branchId: claim.branchId || targetBranch?.id,
+        branchName: claim.branchName || targetBranch?.name,
+        customerName: claim.patientName,
+        actorName: authSession.name || 'المحاسب المالي',
+        actorRole: currentUserRole,
+        actionCategory: 'accounting_approval',
+        timestamp: nowIso
+      });
+    }
     showToast(`تم تحديث مطالبة التأمين ${claim.claimNumber} بنجاح`, 'success');
   };
 
@@ -1706,6 +1786,10 @@ export default function App() {
   };
 
   const handleAddInsuranceCompany = (company: InsuranceCompanyItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة وتعديل شركات التأمين مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...insuranceCompanies, company];
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
@@ -1714,6 +1798,10 @@ export default function App() {
   };
 
   const handleUpdateInsuranceCompany = (company: InsuranceCompanyItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: تعديل شركات التأمين مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = insuranceCompanies.map((c) => (c.id === company.id ? company : c));
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
@@ -1977,6 +2065,10 @@ export default function App() {
 
   // Suppliers Handlers
   const handleAddSupplier = (newSup: SupplierItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة الموردين مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [newSup, ...suppliers];
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
@@ -2031,28 +2123,114 @@ export default function App() {
     syncRelationalDoc('supplyInvoices', invoice).catch(() => {});
   };
 
-  // External Rx Lab Orders Handlers
+  // External Rx Lab Orders Handlers (with strict branch-targeted notification routing)
+  const resolveOrderBranchMeta = (order: ExternalLabOrder): { branchId?: string; branchName: string } => {
+    if (order.branchId) {
+      const b = branches.find((br) => br.id === order.branchId);
+      return { branchId: order.branchId, branchName: order.branchName || b?.name || centerInfo.shortName };
+    }
+    const matchedCustomer = customers.find(
+      (c) =>
+        (order.patientPhone && c.phone === order.patientPhone) ||
+        (order.patientName && c.name === order.patientName)
+    );
+    if (matchedCustomer?.branchId) {
+      const b = branches.find((br) => br.id === matchedCustomer.branchId);
+      return {
+        branchId: matchedCustomer.branchId,
+        branchName: matchedCustomer.branchName || b?.name || centerInfo.shortName
+      };
+    }
+    if (order.branchName) {
+      const b = branches.find((br) => br.name === order.branchName);
+      return { branchId: b?.id, branchName: order.branchName };
+    }
+    const fallbackId = effectiveActiveBranchId !== 'all' ? effectiveActiveBranchId : branches[0]?.id;
+    const fallbackBranch = branches.find((br) => br.id === fallbackId);
+    return { branchId: fallbackBranch?.id, branchName: fallbackBranch?.name || centerInfo.shortName };
+  };
+
   const handleSaveLabOrder = (newOrder: ExternalLabOrder) => {
     if (!assertActiveSessionForWrite()) return;
-    const updated = [newOrder, ...labOrders];
+    const branchMeta = resolveOrderBranchMeta(newOrder);
+    const enrichedOrder: ExternalLabOrder = {
+      ...newOrder,
+      branchId: branchMeta.branchId,
+      branchName: branchMeta.branchName
+    };
+    const updated = [enrichedOrder, ...labOrders];
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
-    syncRelationalDoc('labOrders', newOrder).catch(() => {});
-    showToast(`تم إصدار أمر تشغيل المعمل ${newOrder.orderNumber} للعميل ${newOrder.patientName} بنجاح`, 'success');
+    syncRelationalDoc('labOrders', enrichedOrder).catch(() => {});
+
+    const nowIso = new Date().toISOString();
+    handleTriggerAuditAlert({
+      id: `alert-lab-${Date.now()}`,
+      type: 'lab_order_update',
+      title: `🔬 طلبية معمل جديدة للعميل (${enrichedOrder.patientName})`,
+      description: `أمر تشغيل #${enrichedOrder.orderNumber} (${enrichedOrder.lensType}) — المعمل: ${enrichedOrder.labName} — موعد التسليم: ${enrichedOrder.expectedDeliveryDate}`,
+      severity: 'info',
+      date: nowIso.slice(0, 10),
+      referenceId: enrichedOrder.orderNumber,
+      isResolved: false,
+      isRead: false,
+      branchId: enrichedOrder.branchId,
+      branchName: enrichedOrder.branchName,
+      customerName: enrichedOrder.patientName,
+      labOrderId: enrichedOrder.id,
+      actorName: authSession.name || 'المبيعات',
+      actorRole: currentUserRole,
+      actionCategory: 'lab_order',
+      timestamp: nowIso
+    });
+
+    showToast(`تم إصدار أمر تشغيل المعمل ${enrichedOrder.orderNumber} للعميل ${enrichedOrder.patientName} بنجاح`, 'success');
   };
 
   const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
     let updatedOrder: ExternalLabOrder | undefined;
-    const updated = labOrders.map((o) => {
+    const updated: ExternalLabOrder[] = labOrders.map((o) => {
       if (o.id === orderId) {
-        updatedOrder = { ...o, status: newStatus };
-        return updatedOrder;
+        const meta = resolveOrderBranchMeta(o);
+        const nextItem: ExternalLabOrder = {
+          ...o,
+          branchId: o.branchId || meta.branchId,
+          branchName: o.branchName || meta.branchName,
+          status: newStatus
+        };
+        updatedOrder = nextItem;
+        return nextItem;
       }
       return o;
     });
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
-    if (updatedOrder) syncRelationalDoc('labOrders', updatedOrder).catch(() => {});
+    if (updatedOrder) {
+      syncRelationalDoc('labOrders', updatedOrder).catch(() => {});
+      const nowIso = new Date().toISOString();
+      const isReadyOrDone =
+        newStatus === 'جاهزة للتسليم للعميل' ||
+        newStatus === 'وصلت من المعمل وفحص الجودة';
+      handleTriggerAuditAlert({
+        id: `alert-lab-st-${Date.now()}`,
+        type: 'lab_order_update',
+        title: `${isReadyOrDone ? '✅' : '🔄'} تحديث حالة طلبية #${updatedOrder.orderNumber} (${updatedOrder.patientName})`,
+        description: `أصبحت حالة الطلبية الآن: "${newStatus}" — موعد التسليم: ${updatedOrder.expectedDeliveryDate}`,
+        severity: isReadyOrDone ? 'warning' : 'info',
+        date: nowIso.slice(0, 10),
+        referenceId: updatedOrder.orderNumber,
+        isResolved: false,
+        isRead: false,
+        branchId: updatedOrder.branchId,
+        branchName: updatedOrder.branchName,
+        customerName: updatedOrder.patientName,
+        labOrderId: updatedOrder.id,
+        actorName: authSession.name || 'المشرف',
+        actorRole: currentUserRole,
+        actionCategory: 'lab_order',
+        timestamp: nowIso
+      });
+    }
     showToast(`تم تحديث حالة طلبية المعمل إلى: ${newStatus}`, 'info');
   };
 
@@ -2131,6 +2309,10 @@ export default function App() {
 
   // Branches Handlers
   const handleAddBranch = (newBranch: BranchItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة الفروع مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...branches, newBranch];
     setBranches(updated);
     storageService.saveBranches(updated);
@@ -2146,6 +2328,10 @@ export default function App() {
     managerStaff: StaffMember;
     isExistingManager: boolean;
   }) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة الفروع مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const linkedBranch: BranchItem = {
       ...payload.branch,
       cashTillId: payload.cashTill.id,
@@ -2215,6 +2401,10 @@ export default function App() {
 
   // Cash Tills Handlers
   const handleAddCashTill = (newTill: CashTillItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة الصناديق مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...cashTills, newTill];
     setCashTills(updated);
     storageService.saveCashTills(updated);
@@ -2249,6 +2439,10 @@ export default function App() {
 
   // Bank Accounts Handlers
   const handleAddBankAccount = (newAcc: BankAccountItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة المصارف مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...bankAccounts, newAcc];
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
@@ -2283,6 +2477,10 @@ export default function App() {
 
   // Products Handlers (لإدارة وتعديل وحذف الأصناف في القوائم المنسدلة)
   const handleAddProduct = (newProd: ProductItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة الأصناف مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...products, newProd];
     setProducts(updated);
     storageService.saveProducts(updated);
@@ -2347,6 +2545,10 @@ export default function App() {
 
   // Customer Groups Handlers
   const handleAddCustomerGroup = (newGrp: CustomerGroupItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة مجموعات العملاء مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...customerGroups, newGrp];
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
@@ -2381,6 +2583,10 @@ export default function App() {
 
   // Expense Categories Handlers (ديناميكية ومرنة بالكامل)
   const handleAddExpenseCategory = (cat: ExpenseCategoryItem) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: إضافة بنود المصروفات مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     const updated = [...expenseCategories, cat];
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
@@ -2466,6 +2672,10 @@ export default function App() {
 
   // Optical Catalog & Local Thermal Printer Settings Handlers
   const handleUpdateOpticalCatalog = (nextCatalog: OpticalCatalogSettings) => {
+    if (!isAdmin) {
+      showToast('🔒 غير مصرح: تعديل قوائم البصريات مقصور على المدير / المحاسب من الإعدادات', 'error');
+      return;
+    }
     setOpticalCatalog(nextCatalog);
     storageService.saveOpticalCatalog(nextCatalog);
     syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
@@ -2690,11 +2900,42 @@ export default function App() {
   // Bank Deposits & Shift Custody Clearance Handlers
   const handleAddBankDeposit = (dep: BankDepositConfirmation) => {
     if (!assertActiveSessionForWrite()) return;
-    const updated = [dep, ...bankDeposits];
+    const resolvedBranch =
+      branches.find((b) => b.id === dep.branchId) ||
+      branches.find((b) => b.name === dep.branchName) ||
+      (effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId) : undefined);
+    const enrichedDep: BankDepositConfirmation = {
+      ...dep,
+      branchId: dep.branchId || resolvedBranch?.id,
+      branchName: dep.branchName || resolvedBranch?.name
+    };
+    const updated = [enrichedDep, ...bankDeposits];
     setBankDeposits(updated);
     storageService.saveBankDeposits(updated);
-    syncQueueService.enqueue('bank_deposit', 'create', dep);
-    syncRelationalDoc('bankDeposits', dep).catch(() => {});
+    syncQueueService.enqueue('bank_deposit', 'create', enrichedDep);
+    syncRelationalDoc('bankDeposits', enrichedDep).catch(() => {});
+
+    if (enrichedDep.status === 'بانتظار التأكيد') {
+      const nowIso = new Date().toISOString();
+      handleTriggerAuditAlert({
+        id: `alert-dep-pending-${Date.now()}`,
+        type: 'bank_unconfirmed',
+        title: `🏦 إيداع / تحويل بنكي بانتظار المطابقة (${enrichedDep.bankName})`,
+        description: `تم رفع إشعار إيداع بمبلغ ${enrichedDep.amountYER.toLocaleString()} ر.ي — رقم المرجع: ${enrichedDep.referenceNumber} (المودِع: ${enrichedDep.depositorName})`,
+        severity: 'warning',
+        date: nowIso.slice(0, 10),
+        referenceId: enrichedDep.referenceNumber,
+        depositRef: enrichedDep.referenceNumber,
+        isResolved: false,
+        isRead: false,
+        branchId: enrichedDep.branchId,
+        branchName: enrichedDep.branchName,
+        actorName: enrichedDep.depositorName || authSession.name,
+        actorRole: currentUserRole,
+        actionCategory: 'deposit_confirm',
+        timestamp: nowIso
+      });
+    }
   };
 
   const handleConfirmDeposit = (id: string) => {
@@ -2702,11 +2943,18 @@ export default function App() {
     if (!target) return;
 
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const nowIso = new Date().toISOString();
+    const resolvedBranch =
+      branches.find((b) => b.id === target.branchId) ||
+      branches.find((b) => b.name === target.branchName);
+
     let updatedDepItem: BankDepositConfirmation | undefined;
     const updatedDeposits = bankDeposits.map((d) => {
       if (d.id === id) {
         updatedDepItem = {
           ...d,
+          branchId: d.branchId || resolvedBranch?.id,
+          branchName: d.branchName || resolvedBranch?.name,
           status: 'مؤكد ومطابق' as const,
           confirmedBy: authSession.name || `${centerInfo.shortName} (المحاسب المالي)`,
           confirmedAt: now
@@ -2732,25 +2980,51 @@ export default function App() {
     storageService.saveBankAccounts(updatedAccounts);
     if (updatedBankAcc) syncTypedDoc('bankAccounts', updatedBankAcc).catch(() => {});
 
-    // Resolve associated unconfirmed bank transfer alert if exists
-    const updatedAlerts = auditAlerts.map((a) =>
-      a.referenceId === target.referenceNumber ? { ...a, isResolved: true } : a
-    );
+    // Resolve associated unconfirmed bank transfer alert + record clear Deposit Confirmation notification
+    const confirmAlert: AuditAlert = {
+      id: `alert-dep-ok-${Date.now()}`,
+      type: 'deposit_confirmed',
+      title: `✅ تأكيد إيداع مصرفي (${target.bankName})`,
+      description: `تمت مطابقة وتأكيد إيداع صافي النقدية/التحويل بمبلغ ${target.amountYER.toLocaleString()} ر.ي عبر ${target.bankName} — رقم المرجع: ${target.referenceNumber} (المودِع: ${target.depositorName})`,
+      severity: 'info',
+      date: nowIso.slice(0, 10),
+      referenceId: target.referenceNumber,
+      depositRef: target.referenceNumber,
+      isResolved: false,
+      isRead: false,
+      branchId: target.branchId || resolvedBranch?.id,
+      branchName: target.branchName || resolvedBranch?.name,
+      actorName: authSession.name || 'المحاسب المالي',
+      actorRole: currentUserRole,
+      actionCategory: 'deposit_confirm',
+      timestamp: nowIso
+    };
+
+    const updatedAlerts = [
+      confirmAlert,
+      ...auditAlerts.map((a) =>
+        a.referenceId === target.referenceNumber && a.type === 'bank_unconfirmed'
+          ? { ...a, isResolved: true, isRead: true, readAt: nowIso }
+          : a
+      )
+    ];
     setAuditAlerts(updatedAlerts);
     storageService.saveAuditAlerts(updatedAlerts);
+    syncRelationalDoc('auditAlerts', confirmAlert).catch(() => {});
     updatedAlerts
-      .filter((a) => a.referenceId === target.referenceNumber)
+      .filter((a) => a.id !== confirmAlert.id && a.referenceId === target.referenceNumber)
       .forEach((a) => syncRelationalDoc('auditAlerts', a).catch(() => {}));
 
     showToast(`تم تأكيد ومطابقة الإيداع المصرفي بمبلغ ${target.amountYER.toLocaleString()} ر.ي`, 'success');
   };
 
-  // Audit Alerts Handlers
+  // Audit Alerts, Reminders & Read Tracking Handlers
   const handleResolveAlert = (id: string) => {
+    const nowIso = new Date().toISOString();
     let resolvedAlert: AuditAlert | undefined;
     const updated = auditAlerts.map((a) => {
       if (a.id === id) {
-        resolvedAlert = { ...a, isResolved: true };
+        resolvedAlert = { ...a, isResolved: true, isRead: true, readAt: a.readAt || nowIso };
         return resolvedAlert;
       }
       return a;
@@ -2758,14 +3032,58 @@ export default function App() {
     setAuditAlerts(updated);
     storageService.saveAuditAlerts(updated);
     if (resolvedAlert) syncRelationalDoc('auditAlerts', resolvedAlert).catch(() => {});
-    showToast('تمت تسوية التنبيه الرقابي بنجاح', 'info');
+    showToast('تمت تسوية الإشعار بنجاح', 'info');
+  };
+
+  const handleMarkAlertRead = (id: string) => {
+    const nowIso = new Date().toISOString();
+    let readAlert: AuditAlert | undefined;
+    const updated = auditAlerts.map((a) => {
+      if (a.id === id) {
+        readAlert = { ...a, isRead: true, readAt: nowIso };
+        return readAlert;
+      }
+      return a;
+    });
+    setAuditAlerts(updated);
+    storageService.saveAuditAlerts(updated);
+    if (readAlert) syncRelationalDoc('auditAlerts', readAlert).catch(() => {});
+  };
+
+  const handleMarkAllAlertsRead = (branchId?: string) => {
+    const nowIso = new Date().toISOString();
+    const targetBranchId = branchId || effectiveActiveBranchId;
+    const changed: AuditAlert[] = [];
+    const updated = auditAlerts.map((a) => {
+      const inTarget = isAlertInBranch(a, targetBranchId, branches, !isAdmin);
+      if (inTarget && a.isRead !== true) {
+        const next = { ...a, isRead: true, readAt: nowIso };
+        changed.push(next);
+        return next;
+      }
+      return a;
+    });
+    if (changed.length === 0) return;
+    setAuditAlerts(updated);
+    storageService.saveAuditAlerts(updated);
+    changed.forEach((a) => syncRelationalDoc('auditAlerts', a).catch(() => {}));
+    showToast(`تم تحديد ${changed.length} إشعار كمقروء بنجاح`, 'success');
   };
 
   const handleTriggerAuditAlert = (alert: AuditAlert) => {
-    const updated = [alert, ...auditAlerts];
+    const enriched: AuditAlert = {
+      ...alert,
+      isRead: alert.isRead ?? false
+    };
+    const updated = [enriched, ...auditAlerts];
     setAuditAlerts(updated);
     storageService.saveAuditAlerts(updated);
-    syncRelationalDoc('auditAlerts', alert).catch(() => {});
+    syncRelationalDoc('auditAlerts', enriched).catch(() => {});
+  };
+
+  const handleCreateReminder = (reminder: AuditAlert) => {
+    handleTriggerAuditAlert(reminder);
+    showToast(`تم حفظ التذكير (${reminder.title}) وإرساله لإشعارات الفرع`, 'success');
   };
 
   const handleRegisterTillVariance = (tillName: string, expected: number, actual: number, note: string) => {
@@ -3066,26 +3384,34 @@ export default function App() {
 
   const primaryAction = getPrimaryActionConfig();
 
-  // Compute live active alerts count across the whole system
+  // Compute live branch-scoped notifications count for active branch / logged-in user
   const todayStr = new Date().toISOString().slice(0, 10);
-  const overdueDebtCount = invoices.filter(
-    (i) => i.remainingYER > 0 && i.paymentTerm !== 'نقداً' && i.dueDate && i.dueDate <= todayStr
+  const scopedHeaderAlerts = resolveBranchAlerts(effectiveActiveBranchId, branches, auditAlerts, !isAdmin);
+  const scopedHeaderLabOrders = resolveBranchLabOrders(effectiveActiveBranchId, branches, labOrders, !isAdmin);
+  const scopedHeaderDeposits = resolveBranchBankDeposits(effectiveActiveBranchId, branches, bankDeposits, !isAdmin);
+  const scopedHeaderInvoices = resolveBranchInvoices(effectiveActiveBranchId, branches, invoices, !isAdmin);
+  const scopedHeaderClaims = resolveBranchInsuranceClaims(effectiveActiveBranchId, branches, insuranceClaims, !isAdmin);
+
+  const overdueDebtCount = isAdmin
+    ? scopedHeaderInvoices.filter(
+        (i) => i.remainingYER > 0 && i.paymentTerm !== 'نقداً' && i.dueDate && i.dueDate <= todayStr
+      ).length
+    : 0;
+  const unconfirmedDepositsCount = scopedHeaderDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
+  const unreadAlertsCount = scopedHeaderAlerts.filter((a) => !a.isResolved && a.isRead !== true).length;
+  const overdueLabOrdersCount = scopedHeaderLabOrders.filter(
+    (o) => o.status !== 'تم التسليم للعميل' && o.status !== 'ملغاة' && o.expectedDeliveryDate < todayStr
   ).length;
-  const unconfirmedDepositsCount = bankDeposits.filter((d) => d.status === 'بانتظار التأكيد').length;
-  const unresolvedAlertsCount = auditAlerts.filter((a) => !a.isResolved).length;
-  const overdueLabOrdersCount = labOrders.filter(
-    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr
+  const dueTodayLabOrdersCount = scopedHeaderLabOrders.filter(
+    (o) => o.status !== 'تم التسليم للعميل' && o.status !== 'ملغاة' && o.expectedDeliveryDate === todayStr
   ).length;
-  const dueTodayLabOrdersCount = labOrders.filter(
-    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate === todayStr
-  ).length;
-  const pendingClaimsCount = insuranceClaims.filter(
-    (c) => c.claimStatus === 'جديدة - بانتظار الرفع'
-  ).length;
+  const pendingClaimsCount = isAdmin
+    ? scopedHeaderClaims.filter((c) => c.claimStatus === 'جديدة - بانتظار الرفع').length
+    : 0;
   const totalActiveAlertsCount =
     overdueDebtCount +
     unconfirmedDepositsCount +
-    unresolvedAlertsCount +
+    unreadAlertsCount +
     overdueLabOrdersCount +
     dueTodayLabOrdersCount +
     pendingClaimsCount;
@@ -3104,8 +3430,8 @@ export default function App() {
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         isMobileOpen={isMobileDrawerOpen}
         onCloseMobile={() => setIsMobileDrawerOpen(false)}
-        alertsCount={isAdmin ? totalActiveAlertsCount : 0}
-        onOpenAuditModal={isAdmin ? () => setShowAuditModal(true) : undefined}
+        alertsCount={totalActiveAlertsCount}
+        onOpenAuditModal={() => setShowAuditModal(true)}
         authSession={authSession}
         onOpenAuthModal={() => setShowAuthModal(true)}
       />
@@ -3131,14 +3457,14 @@ export default function App() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder={isAdmin ? 'بحث في الفواتير والعملاء والمرضى...' : 'بحث في فواتير الوردية الحالية...'}
-          alertsCount={isAdmin ? totalActiveAlertsCount : 0}
-          onOpenAuditModal={isAdmin ? () => setShowAuditModal(true) : undefined}
+          alertsCount={totalActiveAlertsCount}
+          onOpenAuditModal={() => setShowAuditModal(true)}
           activeCurrency={activeCurrency}
           onOpenCurrencyModal={isAdmin ? () => setShowCurrencyModal(true) : undefined}
           pendingSyncCount={pendingSyncCount}
           onOpenGoogleSheetsModal={isAdmin ? () => setShowGoogleSheetsModal(true) : undefined}
           onOpenDailyExportHub={isAdmin ? () => setShowDailyExportHubModal(true) : undefined}
-          labOrdersOverdueCount={isAdmin ? overdueLabOrdersCount : 0}
+          labOrdersOverdueCount={overdueLabOrdersCount}
           onOpenLabOrdersModal={isAdmin ? () => setShowLabOrdersModal(true) : undefined}
           onQuickLock={handleQuickLockSession}
           onRequestSupervisor={handleRequestSupervisor}
@@ -3154,17 +3480,6 @@ export default function App() {
           onOpenBackupModal={isAdmin ? () => setShowBackupModal(true) : undefined}
           onSelectTab={(tab) => openTab(tab)}
           isReceiptModalOpen={showReceiptModal}
-          onOpenBankVoucher={() => {
-            setReceiptModalInitialVoucher(null);
-            if (!isAdmin) {
-              setReceiptModalInitialType('قبض');
-              setReceiptModalInitialChannel('till');
-            } else {
-              setReceiptModalInitialType('صرف');
-              setReceiptModalInitialChannel('bank');
-            }
-            setShowReceiptModal(true);
-          }}
         />
 
         <NetworkResilienceBanner
@@ -3188,29 +3503,8 @@ export default function App() {
               <div className="flex items-center gap-1.5 text-amber-300 font-bold">
                 <span>👤</span>
                 <span>
-                  وضع موظف المبيعات ({authSession.branchName}) — مقتصر على إدخالات الوردية الحالية (مبيعات، سند قبض، مصروفات، سلف، ومشتريات عدسات وإطارات)
+                  وضع موظف المبيعات ({authSession.branchName}) — مقتصر على إدخالات الوردية الحالية والفرع المخصص فقط
                 </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReceiptModalInitialVoucher(null);
-                    setReceiptModalInitialType('قبض');
-                    setReceiptModalInitialChannel('till');
-                    setShowReceiptModal(true);
-                  }}
-                  className="px-2.5 py-1 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 font-bold cursor-pointer active:scale-95"
-                >
-                  💵 سند قبض
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowEndOfDayModal(true)}
-                  className="px-2.5 py-1 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/30 font-bold cursor-pointer active:scale-95"
-                >
-                  🌙 إغلاق الدوام
-                </button>
               </div>
             </div>
           )}
@@ -3244,28 +3538,18 @@ export default function App() {
               onDeleteInvoice={handleDeleteInvoice}
               onUpdateInvoiceStatus={handleUpdateInvoiceStatus}
               onOpenReceipt={(inv) => setSelectedReceiptInvoice(inv)}
-              onAddBranch={handleAddBranch}
-              onUpdateBranch={handleUpdateBranch}
-              onDeleteBranch={handleDeleteBranch}
-              onAddCashTill={handleAddCashTill}
-              onUpdateCashTill={handleUpdateCashTill}
-              onDeleteCashTill={handleDeleteCashTill}
-              onAddBankAccount={handleAddBankAccount}
-              onUpdateBankAccount={handleUpdateBankAccount}
-              onDeleteBankAccount={handleDeleteBankAccount}
-              onAddCustomerGroup={handleAddCustomerGroup}
-              onUpdateCustomerGroup={handleUpdateCustomerGroup}
-              onDeleteCustomerGroup={handleDeleteCustomerGroup}
-              onAddProduct={handleAddProduct}
-              onUpdateProduct={handleUpdateProduct}
-              onDeleteProduct={handleDeleteProduct}
               onAddBankDeposit={handleAddBankDeposit}
               onShowToast={showToast}
               insuranceCompanies={insuranceCompanies}
               onAddInsuranceClaim={handleAddInsuranceClaim}
               onPayInstallment={handlePayInvoiceInstallment}
-              onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
               onOpenReceiptModal={() => setShowReceiptModal(true)}
+              onOpenBranchLabOrders={() => setShowLabOrdersModal(true)}
+              labOrders={
+                isAdmin
+                  ? resolveBranchLabOrders(effectiveActiveBranchId, branches, labOrders, false)
+                  : activeSalesLabOrders
+              }
               opticalCatalog={opticalCatalog}
               onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
               salesReturns={isAdmin ? salesReturns : activeSalesReturns}
@@ -3303,7 +3587,6 @@ export default function App() {
                   onOpenNewInvoice={() => setCurrentTab('sales')}
                   onOpenNewCustomer={() => setCurrentTab('customers')}
                   onOpenAuditModal={() => setShowAuditModal(true)}
-                  onOpenEndOfDayModal={() => setShowEndOfDayModal(true)}
                   onOpenStaffChat={() => setShowStaffChatModal(true)}
                   onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
                   onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
@@ -3362,26 +3645,27 @@ export default function App() {
                 <SuppliersView
                   suppliers={suppliers}
                   supplyInvoices={isAdmin ? supplyInvoices : activeSalesSupplyInvoices}
-                  labOrders={isAdmin ? labOrders : []}
-                  customers={isAdmin ? customers : []}
+                  labOrders={isAdmin ? labOrders : activeSalesLabOrders}
+                  customers={isAdmin ? customers : activeSalesCustomers}
                   exams={isAdmin ? exams : []}
                   cashTills={cashTills}
                   bankAccounts={bankAccounts}
                   branches={branches}
                   selectedBranchId={effectiveActiveBranchId}
                   purchaseReferenceItems={purchaseReferenceItems}
-                  onAddPurchaseRefItem={handleAddPurchaseRefItem}
-                  onUpdatePurchaseRefItem={handleUpdatePurchaseRefItem}
-                  onDeletePurchaseRefItem={handleDeletePurchaseRefItem}
+                  opticalCatalog={opticalCatalog}
+                  onAddPurchaseRefItem={isAdmin ? handleAddPurchaseRefItem : undefined}
+                  onUpdatePurchaseRefItem={isAdmin ? handleUpdatePurchaseRefItem : undefined}
+                  onDeletePurchaseRefItem={isAdmin ? handleDeletePurchaseRefItem : undefined}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
-                  onAddSupplier={handleAddSupplier}
-                  onDeleteSupplier={handleDeleteSupplier}
+                  onAddSupplier={isAdmin ? handleAddSupplier : undefined}
+                  onDeleteSupplier={isAdmin ? handleDeleteSupplier : undefined}
                   onRecordSupplierPayment={handleRecordSupplierPayment}
                   onAddSupplyInvoice={handleAddSupplyInvoice}
                   onSaveLabOrder={handleSaveLabOrder}
                   onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
-                  onOpenNewLabOrder={isAdmin ? () => setShowLabOrdersModal(true) : undefined}
+                  onOpenNewLabOrder={() => setShowLabOrdersModal(true)}
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
                   activeBranchName={effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId)?.name : undefined}
@@ -3528,6 +3812,14 @@ export default function App() {
                   onAddInsuranceCompany={handleAddInsuranceCompany}
                   onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
                   onDeleteInsuranceCompany={handleDeleteInsuranceCompany}
+                  products={products}
+                  onAddProduct={handleAddProduct}
+                  onUpdateProduct={handleUpdateProduct}
+                  onDeleteProduct={handleDeleteProduct}
+                  purchaseReferenceItems={purchaseReferenceItems}
+                  onAddPurchaseRefItem={handleAddPurchaseRefItem}
+                  onUpdatePurchaseRefItem={handleUpdatePurchaseRefItem}
+                  onDeletePurchaseRefItem={handleDeletePurchaseRefItem}
                   onAdminPinChanged={(action) => {
                     recordAuditLog({
                       type: 'security_event',
@@ -3554,23 +3846,29 @@ export default function App() {
         </main>
       </div>
 
-      {/* Smart Control & Audit Center Modal (Admin only) */}
-      {isAdmin && showAuditModal && (
+      {/* Branch-Scoped Smart Notification & Audit Control Center Modal */}
+      {showAuditModal && (
         <Suspense fallback={null}>
           <AuditControlCenterModal
             isOpen={showAuditModal}
             onClose={() => setShowAuditModal(false)}
             alerts={auditAlerts}
-            invoices={invoices}
+            invoices={isAdmin ? invoices : activeSalesInvoices}
             staff={staff}
-            advances={advances}
+            advances={isAdmin ? advances : activeSalesAdvances}
             bankDeposits={bankDeposits}
             cashTills={cashTills}
-            labOrders={labOrders}
-            insuranceClaims={insuranceClaims}
+            labOrders={isAdmin ? labOrders : activeSalesLabOrders}
+            insuranceClaims={isAdmin ? insuranceClaims : []}
+            branches={branches}
+            activeBranchId={effectiveActiveBranchId}
+            customers={isAdmin ? customers : activeSalesCustomers}
             center={centerInfo}
-            currentUserRole="admin"
+            currentUserRole={isAdmin ? 'admin' : 'sales'}
             onResolveAlert={handleResolveAlert}
+            onMarkAlertRead={handleMarkAlertRead}
+            onMarkAllAlertsRead={handleMarkAllAlertsRead}
+            onCreateReminder={handleCreateReminder}
             onConfirmDeposit={handleConfirmDeposit}
             onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
             onShowToast={showToast}
@@ -3710,19 +4008,27 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* External Rx Lab Lens Orders Modal (Admin only) */}
-      {isAdmin && showLabOrdersModal && (
+      {/* External Rx Lab Lens Orders Modal (Branch-Isolated for Sales & Full for Admin) */}
+      {showLabOrdersModal && (
         <Suspense fallback={null}>
           <ExternalLabOrdersModal
             isOpen={showLabOrdersModal}
             onClose={() => setShowLabOrdersModal(false)}
-            orders={labOrders}
+            orders={isAdmin ? labOrders : activeSalesLabOrders}
             onSaveOrder={handleSaveLabOrder}
             onUpdateStatus={handleUpdateLabOrderStatus}
-            exams={exams}
-            customers={customers}
+            exams={isAdmin ? exams : []}
+            customers={isAdmin ? customers : activeSalesCustomers}
             centerInfo={centerInfo}
-            activeBranchName={selectedBranchId !== 'all' ? branches.find((b) => b.id === selectedBranchId)?.name || centerInfo.shortName : centerInfo.shortName}
+            branches={branches}
+            activeBranchId={effectiveActiveBranchId}
+            currentUserRole={isAdmin ? 'admin' : 'sales'}
+            suppliers={suppliers}
+            activeBranchName={
+              effectiveActiveBranchId !== 'all'
+                ? branches.find((b) => b.id === effectiveActiveBranchId)?.name || centerInfo.shortName
+                : centerInfo.shortName
+            }
           />
         </Suspense>
       )}

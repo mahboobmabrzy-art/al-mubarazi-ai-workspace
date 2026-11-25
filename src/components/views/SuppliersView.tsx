@@ -35,8 +35,11 @@ import {
   BankAccountItem,
   BranchItem,
   PurchaseReferenceItem,
-  DocumentArchiveRecord
+  DocumentArchiveRecord,
+  LensPurchaseRow,
+  OpticalCatalogSettings
 } from '../../types';
+import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   resolveEffectiveBranchId,
@@ -57,8 +60,8 @@ interface SuppliersViewProps {
   purchaseReferenceItems?: PurchaseReferenceItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
-  onAddSupplier: (sup: SupplierItem) => void;
-  onDeleteSupplier: (id: string) => void;
+  onAddSupplier?: (sup: SupplierItem) => void;
+  onDeleteSupplier?: (id: string) => void;
   onRecordSupplierPayment: (id: string, amount: number) => void;
   onAddSupplyInvoice?: (invoice: SupplyInvoice) => void;
   onAddPurchaseRefItem?: (item: PurchaseReferenceItem) => void;
@@ -71,6 +74,7 @@ interface SuppliersViewProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
   activeBranchName?: string;
+  opticalCatalog?: OpticalCatalogSettings;
 }
 
 export const SuppliersView: React.FC<SuppliersViewProps> = ({
@@ -99,7 +103,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onArchiveDocument,
   onShowToast,
   onNavigateToSettings,
-  activeBranchName
+  activeBranchName,
+  opticalCatalog = DEFAULT_OPTICAL_CATALOG
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -164,6 +169,65 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [invAttachmentImage, setInvAttachmentImage] = useState<string | null>(null);
   const [previewSupplyImage, setPreviewSupplyImage] = useState<string | null>(null);
 
+  const lensTypeOptions = Array.from(
+    new Set([
+      ...(opticalCatalog?.types || []),
+      ...purchaseReferenceItems.map((r) => `${r.itemName} — ${r.itemType} (${r.measurement})`)
+    ].filter(Boolean))
+  );
+
+  const createEmptyLensRow = (): LensPurchaseRow => ({
+    id: `lrow-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    lensType: lensTypeOptions[0] || 'بلو كات (Blue-Cut)',
+    odSph: '0.00',
+    odCyl: '0.00',
+    odAxis: '90',
+    odAdd: '',
+    osSph: '0.00',
+    osCyl: '0.00',
+    osAxis: '90',
+    osAdd: '',
+    qty: 1,
+    unitPriceYER: 0,
+    rowTotalYER: 0
+  });
+
+  const [lensRows, setLensRows] = useState<LensPurchaseRow[]>(() => [createEmptyLensRow()]);
+  const [showLensTable, setShowLensTable] = useState<boolean>(true);
+
+  const updateLensRowsWithTotal = (nextRows: LensPurchaseRow[]) => {
+    setLensRows(nextRows);
+    const rowsSum = nextRows.reduce((sum, r) => sum + (Number(r.rowTotalYER) || 0), 0);
+    if (rowsSum > 0) {
+      setInvTotalAmount(rowsSum);
+    }
+  };
+
+  const handleAddLensRow = () => {
+    updateLensRowsWithTotal([...lensRows, createEmptyLensRow()]);
+  };
+
+  const handleRemoveLensRow = (rowId: string) => {
+    const next = lensRows.filter((r) => r.id !== rowId);
+    updateLensRowsWithTotal(next);
+  };
+
+  const handleUpdateLensRow = (rowId: string, patch: Partial<LensPurchaseRow>) => {
+    const next = lensRows.map((row) => {
+      if (row.id !== rowId) return row;
+      const merged = { ...row, ...patch };
+      const q = Math.max(1, Number(merged.qty) || 1);
+      const price = Math.max(0, Number(merged.unitPriceYER) || 0);
+      return {
+        ...merged,
+        qty: q,
+        unitPriceYER: price,
+        rowTotalYER: Math.round(q * price)
+      };
+    });
+    updateLensRowsWithTotal(next);
+  };
+
   // Master Purchases Reference Table states (جدول أصناف المشتريات المرجعي - إضافة/تعديل/حذف للمدير فقط)
   const [refSearchTerm, setRefSearchTerm] = useState('');
   const [showAddRefForm, setShowAddRefForm] = useState(false);
@@ -214,8 +278,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   });
 
   const filteredSupplyInvoices = supplyInvoices.filter((inv) => {
-    if (isBranchRestricted && resolvedBranchName && inv.branchName && inv.branchName !== resolvedBranchName) {
-      return false;
+    if (isBranchRestricted) {
+      const matchById = inv.branchId ? inv.branchId === effectiveBranchId : false;
+      const matchByName = resolvedBranchName ? inv.branchName === resolvedBranchName : false;
+      if (!matchById && !matchByName) return false;
     }
     return (
       inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -352,15 +418,40 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     e.preventDefault();
     const sup = suppliers.find((s) => s.id === invSupplierId);
     if (!sup) {
-      onShowToast('يرجى اختيار المورد أولاً', 'error');
-      return;
-    }
-    if (!invItemsDesc.trim()) {
-      onShowToast('يرجى كتابة تفاصيل الأصناف الموردة', 'error');
+      onShowToast('يرجى اختيار مورد معتمد من القائمة (تُضاف الموردون حصراً من الإعدادات)', 'error');
       return;
     }
 
-    const remaining = Math.max(0, invTotalAmount - invPaidAmount);
+    const activeLensRows = showLensTable
+      ? lensRows.filter(
+          (r) =>
+            r.lensType.trim() &&
+            (r.qty > 0 ||
+              r.odSph.trim() ||
+              r.osSph.trim() ||
+              r.unitPriceYER > 0)
+        )
+      : [];
+
+    const lensSummaryText = activeLensRows
+      .map(
+        (r, i) =>
+          `${i + 1}) ${r.lensType} | R(${r.odSph}/${r.odCyl}/${r.odAxis}${r.odAdd ? `/ADD ${r.odAdd}` : ''}) | L(${r.osSph}/${r.osCyl}/${r.osAxis}${r.osAdd ? `/ADD ${r.osAdd}` : ''}) × ${r.qty} = ${r.rowTotalYER.toLocaleString()} ر.ي`
+      )
+      .join('\n');
+
+    const finalDescription = invItemsDesc.trim()
+      ? (lensSummaryText ? `${invItemsDesc.trim()}\n${lensSummaryText}` : invItemsDesc.trim())
+      : lensSummaryText;
+
+    if (!finalDescription) {
+      onShowToast('يرجى كتابة تفاصيل الأصناف الموردة أو تعبئة جدول قياسات العدسات', 'error');
+      return;
+    }
+
+    const rowsSum = activeLensRows.reduce((sum, r) => sum + (Number(r.rowTotalYER) || 0), 0);
+    const effectiveTotal = invTotalAmount > 0 ? invTotalAmount : rowsSum;
+    const remaining = Math.max(0, effectiveTotal - invPaidAmount);
     const invoiceNum = `SUP-INV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
 
     const finalDate = isAdmin ? (invDate || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0];
@@ -370,9 +461,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       supplierId: sup.id,
       supplierName: sup.name,
       date: finalDate,
-      itemsDescription: invItemsDesc.trim(),
+      itemsDescription: finalDescription,
       category: invCategory,
-      totalAmountYER: invTotalAmount,
+      totalAmountYER: effectiveTotal,
       paidAmountYER: invPaidAmount,
       remainingAmountYER: remaining,
       paymentChannel: invPaymentChannel,
@@ -380,7 +471,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         invPaymentChannel === 'صندوق_نقدي' && isBranchRestricted
           ? (allowedBranchTills[0]?.name || branchPrimaryTill?.name || invChannelName)
           : invChannelName,
+      branchId: effectiveBranchId !== 'all' ? effectiveBranchId : (branches[0]?.id || 'br-mabarzi-main'),
       branchName: resolvedBranchName || activeBranchName || center.shortName,
+      lensItems: activeLensRows.length > 0 ? activeLensRows : undefined,
       notes: invNotes.trim() || undefined,
       attachmentImageUrl: invAttachmentImage || undefined,
       createdAt: new Date().toLocaleString('ar-YE'),
@@ -399,10 +492,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         branchId: effectiveBranchId,
         branchName: resolvedBranchName || activeBranchName || center.shortName,
         partyName: sup.name,
-        amountYER: invTotalAmount,
+        amountYER: effectiveTotal,
         date: finalDate,
         imageDataUrl: invAttachmentImage,
-        notes: invItemsDesc.trim().slice(0, 120),
+        notes: finalDescription.slice(0, 120),
         recordedBy: isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات'
       });
     }
@@ -417,6 +510,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     setInvItemsDesc('');
     setInvNotes('');
     setInvAttachmentImage(null);
+    setLensRows([createEmptyLensRow()]);
   };
 
   return (
@@ -937,9 +1031,46 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   </span>
                 </div>
 
-                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 text-xs">
-                  <span className="text-slate-400 block mb-1 font-bold">الأصناف والشحنة:</span>
-                  <p className="text-slate-200">{inv.itemsDescription}</p>
+                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 text-xs space-y-2">
+                  <div>
+                    <span className="text-slate-400 block mb-1 font-bold">الأصناف والشحنة:</span>
+                    <p className="text-slate-200 whitespace-pre-line">{inv.itemsDescription}</p>
+                  </div>
+
+                  {inv.lensItems && inv.lensItems.length > 0 && (
+                    <div className="overflow-x-auto rounded-xl border border-sky-500/30 bg-slate-900/80">
+                      <table className="w-full text-right text-[11px]">
+                        <thead className="bg-slate-950 text-sky-300 border-b border-slate-800">
+                          <tr>
+                            <th className="py-1.5 px-2">نوع العدسة</th>
+                            <th className="py-1.5 px-2 font-mono" dir="ltr">R (SPH/CYL/AX/ADD)</th>
+                            <th className="py-1.5 px-2 font-mono" dir="ltr">L (SPH/CYL/AX/ADD)</th>
+                            <th className="py-1.5 px-2 text-center">الكمية</th>
+                            <th className="py-1.5 px-2 text-center">السعر</th>
+                            <th className="py-1.5 px-2 text-center">الإجمالي</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70">
+                          {inv.lensItems.map((row) => (
+                            <tr key={row.id}>
+                              <td className="py-1.5 px-2 font-bold text-white">{row.lensType}</td>
+                              <td className="py-1.5 px-2 font-mono text-sky-300" dir="ltr">
+                                {row.odSph || '0'} / {row.odCyl || '0'} / {row.odAxis || '0'}
+                                {row.odAdd ? ` / +${row.odAdd}` : ''}
+                              </td>
+                              <td className="py-1.5 px-2 font-mono text-teal-300" dir="ltr">
+                                {row.osSph || '0'} / {row.osCyl || '0'} / {row.osAxis || '0'}
+                                {row.osAdd ? ` / +${row.osAdd}` : ''}
+                              </td>
+                              <td className="py-1.5 px-2 font-mono text-center text-white">{row.qty}</td>
+                              <td className="py-1.5 px-2 font-mono text-center text-slate-300">{row.unitPriceYER.toLocaleString()}</td>
+                              <td className="py-1.5 px-2 font-mono text-center font-bold text-emerald-300">{row.rowTotalYER.toLocaleString()}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 bg-slate-950/40 p-3 rounded-xl border border-slate-800/60 text-center text-xs">
@@ -1255,19 +1386,38 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         <form onSubmit={handleCreateSupplyInvoice} className="space-y-4 text-right text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">المورد / المعمل المصدر *</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-slate-300 font-semibold">المورد / المعمل المصدر *</label>
+                {isAdmin && onNavigateToSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSupplyInvoiceModal(false);
+                      onNavigateToSettings();
+                    }}
+                    className="text-[10px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                  >
+                    ⚙️ إضافة مورد
+                  </button>
+                )}
+              </div>
               <select
+                required
                 value={invSupplierId}
                 onChange={(e) => setInvSupplierId(e.target.value)}
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
+                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-semibold"
               >
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {isAdmin
-                      ? `${s.name} (${s.company}) - رصيد: ${s.balanceDueYER.toLocaleString()} ر.ي`
-                      : `${s.name} (${s.company})`}
-                  </option>
-                ))}
+                {suppliers.length === 0 ? (
+                  <option value="">لا يوجد موردون معتمدون (تُضاف من الإعدادات)</option>
+                ) : (
+                  suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {isAdmin
+                        ? `${s.name} (${s.company}) - رصيد: ${s.balanceDueYER.toLocaleString()} ر.ي`
+                        : `${s.name} (${s.company})`}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -1302,15 +1452,188 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </div>
           </div>
 
+          {/* Interactive Optical Lenses Purchase Table (جدول قياسات العدسات: R & L SPH/CYL/AXIS/ADD + الكمية والسعر) */}
+          <div className="p-3 bg-slate-950/90 border border-sky-500/35 rounded-2xl space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">👓</span>
+                <div>
+                  <h4 className="font-bold text-sky-300 text-xs sm:text-sm">جدول قياسات عدسات المشتريات (R / L)</h4>
+                  <p className="text-[10px] text-slate-400">
+                    سجّل قياسات العين اليمنى (R) واليسرى (L) ونوع العدسة والكمية والسعر ليُجمع الإجمالي تلقائياً
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowLensTable(!showLensTable)}
+                  className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] cursor-pointer"
+                >
+                  {showLensTable ? 'إخفاء الجدول' : 'إظهار جدول العدسات'}
+                </button>
+                {showLensTable && (
+                  <button
+                    type="button"
+                    onClick={handleAddLensRow}
+                    className="px-2.5 py-1 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    ➕ إضافة صف عدسة
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {showLensTable && (
+              <div className="space-y-2.5 max-h-64 overflow-y-auto touch-pan-y pr-0.5">
+                {lensRows.map((row, idx) => (
+                  <div
+                    key={row.id}
+                    className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-sky-300">عدسة #{idx + 1}</span>
+                      <div className="flex-1">
+                        <select
+                          value={row.lensType}
+                          onChange={(e) => handleUpdateLensRow(row.id, { lensType: e.target.value })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-white text-xs font-semibold"
+                        >
+                          {lensTypeOptions.map((lt) => (
+                            <option key={lt} value={lt}>{lt}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {lensRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveLensRow(row.id)}
+                          className="w-7 h-7 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 font-bold cursor-pointer"
+                          title="حذف الصف"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" dir="ltr">
+                      <div className="p-2 rounded-lg bg-slate-950/90 border border-sky-500/25 space-y-1">
+                        <span className="text-[10px] font-bold text-sky-400 block">R (OD - العين اليمنى)</span>
+                        <div className="grid grid-cols-4 gap-1">
+                          <input
+                            type="text"
+                            value={row.odSph}
+                            onChange={(e) => handleUpdateLensRow(row.id, { odSph: e.target.value })}
+                            placeholder="SPH"
+                            title="R SPH"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.odCyl}
+                            onChange={(e) => handleUpdateLensRow(row.id, { odCyl: e.target.value })}
+                            placeholder="CYL"
+                            title="R CYL"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.odAxis}
+                            onChange={(e) => handleUpdateLensRow(row.id, { odAxis: e.target.value })}
+                            placeholder="AXIS"
+                            title="R AXIS"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.odAdd}
+                            onChange={(e) => handleUpdateLensRow(row.id, { odAdd: e.target.value })}
+                            placeholder="ADD"
+                            title="R ADD"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-2 rounded-lg bg-slate-950/90 border border-teal-500/25 space-y-1">
+                        <span className="text-[10px] font-bold text-teal-400 block">L (OS - العين اليسرى)</span>
+                        <div className="grid grid-cols-4 gap-1">
+                          <input
+                            type="text"
+                            value={row.osSph}
+                            onChange={(e) => handleUpdateLensRow(row.id, { osSph: e.target.value })}
+                            placeholder="SPH"
+                            title="L SPH"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.osCyl}
+                            onChange={(e) => handleUpdateLensRow(row.id, { osCyl: e.target.value })}
+                            placeholder="CYL"
+                            title="L CYL"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.osAxis}
+                            onChange={(e) => handleUpdateLensRow(row.id, { osAxis: e.target.value })}
+                            placeholder="AXIS"
+                            title="L AXIS"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                          <input
+                            type="text"
+                            value={row.osAdd}
+                            onChange={(e) => handleUpdateLensRow(row.id, { osAdd: e.target.value })}
+                            placeholder="ADD"
+                            title="L ADD"
+                            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-[11px] font-mono text-center"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">الكمية:</label>
+                        <NumericInput
+                          min={1}
+                          value={row.qty}
+                          onValueChange={(v) => handleUpdateLensRow(row.id, { qty: v })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-white font-mono text-xs text-center font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">سعر الوحدة (ر.ي):</label>
+                        <NumericInput
+                          min={0}
+                          value={row.unitPriceYER}
+                          onValueChange={(v) => handleUpdateLensRow(row.id, { unitPriceYER: v })}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-sky-300 font-mono text-xs text-center font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">إجمالي الصف:</label>
+                        <div className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-emerald-300 font-mono text-xs text-center font-black">
+                          {row.rowTotalYER.toLocaleString()} ر.ي
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">تفاصيل ومحتويات الشحنة / الفاتورة *</label>
+            <label className="block text-slate-300 font-semibold mb-1">تفاصيل إضافية للشحنة / الفاتورة (اختياري عند تعبئة جدول العدسات):</label>
             <textarea
-              rows={3}
-              required
+              rows={2}
               value={invItemsDesc}
               onChange={(e) => setInvItemsDesc(e.target.value)}
-              placeholder="مثال: شحنة 50 زوج عدسات ألمانية Blue-Cut + 20 إطار تيتانيوم مرن كوري..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white text-sm"
+              placeholder="مثال: 20 إطار تيتانيوم مرن كوري أو ملاحظات إضافية للشحنة..."
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
             />
           </div>
 
@@ -1622,7 +1945,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         warningText="سيتم حذف سجل المورد من الدليل نهائياً."
         onConfirm={() => {
           if (supplierToDelete) {
-            onDeleteSupplier(supplierToDelete.id);
+            onDeleteSupplier?.(supplierToDelete.id);
             onShowToast(`تم حذف المورد ${supplierToDelete.name}`, 'info');
             setSupplierToDelete(null);
           }

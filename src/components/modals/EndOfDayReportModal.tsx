@@ -147,9 +147,13 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   }, [invoices, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId]);
 
   const filteredReceipts = useMemo(() => {
+    const activeBranchName = branches.find((b) => b.id === selectedBranchId)?.name;
     return receipts.filter((rec) => {
       const matchDate = matchShiftOrDate(rec, rec.date);
-      const matchBranch = selectedBranchId === 'all' || rec.branchName === branches.find((b) => b.id === selectedBranchId)?.name;
+      const matchBranch =
+        selectedBranchId === 'all' ||
+        (rec as any).branchId === selectedBranchId ||
+        (activeBranchName ? rec.branchName === activeBranchName : false);
       return matchDate && matchBranch;
     });
   }, [receipts, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, branches]);
@@ -168,14 +172,18 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       if (!matchDate) return false;
       if (selectedBranchId === 'all' || cashTills.length === 0) return true;
       const till = cashTills.find((t) => t.id === adv.paidFromCashTillId);
-      return !till || till.branchId === selectedBranchId;
+      return Boolean(till && till.branchId === selectedBranchId);
     });
   }, [advances, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, cashTills]);
 
   const filteredSupplies = useMemo(() => {
+    const activeBranchName = branches.find((b) => b.id === selectedBranchId)?.name;
     return supplyInvoices.filter((sup) => {
       const matchDate = matchShiftOrDate(sup, sup.date);
-      const matchBranch = selectedBranchId === 'all' || sup.branchName === branches.find((b) => b.id === selectedBranchId)?.name;
+      const matchBranch =
+        selectedBranchId === 'all' ||
+        sup.branchId === selectedBranchId ||
+        (activeBranchName ? sup.branchName === activeBranchName : false);
       return matchDate && matchBranch;
     });
   }, [supplyInvoices, reportDate, todayStr, shiftCutoffAt, isBranchRestricted, selectedBranchId, branches]);
@@ -364,6 +372,8 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
       date: closedAtIso.slice(0, 16).replace('T', ' '),
       bankAccountId: depositChannelType === 'bank_transfer' ? (selectedBank?.id || 'bank-main') : 'admin-treasury',
       bankName: resolvedChannelName,
+      branchId: selectedBranchId,
+      branchName: branchNameDisplay,
       referenceNumber: depositReferenceNumber.trim(),
       amountYER: effectiveActualCash,
       depositorName: depositorName.trim(),

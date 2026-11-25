@@ -1,8 +1,14 @@
 import {
+  AuditAlert,
   AuthUserSession,
+  BankDepositConfirmation,
   BranchItem,
   CashTillItem,
   CustomerGroupItem,
+  CustomerItem,
+  ExternalLabOrder,
+  InsuranceClaimRecord,
+  InvoiceRecord,
   StaffMember
 } from '../types';
 
@@ -124,7 +130,14 @@ export function resolveBranchCustomerGroups(
   const branchSpecificNonInsurance = customerGroups.filter(
     (g) => !isInsuranceCustomerGroup(g) && (g.branchId === branchId || (branch?.customerGroupId && g.id === branch.customerGroupId))
   );
-  const insuranceGroups = customerGroups.filter((g) => isInsuranceCustomerGroup(g));
+  const insuranceGroups = customerGroups.filter(
+    (g) =>
+      isInsuranceCustomerGroup(g) &&
+      (!g.branchId ||
+        g.branchId === 'all' ||
+        g.branchId === branchId ||
+        (branch?.customerGroupId && g.id === branch.customerGroupId))
+  );
 
   const prioritize = (list: CustomerGroupItem[]): CustomerGroupItem[] => {
     if (!preferredGroupId) return list;
@@ -163,8 +176,7 @@ export function resolveBranchCustomerGroups(
         g.branchId === branchId ||
         g.branchId === 'all' ||
         !g.branchId ||
-        (branch?.customerGroupId && g.id === branch.customerGroupId) ||
-        isInsuranceCustomerGroup(g)
+        (branch?.customerGroupId && g.id === branch.customerGroupId)
     )
   );
 }
@@ -182,6 +194,124 @@ export function resolveBranchStaff(
     return activeStaff;
   }
   return activeStaff.filter((s) => s.branchId === branchId);
+}
+
+/**
+ * Resolves customers strictly scoped to the active branch when restricted or filtered.
+ */
+export function resolveBranchCustomers(
+  branchId: string,
+  customers: CustomerItem[],
+  isBranchRestricted: boolean
+): CustomerItem[] {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return customers;
+  }
+  if (!branchId || branchId === 'all') return [];
+  return customers.filter((c) => c.branchId === branchId);
+}
+
+/**
+ * Resolves external lab orders strictly scoped to the active branch when restricted or filtered.
+ */
+export function resolveBranchLabOrders(
+  branchId: string,
+  branches: BranchItem[],
+  labOrders: ExternalLabOrder[],
+  isBranchRestricted: boolean
+): ExternalLabOrder[] {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return labOrders;
+  }
+  if (!branchId || branchId === 'all') return [];
+  const branch = branches.find((b) => b.id === branchId);
+  return labOrders.filter(
+    (o) => o.branchId === branchId || (branch?.name ? o.branchName === branch.name : false)
+  );
+}
+
+/**
+ * Checks whether a notification/alert belongs strictly to the active branch.
+ * Prevents cross-branch leakage of customer orders, reminders, and deposit confirmations.
+ */
+export function isAlertInBranch(
+  alert: AuditAlert,
+  branchId: string,
+  branches: BranchItem[],
+  isBranchRestricted: boolean
+): boolean {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return true;
+  }
+  if (!branchId || branchId === 'all') return false;
+  if (alert.branchId === 'all') {
+    return true;
+  }
+  const branch = branches.find((b) => b.id === branchId);
+  if (alert.branchId && alert.branchId === branchId) {
+    return true;
+  }
+  if (branch?.name && alert.branchName && alert.branchName === branch.name) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveBranchAlerts(
+  branchId: string,
+  branches: BranchItem[],
+  alerts: AuditAlert[],
+  isBranchRestricted: boolean
+): AuditAlert[] {
+  return alerts.filter((a) => isAlertInBranch(a, branchId, branches, isBranchRestricted));
+}
+
+export function resolveBranchBankDeposits(
+  branchId: string,
+  branches: BranchItem[],
+  deposits: BankDepositConfirmation[],
+  isBranchRestricted: boolean
+): BankDepositConfirmation[] {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return deposits;
+  }
+  if (!branchId || branchId === 'all') return [];
+  const branch = branches.find((b) => b.id === branchId);
+  return deposits.filter(
+    (d) => d.branchId === branchId || (branch?.name ? d.branchName === branch.name : false)
+  );
+}
+
+export function resolveBranchInvoices(
+  branchId: string,
+  branches: BranchItem[],
+  invoices: InvoiceRecord[],
+  isBranchRestricted: boolean
+): InvoiceRecord[] {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return invoices;
+  }
+  if (!branchId || branchId === 'all') return [];
+  const branch = branches.find((b) => b.id === branchId);
+  return invoices.filter(
+    (inv) => inv.branchId === branchId || (branch?.name ? inv.branchName === branch.name : false)
+  );
+}
+
+export function resolveBranchInsuranceClaims(
+  branchId: string,
+  branches: BranchItem[],
+  claims: InsuranceClaimRecord[],
+  isBranchRestricted: boolean
+): InsuranceClaimRecord[] {
+  if (!isBranchRestricted && (!branchId || branchId === 'all')) {
+    return claims;
+  }
+  if (!branchId || branchId === 'all') return [];
+  const branch = branches.find((b) => b.id === branchId);
+  return claims.filter(
+    (c) => c.branchId === branchId || (branch?.name ? c.branchName === branch.name : false)
+  );
 }
 
 export interface StaffSessionValidationResult {

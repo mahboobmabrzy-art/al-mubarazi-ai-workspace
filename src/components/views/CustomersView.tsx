@@ -112,7 +112,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
   const [custGroupId, setCustGroupId] = useState(customerGroups[0]?.id || '');
-  const [custBranchId, setCustBranchId] = useState(branches[0]?.id || 'br-zubairi');
+  const [custBranchId, setCustBranchId] = useState(branches[0]?.id || 'br-mabarzi-main');
   const [custReferredBy, setCustReferredBy] = useState('');
   const [custNotes, setCustNotes] = useState('');
 
@@ -255,8 +255,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       id: `inv-${Date.now()}`,
       invoiceNumber: invoiceNum,
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      branchId: branch?.id || 'br-zubairi',
-      branchName: branch?.name || 'المركز الرئيسي - الزبيري',
+      branchId: branch?.id || 'br-mabarzi-main',
+      branchName: branch?.name || 'المركز الرئيسي - شارع الزبيري',
       customerName: invoiceTargetCustomer.name,
       customerPhone: invoiceTargetCustomer.phone,
       customerGroupId: invoiceTargetCustomer.groupId,

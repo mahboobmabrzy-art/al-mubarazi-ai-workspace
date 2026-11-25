@@ -535,7 +535,11 @@ export type AuditActionCategory =
   | 'exchange_rate'
   | 'expense_delete'
   | 'till_variance'
-  | 'security';
+  | 'security'
+  | 'deposit_confirm'
+  | 'lab_order'
+  | 'reminder'
+  | 'accounting_approval';
 
 export interface AuditAlert {
   id: string;
@@ -547,18 +551,31 @@ export interface AuditAlert {
     | 'security_event'
     | 'record_deleted'
     | 'lab_order_overdue'
-    | 'insurance_claim_pending';
+    | 'insurance_claim_pending'
+    | 'lab_order_update'
+    | 'branch_reminder'
+    | 'deposit_confirmed'
+    | 'accounting_approval';
   title: string;
   description: string;
   severity: 'warning' | 'critical' | 'info';
   date: string;
   referenceId?: string;
   isResolved: boolean;
+  isRead?: boolean;
+  readAt?: string;
   actorName?: string;
   actorRole?: UserRole;
   actionCategory?: AuditActionCategory;
   timestamp?: string;
+  branchId?: string;
   branchName?: string;
+  customerId?: string;
+  customerName?: string;
+  labOrderId?: string;
+  depositRef?: string;
+  reminderAt?: string;
+  isReminder?: boolean;
   previousValue?: string;
   newValue?: string;
 }
@@ -692,6 +709,7 @@ export interface ExternalLabOrder {
   notes?: string;
   linkedInvoiceId?: string;
   linkedInvoiceNumber?: string;
+  branchId?: string;
   branchName: string;
   createdAt: string;
   updatedAt?: string;
@@ -712,6 +730,22 @@ export interface PurchaseReferenceItem {
 // ----------------------------------------------------
 // Supplier Supply Invoices & Purchases (فواتير التوريد والمشتريات)
 // ----------------------------------------------------
+export interface LensPurchaseRow {
+  id: string;
+  lensType: string;
+  odSph: string;
+  odCyl: string;
+  odAxis: string;
+  odAdd: string;
+  osSph: string;
+  osCyl: string;
+  osAxis: string;
+  osAdd: string;
+  qty: number;
+  unitPriceYER: number;
+  rowTotalYER: number;
+}
+
 export interface SupplyInvoice {
   id: string;
   invoiceNumber: string;
@@ -719,12 +753,14 @@ export interface SupplyInvoice {
   supplierName: string;
   date: string;
   itemsDescription: string;
+  lensItems?: LensPurchaseRow[];
   category: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
   totalAmountYER: number;
   paidAmountYER: number;
   remainingAmountYER: number;
   paymentChannel: 'صندوق_نقدي' | 'حساب_مصرفي' | 'آجل';
   tillOrBankName?: string;
+  branchId?: string;
   branchName: string;
   attachmentImageUrl?: string;
   notes?: string;
