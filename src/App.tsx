@@ -104,6 +104,9 @@ import { filterRecordsForActiveShift } from './utils/shiftFilter';
 import {
   resolveEffectiveBranchId,
   resolveBranchCashTill,
+  resolveBranchTills,
+  resolveBranchCustomerGroups,
+  resolveBranchStaff,
   resolveBranchCustomers,
   resolveBranchLabOrders,
   resolveBranchAlerts,
@@ -318,13 +321,10 @@ export default function App() {
     storageService.getDocumentArchives()
   );
 
-  // Navigation & User Role State (default to 'admin' and open Admin Dashboard on startup)
-  const [currentUserRole, setCurrentUserRole] = useState<UserRole>(() =>
-    normalizeRole(storageService.getUserRole())
-  );
-  const [currentTab, setCurrentTab] = useState<AppNavTab>(() =>
-    normalizeRole(storageService.getUserRole()) === 'admin' ? 'dashboard' : 'sales'
-  );
+  // Navigation & User Role State (strictly locked behind mandatory Phone + PIN Login Gate on startup)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [currentUserRole, setCurrentUserRole] = useState<UserRole>('sales');
+  const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => storageService.getBranchFilter());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -395,6 +395,7 @@ export default function App() {
       token: '',
       loginTime: new Date().toISOString()
     };
+    setIsAuthenticated(false);
     setSessionRevokedMessage(reason);
     setIsForcedLoginGate(true);
     setAuthSession(revokedSession);
@@ -411,7 +412,13 @@ export default function App() {
 
   // Synchronous write-path guard invoked before any save/transaction
   const assertActiveSessionForWrite = (): boolean => {
-    if (isForcedLoginGate || authSession.email === 'revoked@center.local') {
+    if (
+      !isAuthenticated ||
+      isForcedLoginGate ||
+      authSession.email === 'revoked@center.local' ||
+      authSession.email === 'unauthenticated@center.local' ||
+      !authSession.token
+    ) {
       revokeActiveSession(REVOCATION_ALERT_MESSAGE);
       return false;
     }
@@ -441,8 +448,9 @@ export default function App() {
     return true;
   };
 
-  // Validate active session on boot and whenever staff/branch/till/group records update (local or Firestore)
+  // Validate active session once authenticated and whenever staff/branch/till/group records update
   useEffect(() => {
+    if (!isAuthenticated) return;
     const check = validateAndSyncStaffSession(
       authSession,
       staff,
@@ -497,6 +505,7 @@ export default function App() {
       }
     }
   }, [
+    isAuthenticated,
     staff,
     branches,
     cashTills,
@@ -601,6 +610,58 @@ export default function App() {
   const activeSalesCustomers = useMemo(
     () => resolveBranchCustomers(effectiveSalesBranchId, customers, true),
     [effectiveSalesBranchId, customers]
+  );
+
+  // Strict UI arrays passed to headers, views, and modals (completely isolate non-admin employees to their own branch)
+  const scopedBranchesForUI = useMemo(
+    () => (isAdmin ? branches : activeSalesBranchObj ? [activeSalesBranchObj] : branches.slice(0, 1)),
+    [isAdmin, branches, activeSalesBranchObj]
+  );
+  const scopedTillsForUI = useMemo(
+    () =>
+      isAdmin
+        ? cashTills
+        : resolveBranchTills(effectiveSalesBranchId, branches, cashTills, true, authSession.assignedCashTillId),
+    [isAdmin, effectiveSalesBranchId, branches, cashTills, authSession.assignedCashTillId]
+  );
+  const scopedGroupsForUI = useMemo(
+    () =>
+      isAdmin
+        ? customerGroups
+        : resolveBranchCustomerGroups(effectiveSalesBranchId, branches, customerGroups, true, authSession.assignedCustomerGroupId),
+    [isAdmin, effectiveSalesBranchId, branches, customerGroups, authSession.assignedCustomerGroupId]
+  );
+  const scopedStaffForUI = useMemo(
+    () => (isAdmin ? staff : resolveBranchStaff(effectiveSalesBranchId, staff, true)),
+    [isAdmin, effectiveSalesBranchId, staff]
+  );
+  const scopedBankDepositsForUI = useMemo(
+    () => (isAdmin ? bankDeposits : resolveBranchBankDeposits(effectiveSalesBranchId, branches, bankDeposits, true)),
+    [isAdmin, effectiveSalesBranchId, branches, bankDeposits]
+  );
+  const scopedDocArchivesForUI = useMemo(
+    () =>
+      isAdmin
+        ? documentArchives
+        : documentArchives.filter((d) => d.branchId === effectiveSalesBranchId),
+    [isAdmin, documentArchives, effectiveSalesBranchId]
+  );
+  const scopedAlertsForUI = useMemo(
+    () => (isAdmin ? auditAlerts : resolveBranchAlerts(effectiveSalesBranchId, branches, auditAlerts, true)),
+    [isAdmin, effectiveSalesBranchId, branches, auditAlerts]
+  );
+  const scopedBankAccountsForUI = useMemo(
+    () =>
+      isAdmin
+        ? bankAccounts
+        : bankAccounts.map((b) => ({
+            ...b,
+            currentBalanceYER: 0,
+            openingBalanceInCurrency: 0,
+            currentBalanceInCurrency: 0,
+            currencyBalances: undefined
+          })),
+    [isAdmin, bankAccounts]
   );
 
   const handleShiftClosed = (closedAtIso: string) => {
@@ -1004,14 +1065,14 @@ export default function App() {
     return () => window.removeEventListener('online', handleOnlineEvent);
   }, []);
 
-  // Electronic Invoice Link Handler (?invoice=INV-2026-xxx)
+  // Electronic Invoice Link Handler (?invoice=INV-2026-xxx) - strictly after login & branch-scoped
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isAuthenticated) return;
     const urlParams = new URLSearchParams(window.location.search);
     const invoiceNum = urlParams.get('invoice');
     if (invoiceNum) {
-      const allInvoices = storageService.getInvoices();
-      const matched = allInvoices.find(
+      const pool = isAdmin ? invoices : activeSalesInvoices;
+      const matched = pool.find(
         (i) => i.invoiceNumber.toLowerCase() === invoiceNum.toLowerCase()
       );
       if (matched) {
@@ -1019,7 +1080,7 @@ export default function App() {
         showToast(`تم فتح الفاتورة الإلكترونية للعميل: ${matched.customerName}`, 'info');
       }
     }
-  }, []);
+  }, [isAuthenticated, isAdmin]);
 
   const guardNavigation = (label: string, proceed: () => void) => {
     if (hasUnsavedViewChanges) {
@@ -1131,9 +1192,10 @@ export default function App() {
     }
   };
 
-  // Global Keyboard Shortcuts for Speed and Ease of Use
+  // Global Keyboard Shortcuts for Speed and Ease of Use (strictly disabled on Login Gate)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (!isAuthenticated || isForcedLoginGate) return;
       // F1 -> Open New Invoice modal
       if (e.key === 'F1') {
         e.preventDefault();
@@ -1155,7 +1217,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [openTabs, currentUserRole]);
+  }, [isAuthenticated, isForcedLoginGate, openTabs, currentUserRole]);
 
   // Expose closeTab on window matching user function signature and exact DOM logic
   useEffect(() => {
@@ -1285,6 +1347,10 @@ export default function App() {
     };
     setSessionRevokedMessage(null);
     setIsForcedLoginGate(false);
+    setIsAuthenticated(true);
+    setShowAuthModal(false);
+    setIsMobileDrawerOpen(false);
+    setSearchQuery('');
     setAuthSession(normalizedSession);
     storageService.saveAuthSession(normalizedSession);
     setCurrentUserRole(normalizedRole);
@@ -1293,35 +1359,49 @@ export default function App() {
       setSelectedBranchId(normalizedSession.branchId);
       storageService.saveBranchFilter(normalizedSession.branchId);
       openTabDirectly('sales');
+      showToast(`مرحباً ${normalizedSession.name} — تم فتح واجهة ${normalizedSession.branchName} المعزولة`, 'success');
     } else {
       setSelectedBranchId('all');
       storageService.saveBranchFilter('all');
+      openTabDirectly('dashboard');
+      showToast(`مرحباً بك: ${normalizedSession.name} [المدير العام / المحاسب]`, 'success');
     }
-    showToast(
-      `مرحباً بك: ${normalizedSession.name} [${normalizedRole === 'admin' ? 'المدير العام / المحاسب' : 'موظف مبيعات'}]`,
-      'success'
-    );
   };
 
   const handleLogout = () => {
-    const primaryBranch = branches[0];
-    const defaultSalesSession: AuthUserSession = {
-      email: 'cashier@center.local',
-      name: primaryBranch ? `موظف مبيعات ${primaryBranch.name}` : 'موظف المبيعات',
+    const unauthSession: AuthUserSession = {
+      email: 'unauthenticated@center.local',
+      name: 'غير مسجل الدخول',
       role: 'sales',
-      branchId: primaryBranch?.id || 'all',
-      branchName: primaryBranch?.name || 'الفرع الرئيسي',
-      token: `sales-session-${Date.now()}`,
-      loginTime: new Date().toISOString()
+      branchId: '',
+      branchName: '',
+      token: '',
+      loginTime: ''
     };
-    setAuthSession(defaultSalesSession);
-    storageService.saveAuthSession(defaultSalesSession);
+    setIsAuthenticated(false);
+    setIsForcedLoginGate(false);
+    setSessionRevokedMessage(null);
+    setShowAuthModal(false);
+    setIsMobileDrawerOpen(false);
+    setShowAuditModal(false);
+    setShowReceiptModal(false);
+    setShowLabOrdersModal(false);
+    setShowEndOfDayModal(false);
+    setShowStaffChatModal(false);
+    setShowDocumentArchiveModal(false);
+    setShowBackupModal(false);
+    setShowDailyExportHubModal(false);
+    setShowGoogleSheetsModal(false);
+    setShowCurrencyModal(false);
+    setSearchQuery('');
+    setAuthSession(unauthSession);
+    storageService.saveAuthSession(unauthSession);
     setCurrentUserRole('sales');
     storageService.saveUserRole('sales');
-    setSelectedBranchId(defaultSalesSession.branchId);
-    storageService.saveBranchFilter(defaultSalesSession.branchId);
+    setSelectedBranchId('');
+    storageService.saveBranchFilter('');
     openTabDirectly('sales');
-    showToast('تم تأمين الجلسة على وضع موظف المبيعات المحدود 🔒', 'info');
+    showToast('تم تسجيل الخروج بنجاح — يرجى تسجيل الدخول برقم الجوال وPIN للمتابعة 🔒', 'info');
   };
 
   // Branch Filter Change
@@ -3379,6 +3459,47 @@ export default function App() {
     pendingClaimsCount;
   const closedTabs = ALL_SYSTEM_TABS.filter((t) => !openTabs.some((ot) => ot.id === t.id));
 
+  // Mandatory Pre-Login Gate: block ALL main views, menus, and datasets until Phone + PIN authentication succeeds
+  if (
+    !isAuthenticated ||
+    isForcedLoginGate ||
+    authSession.email === 'revoked@center.local' ||
+    authSession.email === 'unauthenticated@center.local' ||
+    !authSession.token
+  ) {
+    return (
+      <>
+        <Suspense
+          fallback={
+            <div
+              className="min-h-screen w-full bg-slate-950 flex items-center justify-center p-6 text-sky-300 font-bold text-sm"
+              dir="rtl"
+            >
+              ⏳ جاري تجهيز بوابة تسجيل الدخول...
+            </div>
+          }
+        >
+          <AuthLoginModal
+            isOpen={true}
+            onClose={() => {}}
+            currentSession={authSession}
+            branches={branches}
+            staff={staff}
+            cashTills={cashTills}
+            customerGroups={customerGroups}
+            center={centerInfo}
+            revocationMessage={sessionRevokedMessage}
+            isForcedLogin={true}
+            onLoginSuccess={handleLoginSuccess}
+            onLogout={handleLogout}
+            onShowToast={showToast}
+          />
+        </Suspense>
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </>
+    );
+  }
+
   return (
     <div
       className="min-h-full bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right"
@@ -3408,7 +3529,7 @@ export default function App() {
         <AppHeader
           currentTab={currentTab}
           center={centerInfo}
-          branches={branches}
+          branches={scopedBranchesForUI}
           selectedBranchId={effectiveActiveBranchId}
           onSelectBranch={handleBranchFilterChange}
           currentUserRole={isAdmin ? 'admin' : 'sales'}
@@ -3440,7 +3561,7 @@ export default function App() {
           onOpenStaffChat={() => setShowStaffChatModal(true)}
           staffChatCount={staffChatMessages.length}
           onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
-          documentArchiveCount={documentArchives.length}
+          documentArchiveCount={scopedDocArchivesForUI.length}
           onOpenBackupModal={isAdmin ? () => setShowBackupModal(true) : undefined}
           onSelectTab={(tab) => openTab(tab)}
           isReceiptModalOpen={showReceiptModal}
@@ -3485,11 +3606,11 @@ export default function App() {
               invoices={isAdmin ? invoices : activeSalesInvoices}
               expenses={isAdmin ? expenses : activeSalesExpenses}
               products={products}
-              branches={branches}
-              cashTills={cashTills}
-              bankAccounts={bankAccounts}
-              customerGroups={customerGroups}
-              staff={staff}
+              branches={scopedBranchesForUI}
+              cashTills={scopedTillsForUI}
+              bankAccounts={scopedBankAccountsForUI}
+              customerGroups={scopedGroupsForUI}
+              staff={scopedStaffForUI}
               selectedBranchId={effectiveActiveBranchId}
               center={centerInfo}
               currentUserRole={isAdmin ? 'admin' : 'sales'}
@@ -3517,7 +3638,7 @@ export default function App() {
               onAddSalesReturn={handleAddSalesReturn}
               onArchiveDocument={handleAddDocumentArchive}
               onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
-              documentArchivesCount={documentArchives.length}
+              documentArchivesCount={scopedDocArchivesForUI.length}
               preferredCashTillId={authSession.assignedCashTillId}
               preferredCustomerGroupId={authSession.assignedCustomerGroupId}
             />
@@ -3609,9 +3730,9 @@ export default function App() {
                   labOrders={isAdmin ? labOrders : activeSalesLabOrders}
                   customers={isAdmin ? customers : activeSalesCustomers}
                   exams={isAdmin ? exams : []}
-                  cashTills={cashTills}
-                  bankAccounts={bankAccounts}
-                  branches={branches}
+                  cashTills={scopedTillsForUI}
+                  bankAccounts={scopedBankAccountsForUI}
+                  branches={scopedBranchesForUI}
                   selectedBranchId={effectiveActiveBranchId}
                   purchaseReferenceItems={purchaseReferenceItems}
                   opticalCatalog={opticalCatalog}
@@ -3641,9 +3762,9 @@ export default function App() {
                   expenses={isAdmin ? expenses : activeSalesExpenses}
                   invoices={isAdmin ? invoices : activeSalesInvoices}
                   expenseCategories={expenseCategories}
-                  branches={branches}
-                  cashTills={cashTills}
-                  bankAccounts={bankAccounts}
+                  branches={scopedBranchesForUI}
+                  cashTills={scopedTillsForUI}
+                  bankAccounts={isAdmin ? bankAccounts : []}
                   selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
@@ -3703,11 +3824,11 @@ export default function App() {
 
               {currentTab === 'staff' && (
                 <StaffAttendanceAdvancesView
-                  staff={staff}
+                  staff={scopedStaffForUI}
                   attendance={isAdmin ? attendance : []}
                   advances={isAdmin ? advances : activeSalesAdvances}
-                  branches={branches}
-                  cashTills={cashTills}
+                  branches={scopedBranchesForUI}
+                  cashTills={scopedTillsForUI}
                   selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
@@ -3817,15 +3938,15 @@ export default function App() {
           <AuditControlCenterModal
             isOpen={showAuditModal}
             onClose={() => setShowAuditModal(false)}
-            alerts={auditAlerts}
+            alerts={scopedAlertsForUI}
             invoices={isAdmin ? invoices : activeSalesInvoices}
-            staff={staff}
+            staff={scopedStaffForUI}
             advances={isAdmin ? advances : activeSalesAdvances}
-            bankDeposits={bankDeposits}
-            cashTills={cashTills}
+            bankDeposits={scopedBankDepositsForUI}
+            cashTills={scopedTillsForUI}
             labOrders={isAdmin ? labOrders : activeSalesLabOrders}
             insuranceClaims={isAdmin ? insuranceClaims : []}
-            branches={branches}
+            branches={scopedBranchesForUI}
             activeBranchId={effectiveActiveBranchId}
             customers={isAdmin ? customers : activeSalesCustomers}
             center={centerInfo}
@@ -3925,9 +4046,9 @@ export default function App() {
             }}
             receipts={isAdmin ? receipts : activeSalesReceipts}
             invoices={isAdmin ? invoices : activeSalesInvoices}
-            branches={branches}
-            cashTills={cashTills}
-            bankAccounts={bankAccounts}
+            branches={scopedBranchesForUI}
+            cashTills={scopedTillsForUI}
+            bankAccounts={scopedBankAccountsForUI}
             currencyConfigs={currencies}
             activeCurrency={activeCurrency}
             center={centerInfo}
@@ -3936,7 +4057,7 @@ export default function App() {
             lockedBranchId={effectiveActiveBranchId}
             expenseCategories={expenseCategories}
             suppliers={suppliers}
-            staff={staff}
+            staff={scopedStaffForUI}
             initialVoucherType={receiptModalInitialType}
             initialChannelType={receiptModalInitialChannel}
             onAddReceipt={handleAddReceipt}
@@ -3985,7 +4106,7 @@ export default function App() {
             exams={isAdmin ? exams : []}
             customers={isAdmin ? customers : activeSalesCustomers}
             centerInfo={centerInfo}
-            branches={branches}
+            branches={scopedBranchesForUI}
             activeBranchId={effectiveActiveBranchId}
             currentUserRole={isAdmin ? 'admin' : 'sales'}
             suppliers={suppliers}
@@ -4030,14 +4151,14 @@ export default function App() {
             isOpen={showEndOfDayModal}
             onClose={() => setShowEndOfDayModal(false)}
             currentSession={authSession}
-            invoices={invoices}
-            receipts={receipts}
-            expenses={expenses}
-            supplyInvoices={supplyInvoices}
-            advances={advances}
-            cashTills={cashTills}
-            bankAccounts={bankAccounts}
-            branches={branches}
+            invoices={isAdmin ? invoices : activeSalesInvoices}
+            receipts={isAdmin ? receipts : activeSalesReceipts}
+            expenses={isAdmin ? expenses : activeSalesExpenses}
+            supplyInvoices={isAdmin ? supplyInvoices : activeSalesSupplyInvoices}
+            advances={isAdmin ? advances : activeSalesAdvances}
+            cashTills={scopedTillsForUI}
+            bankAccounts={scopedBankAccountsForUI}
+            branches={scopedBranchesForUI}
             shiftCutoffAt={shiftCutoffAt}
             onShiftClosed={handleShiftClosed}
             onAddBankDeposit={handleAddBankDeposit}
@@ -4069,8 +4190,8 @@ export default function App() {
           <DocumentArchiveModal
             isOpen={showDocumentArchiveModal}
             onClose={() => setShowDocumentArchiveModal(false)}
-            documents={documentArchives}
-            branches={branches}
+            documents={scopedDocArchivesForUI}
+            branches={scopedBranchesForUI}
             selectedBranchId={effectiveActiveBranchId}
             currentUserRole={isAdmin ? 'admin' : 'sales'}
             recordedByName={authSession.name || (isAdmin ? 'المدير العام' : 'موظف المبيعات')}
@@ -4092,15 +4213,15 @@ export default function App() {
             onAddMessage={handleAddStaffChatMessage}
             onAddReply={handleAddStaffChatReply}
             authSession={authSession}
-            branches={branches}
+            branches={scopedBranchesForUI}
             selectedBranchId={effectiveActiveBranchId}
             invoices={isAdmin ? invoices : activeSalesInvoices}
             expenses={isAdmin ? expenses : activeSalesExpenses}
-            cashTills={cashTills}
-            bankAccounts={bankAccounts}
+            cashTills={scopedTillsForUI}
+            bankAccounts={isAdmin ? bankAccounts : []}
             products={products}
             opticalCatalog={opticalCatalog}
-            labOrders={isAdmin ? labOrders : []}
+            labOrders={isAdmin ? labOrders : activeSalesLabOrders}
             tickets={isAdmin ? tickets : []}
             onShowToast={showToast}
           />

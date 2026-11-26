@@ -200,21 +200,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate font-bold">{authSession?.name || (isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات')}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">متصل</span>
               </div>
-              {authSession?.email && (
-                <div className="text-[10px] font-mono text-sky-400 truncate">
-                  {authSession.email}
+              {authSession?.branchName && (
+                <div className="text-[10px] font-bold text-sky-400 truncate">
+                  🏢 {authSession.branchName}
                 </div>
               )}
-              {isAdmin && onOpenAuthModal && (
+              {onOpenAuthModal && (
                 <button
                   type="button"
                   onClick={() => {
                     onOpenAuthModal();
                     onCloseMobile();
                   }}
-                  className="w-full mt-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 transition cursor-pointer"
+                  className="w-full mt-1 py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 transition cursor-pointer"
                 >
-                  🔐 تبديل الحساب / إدارة الدخول
+                  {isAdmin ? '🔐 تبديل الحساب / خروج' : '🚪 تسجيل الخروج / تبديل المستخدم'}
                 </button>
               )}
             </div>

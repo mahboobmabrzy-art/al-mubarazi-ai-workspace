@@ -390,25 +390,37 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
       {/* Row 3: Branch Selector (Full-width clean row on mobile) + Quick Tools Strip */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
-        {/* Multi-Branch Filter Dropdown */}
+        {/* Multi-Branch Filter Dropdown (Admin) or Strictly Isolated Active Branch Badge (Branch Employee) */}
         <div className="relative flex items-center shrink-0 w-full sm:w-auto sm:min-w-[185px]">
-          <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
-          <select
-            value={selectedBranchId}
-            disabled={isBranchLocked}
-            onChange={(e) => onSelectBranch(e.target.value)}
-            className={`w-full h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right truncate ${
-              isBranchLocked ? 'opacity-70 cursor-not-allowed border-amber-500/30' : ''
-            }`}
-            title={isBranchLocked ? '🔒 الفرع مقيد بحساب الكاشير لمنع تقاطع البيانات' : 'تصفية حسب فرع المركز'}
-          >
-            {!isBranchLocked && <option value="all">🏢 جميع فروع {center.shortName || center.city || 'المركز'}</option>}
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+          {isBranchLocked ? (
+            <div
+              className="w-full h-9 bg-slate-950 border border-amber-500/35 rounded-xl px-3 text-xs text-amber-200 font-bold flex items-center justify-between gap-2 select-none"
+              title="الفرع مقيد تلقائياً بحساب الموظف لمنع تقاطع البيانات"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <span>🏢</span>
+                <span className="truncate">{branches.find((b) => b.id === selectedBranchId)?.name || branches[0]?.name || 'الفرع المخصص'}</span>
+              </span>
+              <span className="text-[10px] text-amber-300 shrink-0">🔒</span>
+            </div>
+          ) : (
+            <>
+              <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
+              <select
+                value={selectedBranchId}
+                onChange={(e) => onSelectBranch(e.target.value)}
+                className="w-full h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right truncate"
+                title="تصفية حسب فرع المركز"
+              >
+                <option value="all">🏢 جميع فروع {center.shortName || center.city || 'المركز'}</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0">
@@ -591,12 +603,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {!isAdmin && (onOpenAuthModal || onRequestSupervisor) && (
           <button
             type="button"
-            onClick={onRequestSupervisor || onOpenAuthModal}
-            className="h-9 w-9 rounded-xl border border-slate-800/80 bg-slate-950/70 text-slate-500 hover:text-slate-300 hover:border-slate-700 text-xs flex items-center justify-center transition cursor-pointer shrink-0 active:scale-95"
-            title="قفل الإدارة (يتطلب رمز الأمان الإداري)"
-            aria-label="قفل الإدارة"
+            onClick={onOpenAuthModal || onRequestSupervisor}
+            className="h-9 px-2.5 rounded-xl border border-rose-500/35 bg-rose-950/30 text-rose-200 hover:bg-rose-900/40 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+            title="تسجيل الخروج أو تبديل المستخدم"
           >
-            <span>🔒</span>
+            <span>🚪</span>
+            <span>خروج / تبديل</span>
           </button>
         )}
 

@@ -4,6 +4,7 @@ import {
   BankDepositConfirmation,
   BranchItem,
   CashTillItem,
+  CenterInfo,
   CustomerGroupItem,
   CustomerItem,
   ExternalLabOrder,
@@ -11,8 +12,187 @@ import {
   InvoiceRecord,
   StaffMember
 } from '../types';
+import { normalizeRole, securityService } from '../services/securityService';
 
 export const REVOCATION_ALERT_MESSAGE = 'تم إيقاف صلاحية الدخول، يرجى مراجعة الإدارة';
+
+/**
+ * Normalizes Yemeni/Arabic/international phone numbers to comparable local digits.
+ */
+export function normalizePhoneDigits(rawPhone: string): string {
+  const arabicToLatin = String(rawPhone || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+  let digits = arabicToLatin.replace(/\D/g, '');
+  if (digits.startsWith('00967') && digits.length > 9) {
+    digits = digits.slice(5);
+  } else if (digits.startsWith('967') && digits.length > 9) {
+    digits = digits.slice(3);
+  }
+  if (digits.startsWith('0') && digits.length === 10) {
+    digits = digits.slice(1);
+  }
+  return digits;
+}
+
+export interface PhonePinAuthResult {
+  ok: boolean;
+  errorCode?: 'missing' | 'not_found' | 'suspended' | 'wrong_pin' | 'no_branch';
+  message?: string;
+  session?: AuthUserSession;
+}
+
+/**
+ * Authenticates an employee or General Manager strictly using registered phone + PIN.
+ * Enforces active-status check, PIN match, and strict branch/till/group routing.
+ */
+export function authenticateStaffByPhoneAndPin(
+  rawPhone: string,
+  rawPin: string,
+  staff: StaffMember[],
+  branches: BranchItem[],
+  cashTills: CashTillItem[],
+  customerGroups: CustomerGroupItem[],
+  center?: CenterInfo
+): PhonePinAuthResult {
+  const cleanPhone = normalizePhoneDigits(rawPhone);
+  const cleanPin = String(rawPin || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .trim();
+
+  if (cleanPhone.length < 6 || !cleanPin) {
+    return {
+      ok: false,
+      errorCode: 'missing',
+      message: 'يرجى إدخال رقم الجوال المسجل ورمز الدخول الشخصي (PIN).'
+    };
+  }
+
+  const matchedCandidates = staff.filter((s) => normalizePhoneDigits(s.phone) === cleanPhone);
+
+  if (matchedCandidates.length > 0) {
+    // Prefer an active member matching PIN, then any active member, else suspended member
+    const activeCandidates = matchedCandidates.filter((s) => s.active !== false);
+    if (activeCandidates.length === 0) {
+      return {
+        ok: false,
+        errorCode: 'suspended',
+        message: REVOCATION_ALERT_MESSAGE
+      };
+    }
+
+    const member =
+      activeCandidates.find((s) => {
+        const expected = String(s.pin || '').trim();
+        const isAdm = normalizeRole(s.role) === 'admin';
+        return (expected.length > 0 && cleanPin === expected) || (isAdm && securityService.verifyPin(cleanPin));
+      }) || activeCandidates[0];
+
+    const normalizedRole = normalizeRole(member.role);
+    const expectedPin = String(member.pin || '').trim();
+    const isPinValid =
+      normalizedRole === 'admin'
+        ? (expectedPin.length > 0 && cleanPin === expectedPin) || securityService.verifyPin(cleanPin)
+        : expectedPin.length > 0 && cleanPin === expectedPin;
+
+    if (!isPinValid) {
+      return {
+        ok: false,
+        errorCode: 'wrong_pin',
+        message: 'رمز الدخول (PIN) غير صحيح، يرجى التأكد والمحاولة مرة أخرى.'
+      };
+    }
+
+    if (normalizedRole === 'admin') {
+      return {
+        ok: true,
+        session: {
+          staffId: member.id,
+          email: member.email || 'mahboobmabrzy@gmail.com',
+          name: member.name,
+          role: 'admin',
+          branchId: 'all',
+          branchName: 'كافة الفروع والإدارات',
+          permissions: member.permissions,
+          token: `staff-admin-${Date.now()}`,
+          loginTime: new Date().toISOString()
+        }
+      };
+    }
+
+    const targetBranch =
+      branches.find((b) => b.id === member.branchId) ||
+      branches.find((b) => b.name && member.branchName && b.name.trim() === member.branchName.trim());
+
+    if (!targetBranch && !member.branchId) {
+      return {
+        ok: false,
+        errorCode: 'no_branch',
+        message: 'لم يتم ربط حساب الموظف بفرع معتمد، يرجى مراجعة الإدارة.'
+      };
+    }
+
+    const branchId = targetBranch?.id || member.branchId;
+    const branchName = targetBranch?.name || member.branchName || 'الفرع المخصص';
+    const resolvedTill = resolveBranchCashTill(branchId, branches, cashTills, member.assignedCashTillId);
+    const resolvedGroup = resolveBranchCustomerGroups(
+      branchId,
+      branches,
+      customerGroups,
+      true,
+      member.assignedCustomerGroupId
+    )[0];
+
+    return {
+      ok: true,
+      session: {
+        staffId: member.id,
+        email: member.email || `staff.${member.id}@mabarzi-optics.ye`,
+        name: member.name,
+        role: 'sales',
+        branchId,
+        branchName,
+        assignedCashTillId: resolvedTill?.id,
+        assignedCustomerGroupId: resolvedGroup?.id,
+        permissions: member.permissions,
+        token: `staff-token-${Date.now()}`,
+        loginTime: new Date().toISOString()
+      }
+    };
+  }
+
+  // Fallback check for Center General Manager phone if staff roster admin phone differs
+  const centerPhoneDigits = normalizePhoneDigits(center?.phone || '');
+  if (centerPhoneDigits && cleanPhone === centerPhoneDigits) {
+    if (!securityService.verifyPin(cleanPin)) {
+      return {
+        ok: false,
+        errorCode: 'wrong_pin',
+        message: 'رمز الأمان الإداري (PIN) غير صحيح، يرجى التأكد والمحاولة مرة أخرى.'
+      };
+    }
+    const centerShort = center?.shortName || center?.name || 'المبرزي للبصريات';
+    return {
+      ok: true,
+      session: {
+        email: 'mahboobmabrzy@gmail.com',
+        name: `المدير العام والمحاسب (${centerShort})`,
+        role: 'admin',
+        branchId: 'all',
+        branchName: 'كافة الفروع والإدارات',
+        token: `master-admin-${Date.now()}`,
+        loginTime: new Date().toISOString()
+      }
+    };
+  }
+
+  return {
+    ok: false,
+    errorCode: 'not_found',
+    message: 'رقم الجوال غير مسجل في سجل الموظفين النشطين، يرجى مراجعة الإدارة.'
+  };
+}
 
 export function isInsuranceCustomerGroup(group: CustomerGroupItem | undefined | null): boolean {
   if (!group) return false;
@@ -245,7 +425,7 @@ export function isAlertInBranch(
   }
   if (!branchId || branchId === 'all') return false;
   if (alert.branchId === 'all') {
-    return true;
+    return !isBranchRestricted || alert.type === 'branch_reminder';
   }
   const branch = branches.find((b) => b.id === branchId);
   if (alert.branchId && alert.branchId === branchId) {
@@ -331,7 +511,7 @@ export function validateAndSyncStaffSession(
   cashTills: CashTillItem[],
   customerGroups: CustomerGroupItem[]
 ): StaffSessionValidationResult {
-  if (!session) {
+  if (!session || session.email === 'unauthenticated@center.local' || !session.token) {
     return { status: 'revoked', reason: REVOCATION_ALERT_MESSAGE };
   }
 

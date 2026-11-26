@@ -513,24 +513,7 @@ export const storageService = {
       const unlocked =
         localStorage.getItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK) ||
         localStorage.getItem('mabarzi_owner_boot_unlock_v1');
-      const existingRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE);
-      const existingSession = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
-      if (!unlocked && !existingRole && !existingSession) {
-        const liveCenter = this.getCenterInfo();
-        const centerShort = liveCenter.shortName || liveCenter.name || 'المبرزي للبصريات';
-        safeSet(STORAGE_KEYS.USER_ROLE, 'admin');
-        safeSet(STORAGE_KEYS.BRANCH_FILTER, 'all');
-        safeSet(STORAGE_KEYS.AUTH_SESSION, {
-          email: 'mahboobmabrzy@gmail.com',
-          name: `المدير العام والمحاسب المالي (${centerShort})`,
-          role: 'admin',
-          branchId: 'all',
-          branchName: 'كافة الفروع والإدارات',
-          token: 'master-token-mabarzi',
-          loginTime: new Date().toISOString()
-        });
-        localStorage.setItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK, '1');
-      } else if (!unlocked) {
+      if (!unlocked) {
         localStorage.setItem(STORAGE_KEYS.OWNER_BOOT_UNLOCK, '1');
       }
     } catch {}
@@ -538,7 +521,7 @@ export const storageService = {
 
   getUserRole(): UserRole {
     this.ensureOwnerDefaultAdminBoot();
-    const raw = safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'admin');
+    const raw = safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'sales');
     return raw === 'admin' ? 'admin' : 'sales';
   },
   saveUserRole(role: UserRole): boolean {
@@ -634,16 +617,14 @@ export const storageService = {
 
   getAuthSession(): AuthUserSession {
     this.ensureOwnerDefaultAdminBoot();
-    const liveCenter = this.getCenterInfo();
-    const centerShort = liveCenter.shortName || liveCenter.name || 'المبرزي للبصريات';
     const session = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
-      email: 'mahboobmabrzy@gmail.com',
-      name: `المدير العام والمحاسب المالي (${centerShort})`,
-      role: 'admin',
-      branchId: 'all',
-      branchName: 'كافة الفروع والإدارات',
-      token: 'master-token-mabarzi',
-      loginTime: new Date().toISOString()
+      email: 'unauthenticated@center.local',
+      name: 'غير مسجل الدخول',
+      role: 'sales',
+      branchId: '',
+      branchName: '',
+      token: '',
+      loginTime: ''
     });
     const normalizedRole: UserRole = session.role === 'admin' ? 'admin' : 'sales';
     if (session.role !== normalizedRole) {
