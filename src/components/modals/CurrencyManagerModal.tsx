@@ -45,12 +45,29 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
     });
     return map;
   });
+  const [draftActiveCurrency, setDraftActiveCurrency] = useState<CurrencyCode>(activeCurrency);
+
+  // Sync draft when modal opens cleanly
+  React.useEffect(() => {
+    if (isOpen) {
+      const map: Record<CurrencyCode, number> = { YER: 1, SAR: 140, USD: 535 };
+      currencyConfigs.forEach((c) => {
+        map[c.code] = c.rateToYER;
+      });
+      setRates(map);
+      setDraftActiveCurrency(activeCurrency);
+    }
+  }, [isOpen, currencyConfigs, activeCurrency]);
 
   // Calculator State
   const [calcAmount, setCalcAmount] = useState<number>(100000); // 100,000 YER default
   const [calcSourceCurrency, setCalcSourceCurrency] = useState<CurrencyCode>('YER');
 
   if (!isOpen) return null;
+
+  const isDirty =
+    draftActiveCurrency !== activeCurrency ||
+    currencyConfigs.some((c) => c.code !== 'YER' && Math.abs((rates[c.code] || c.rateToYER) - c.rateToYER) > 0.0001);
 
   const handleRateChange = (code: CurrencyCode, newRate: number) => {
     if (code === 'YER') return; // Base currency always 1
@@ -68,7 +85,10 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
     }));
 
     onUpdateCurrencies(updated);
-    onShowToast('تم تحديث أسعار الصرف بنجاح وحفظها في النظام', 'success');
+    if (draftActiveCurrency !== activeCurrency) {
+      onSelectActiveCurrency(draftActiveCurrency);
+    }
+    onShowToast('تم الحفظ بنجاح', 'success');
   };
 
   // Live conversion calculator logic
@@ -90,6 +110,8 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
       subtitle="صنعاء - تعديل لحظي لأسعار الصرف وتحويل مباشر للفواتير"
       icon={<Coins className="w-4 h-4" />}
       size="lg"
+      hasUnsavedChanges={isDirty}
+      unsavedMessage="يوجد تعديلات غير محفوظة في أسعار الصرف أو العملة المعروضة. هل تريد الخروج دون حفظ؟"
     >
       <div className="space-y-6 text-right" dir="rtl">
 
@@ -108,15 +130,16 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
               <p className="text-[11px] text-slate-400">ريال يمني (أساس كافة القيود المحاسبية)</p>
             </div>
             <button
-              onClick={() => onSelectActiveCurrency('YER')}
+              type="button"
+              onClick={() => setDraftActiveCurrency('YER')}
               className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeCurrency === 'YER'
+                draftActiveCurrency === 'YER'
                   ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              {activeCurrency === 'YER' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
-              <span>{activeCurrency === 'YER' ? 'العملة المعروضة حالياً' : 'تفعيل كعملة العرض'}</span>
+              {draftActiveCurrency === 'YER' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+              <span>{draftActiveCurrency === 'YER' ? 'عملة العرض المحددة' : 'اختيار كعملة العرض'}</span>
             </button>
           </div>
 
@@ -146,15 +169,16 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
               <p className="text-[10px] text-slate-500 mt-1">المعتاد في صنعاء: ~140 ر.ي</p>
             </div>
             <button
-              onClick={() => onSelectActiveCurrency('SAR')}
+              type="button"
+              onClick={() => setDraftActiveCurrency('SAR')}
               className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeCurrency === 'SAR'
+                draftActiveCurrency === 'SAR'
                   ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              {activeCurrency === 'SAR' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
-              <span>{activeCurrency === 'SAR' ? 'العملة المعروضة حالياً' : 'تفعيل كعملة العرض'}</span>
+              {draftActiveCurrency === 'SAR' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+              <span>{draftActiveCurrency === 'SAR' ? 'عملة العرض المحددة' : 'اختيار كعملة العرض'}</span>
             </button>
           </div>
 
@@ -184,15 +208,16 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
               <p className="text-[10px] text-slate-500 mt-1">المعتاد في صنعاء: ~535 ر.ي</p>
             </div>
             <button
-              onClick={() => onSelectActiveCurrency('USD')}
+              type="button"
+              onClick={() => setDraftActiveCurrency('USD')}
               className={`w-full py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                activeCurrency === 'USD'
+                draftActiveCurrency === 'USD'
                   ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              {activeCurrency === 'USD' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
-              <span>{activeCurrency === 'USD' ? 'العملة المعروضة حالياً' : 'تفعيل كعملة العرض'}</span>
+              {draftActiveCurrency === 'USD' ? <CheckCircle2 className="w-3.5 h-3.5" /> : null}
+              <span>{draftActiveCurrency === 'USD' ? 'عملة العرض المحددة' : 'اختيار كعملة العرض'}</span>
             </button>
           </div>
         </div>
@@ -258,23 +283,20 @@ export const CurrencyManagerModal: React.FC<CurrencyManagerModalProps> = ({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-3 pt-2">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 transition cursor-pointer"
-          >
-            إلغاء
-          </button>
-          <button
-            onClick={() => {
-              handleSaveAllRates();
-              onClose();
-            }}
-            className="px-5 py-2 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 transition flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            <span>حفظ وتثبيت أسعار الصرف</span>
-          </button>
+        <div className="flex items-center justify-between gap-3 pt-2">
+          <span className="text-[11px] font-bold text-amber-300">
+            {isDirty ? '⚠️ يوجد تغييرات بانتظار الحفظ' : '✅ كافة الإعدادات محفوظة'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSaveAllRates}
+              className="px-5 py-2.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 transition flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>حفظ التغييرات</span>
+            </button>
+          </div>
         </div>
       </div>
     </Modal>

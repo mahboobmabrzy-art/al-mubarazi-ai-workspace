@@ -300,7 +300,7 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-2 sm:p-4"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'auto' }}
       dir="rtl"
     >
       <div className="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
@@ -390,8 +390,8 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
 
         {/* Scrollable Messages Feed */}
         <div
-          className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-3 sm:p-5 space-y-3 bg-slate-950/50"
-          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch', paddingBottom: '24px' }}
+          className="flex-1 overflow-auto p-3 sm:p-5 space-y-3 bg-slate-950/50"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '24px' }}
         >
           {filteredMessages.length === 0 ? (
             <div className="py-10 text-center text-slate-400 text-xs">

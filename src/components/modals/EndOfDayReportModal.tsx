@@ -529,7 +529,7 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'auto' }}
       dir="rtl"
     >
       <div className="relative w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
@@ -567,8 +567,8 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
 
         {/* Scrollable Body */}
         <div
-          className="flex-1 overflow-y-auto p-4 space-y-4 text-xs"
-          style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 overflow-auto p-4 space-y-4 text-xs"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {/* Header Controls: Date & Branch Selection */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-950/70 rounded-2xl border border-slate-800">

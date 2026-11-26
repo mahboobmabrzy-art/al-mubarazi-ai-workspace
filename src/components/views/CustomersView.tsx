@@ -188,10 +188,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddCustomer(newCust);
-    onShowToast(`تمت إضافة العميل ${newCust.name} بنجاح`, 'success');
-    setShowAddCustomerModal(false);
+    onShowToast(`تمت إضافة العميل ${newCust.name} بنجاح — يمكنك إضافة عميل آخر أو الإغلاق بزر ×`, 'success');
 
-    // Reset Form
+    // Reset Form while keeping modal open
     setCustName('');
     setCustPhone('');
     setCustReferredBy('');
@@ -291,8 +290,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddInvoice(newInvoice);
-    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} للعميل ${invoiceTargetCustomer.name} بنجاح`, 'success');
-    setShowCustomerInvoiceModal(false);
+    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} للعميل ${invoiceTargetCustomer.name} بنجاح — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setInvNotes('');
   };
 
   // Submit Exam from Clinical Profile
@@ -333,8 +332,8 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddExam(newExam);
-    onShowToast(`تم تسجيل التقرير الطبي لـ ${selectedCustomer.name} بنجاح`, 'success');
-    setShowNewExamModal(false);
+    onShowToast(`تم تسجيل التقرير الطبي لـ ${selectedCustomer.name} بنجاح — يمكنك تسجيل فحص آخر أو الإغلاق بزر ×`, 'success');
+    setExamNotes('');
   };
 
   // Share Clinical Report via WhatsApp
@@ -391,7 +390,7 @@ ${clinicalBody}
   };
 
   return (
-    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Header Bar with Search, Filter & Add Customer */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
         {/* Customer Group Filter */}
@@ -613,6 +612,9 @@ ${clinicalBody}
       <Modal
         isOpen={showAddCustomerModal}
         onClose={() => setShowAddCustomerModal(false)}
+        hasUnsavedChanges={Boolean(
+          custName.trim() || custPhone.trim() || custReferredBy.trim() || custNotes.trim()
+        )}
         title="إضافة عميل جديد للمركز"
         subtitle="تسجيل بيانات المريض وربطه بفرعه والمجموعة الإدارية"
         icon={<Users className="w-4 h-4 text-sky-400" />}
@@ -1180,6 +1182,7 @@ ${clinicalBody}
         <Modal
           isOpen={showNewExamModal}
           onClose={() => setShowNewExamModal(false)}
+          hasUnsavedChanges={Boolean(examNotes.trim())}
           title={`تسجيل فحص طبي جديد: ${selectedCustomer.name}`}
           maxWidth="md"
         >
@@ -1383,6 +1386,9 @@ ${clinicalBody}
         <Modal
           isOpen={showCustomerInvoiceModal}
           onClose={() => setShowCustomerInvoiceModal(false)}
+          hasUnsavedChanges={Boolean(
+            invDiscount > 0 || (invCustomName && invCustomName !== 'نظارة طبية كاملة (إطار + عدسات)')
+          )}
           title={`إصدار فاتورة جديدة للعميل: ${invoiceTargetCustomer.name}`}
           subtitle={`هاتف: ${invoiceTargetCustomer.phone} | الفرع: ${invoiceTargetCustomer.branchName}`}
           icon={<ShoppingBag className="w-5 h-5 text-sky-400" />}
@@ -1684,6 +1690,7 @@ ${clinicalBody}
         <Modal
           isOpen={!!selectedInvoiceForInstallment}
           onClose={() => setSelectedInvoiceForInstallment(null)}
+          hasUnsavedChanges={Boolean(installmentNotes.trim())}
           title={`توصيل قسط: ${selectedInvoiceForInstallment.customerName}`}
           subtitle={`رقم الفاتورة الأصلية: ${selectedInvoiceForInstallment.invoiceNumber}`}
           icon={<Wallet className="w-5 h-5 text-emerald-400" />}
@@ -1705,7 +1712,15 @@ ${clinicalBody}
                 installmentPayChannel === 'حساب_مصرفي' ? installmentBankId : undefined,
                 installmentNotes
               );
-              setSelectedInvoiceForInstallment(null);
+              const nextPaid = selectedInvoiceForInstallment.paidYER + installmentPayAmount;
+              const nextRemaining = Math.max(0, selectedInvoiceForInstallment.totalYER - nextPaid);
+              setSelectedInvoiceForInstallment({
+                ...selectedInvoiceForInstallment,
+                paidYER: nextPaid,
+                remainingYER: nextRemaining
+              });
+              setInstallmentPayAmount(nextRemaining);
+              setInstallmentNotes('');
             }}
             className="space-y-4 text-right select-none"
             dir="rtl"

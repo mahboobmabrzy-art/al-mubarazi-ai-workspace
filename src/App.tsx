@@ -3,6 +3,7 @@ import { X, Plus, RotateCcw, ChevronDown, Layers, LayoutGrid, Pin } from 'lucide
 import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
+import { Modal } from './components/ui/Modal';
 import { NetworkResilienceBanner } from './components/ui/NetworkResilienceBanner';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
@@ -129,7 +130,9 @@ import {
   syncRelationalDoc,
   deleteCloudDoc,
   syncInvoiceRelationalBatch,
-  pushAllLocalSnapshotToFirestore
+  pushAllLocalSnapshotToFirestore,
+  getPendingCloudSnapshotState,
+  flushPendingCloudOps
 } from './services/firestoreSyncService';
 import {
   AppNavTab,
@@ -326,6 +329,11 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [hasUnsavedViewChanges, setHasUnsavedViewChanges] = useState(false);
+  const [pendingNavConfirm, setPendingNavConfirm] = useState<{
+    label: string;
+    proceed: () => void;
+  } | null>(null);
 
   // Modals & Notifications
   const [toast, setToast] = useState<ToastData | null>(null);
@@ -726,8 +734,26 @@ export default function App() {
           storageService.savePrinterSettings(ws.printerSettings);
         }
       },
-      onCollectionUpdate: (colName, items) => {
-        if (!Array.isArray(items) || items.length === 0) return;
+      onCollectionUpdate: (colName, cloudItems) => {
+        if (!Array.isArray(cloudItems)) return;
+        const { pendingUpserts, deletedIds } = getPendingCloudSnapshotState(colName);
+        if (cloudItems.length === 0 && pendingUpserts.length === 0) return;
+        const mergedMap = new Map<string, any>();
+        for (const item of cloudItems) {
+          const itemId = String(item?.id ?? '');
+          if (itemId && !deletedIds.has(itemId)) {
+            mergedMap.set(itemId, item);
+          }
+        }
+        for (const pendingItem of pendingUpserts) {
+          const pendingId = String(pendingItem?.id ?? '');
+          if (pendingId && !deletedIds.has(pendingId)) {
+            mergedMap.set(pendingId, pendingItem);
+          }
+        }
+        const items = Array.from(mergedMap.values());
+        if (items.length === 0 && deletedIds.size === 0) return;
+
         switch (colName) {
           case 'branches':
             setBranches(items);
@@ -874,8 +900,11 @@ export default function App() {
     clearNetworkIssue();
     try {
       setSyncRetryNonce((n) => n + 1);
-      if (navigator.onLine && hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
-        await syncQueueService.processQueue();
+      if (navigator.onLine) {
+        flushPendingCloudOps().catch(() => {});
+        if (hasValidAccessToken() && syncQueueService.getPendingCount() > 0) {
+          await syncQueueService.processQueue();
+        }
       }
       showToast(
         navigator.onLine
@@ -963,6 +992,7 @@ export default function App() {
 
   useEffect(() => {
     const handleOnlineEvent = () => {
+      flushPendingCloudOps().catch(() => {});
       if (hasValidAccessToken()) {
         showToast('تمت استعادة الاتصال بالإنترنت - جاري مزامنة الطابور مع Google Sheets تلقائياً', 'info');
         syncQueueService.processQueue();
@@ -991,38 +1021,55 @@ export default function App() {
     }
   }, []);
 
+  const guardNavigation = (label: string, proceed: () => void) => {
+    if (hasUnsavedViewChanges) {
+      setPendingNavConfirm({ label, proceed });
+      return;
+    }
+    proceed();
+  };
+
   // Close Tab Mechanism:
   // زر إغلاق مرئي ✕، التحول التلقائي للتبويب النشط المجاور لسهولة وسرعة العمل
   const closeTab = (tabId: TabKey | string) => {
     const tabToClose = openTabs.find((t) => t.id === tabId);
     if (!tabToClose) return;
 
-    const currentIndex = openTabs.findIndex((t) => t.id === tabId);
-    const remainingTabs = openTabs.filter((t) => t.id !== tabId);
-    setOpenTabs(remainingTabs);
-
     const isCurrentActive =
       (tabId === 'receipt' && showReceiptModal) ||
       (currentTab === tabId && !showReceiptModal);
 
-    if (isCurrentActive) {
-      if (tabId === 'receipt') {
-        setShowReceiptModal(false);
-      }
-      if (remainingTabs.length > 0) {
-        // التحول التلقائي للتبويب النشط المجاور (السابق أو التالي)
-        const adjacentIndex = currentIndex > 0 ? currentIndex - 1 : 0;
-        const adjacentTab = remainingTabs[Math.min(adjacentIndex, remainingTabs.length - 1)];
-        if (adjacentTab.id === 'receipt') {
-          setShowReceiptModal(true);
-        } else {
-          setCurrentTab(adjacentTab.id as AppNavTab);
+    const executeClose = () => {
+      const currentIndex = openTabs.findIndex((t) => t.id === tabId);
+      const remainingTabs = openTabs.filter((t) => t.id !== tabId);
+      setOpenTabs(remainingTabs);
+
+      if (isCurrentActive) {
+        if (tabId === 'receipt') {
           setShowReceiptModal(false);
         }
+        if (remainingTabs.length > 0) {
+          // التحول التلقائي للتبويب النشط المجاور (السابق أو التالي)
+          const adjacentIndex = currentIndex > 0 ? currentIndex - 1 : 0;
+          const adjacentTab = remainingTabs[Math.min(adjacentIndex, remainingTabs.length - 1)];
+          if (adjacentTab.id === 'receipt') {
+            setShowReceiptModal(true);
+          } else {
+            setCurrentTab(adjacentTab.id as AppNavTab);
+            setShowReceiptModal(false);
+          }
+        }
       }
+
+      showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
+    };
+
+    if (isCurrentActive && hasUnsavedViewChanges) {
+      guardNavigation(`إغلاق تبويب (${tabToClose.label})`, executeClose);
+      return;
     }
 
-    showToast(`تم إغلاق تبويب (${tabToClose.label}) والتحول التلقائي للتبويب المجاور`, 'info');
+    executeClose();
   };
 
   // Open or switch to a tab while enforcing strict RBAC isolation for sales staff
@@ -1036,6 +1083,11 @@ export default function App() {
         '🔒 هذه الشاشة مخصصة للإدارة والمحاسبة فقط',
         'info'
       );
+      return;
+    }
+    if (tabId !== 'receipt' && tabId !== currentTab) {
+      const targetMeta = ALL_SYSTEM_TABS.find((t) => t.id === tabId);
+      guardNavigation(`الانتقال إلى (${targetMeta?.label || tabId})`, () => openTabDirectly(tabId));
       return;
     }
     openTabDirectly(tabId);
@@ -1061,10 +1113,12 @@ export default function App() {
   };
 
   const restoreAllTabs = () => {
-    setOpenTabs(DEFAULT_OPEN_TABS);
-    openTab('sales');
-    setShowAddTabDropdown(false);
-    showToast('تمت استعادة كافة التبويبات الأساسية بنجاح', 'success');
+    guardNavigation('استعادة التبويبات والانتقال للمبيعات', () => {
+      setOpenTabs(DEFAULT_OPEN_TABS);
+      openTabDirectly('sales');
+      setShowAddTabDropdown(false);
+      showToast('تمت استعادة كافة التبويبات الأساسية بنجاح', 'success');
+    });
   };
 
   const closeOtherTabs = (keepTabId: TabKey) => {
@@ -1159,26 +1213,30 @@ export default function App() {
       return;
     }
 
-    const targetBranch = branches.find((b) => b.id === selectedBranchId) || branches[0];
-    const updatedSession: AuthUserSession = {
-      ...authSession,
-      role: 'sales',
-      branchId: targetBranch?.id || authSession.branchId || 'all',
-      branchName: targetBranch?.name || authSession.branchName || 'الفرع النشط',
-      token: authSession.token || `session-${Date.now()}`
+    const applySalesSwitch = () => {
+      const targetBranch = branches.find((b) => b.id === selectedBranchId) || branches[0];
+      const updatedSession: AuthUserSession = {
+        ...authSession,
+        role: 'sales',
+        branchId: targetBranch?.id || authSession.branchId || 'all',
+        branchName: targetBranch?.name || authSession.branchName || 'الفرع النشط',
+        token: authSession.token || `session-${Date.now()}`
+      };
+
+      setCurrentUserRole('sales');
+      storageService.saveUserRole('sales');
+      setAuthSession(updatedSession);
+      storageService.saveAuthSession(updatedSession);
+
+      if (targetBranch) {
+        setSelectedBranchId(targetBranch.id);
+        storageService.saveBranchFilter(targetBranch.id);
+      }
+      openTabDirectly('sales');
+      showToast('تم التبديل إلى وضع موظف المبيعات — يمكنك العودة للوحة المدير بضغطة زر في أي وقت 💼', 'info');
     };
 
-    setCurrentUserRole('sales');
-    storageService.saveUserRole('sales');
-    setAuthSession(updatedSession);
-    storageService.saveAuthSession(updatedSession);
-
-    if (targetBranch) {
-      setSelectedBranchId(targetBranch.id);
-      storageService.saveBranchFilter(targetBranch.id);
-    }
-    openTabDirectly('sales');
-    showToast('تم التبديل إلى وضع موظف المبيعات — يمكنك العودة للوحة المدير بضغطة زر في أي وقت 💼', 'info');
+    guardNavigation('التبديل إلى وضع موظف المبيعات', applySalesSwitch);
   };
 
   // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
@@ -3286,103 +3344,7 @@ export default function App() {
     showToast('تمت استعادة إعدادات وبيانات المركز الافتراضية بنجاح', 'info');
   };
 
-  // Dynamic Primary Action (no duplicate Supplier/Branch Add triggers outside Settings)
-  const getPrimaryActionConfig = () => {
-    switch (currentTab) {
-      case 'dashboard':
-      case 'sales':
-        return {
-          label: 'فاتورة جديدة',
-          handler: () => setCurrentTab('sales')
-        };
-      case 'customers':
-        return isAdmin
-          ? {
-              label: 'عميل جديد',
-              handler: () => setCurrentTab('customers')
-            }
-          : undefined;
-      case 'expenses':
-        return {
-          label: isAdmin ? 'صيانة / مصروف' : 'مصروف تشغيلي',
-          handler: () => setCurrentTab('expenses')
-        };
-      case 'staff':
-        return {
-          label: 'سلفة شخصية',
-          handler: () => setCurrentTab('staff')
-        };
-      default:
-        return undefined;
-    }
-  };
-
-  // Horizontal Swipe Navigation across role-authorized core tabs
-  const CORE_SWIPE_TABS: AppNavTab[] = isAdmin
-    ? ['sales', 'expenses', 'suppliers', 'dashboard', 'settings']
-    : ['sales', 'expenses', 'suppliers', 'staff'];
-  const touchSwipeRef = useRef<{ x: number; y: number; time: number; blocked: boolean } | null>(null);
-
-  const handleViewportTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-    if (e.touches.length !== 1) return;
-    const anyModalOpen =
-      showAuditModal ||
-      showCurrencyModal ||
-      showReceiptModal ||
-      !!selectedReceiptInvoice ||
-      showPWAInstallModal ||
-      showGoogleSheetsModal ||
-      showLabOrdersModal ||
-      showAuthModal ||
-      showEndOfDayModal ||
-      showStaffChatModal ||
-      showDailyExportHubModal ||
-      showDocumentArchiveModal ||
-      showBackupModal;
-
-    const target = e.target as HTMLElement | null;
-    const isInteractiveZone = Boolean(
-      target?.closest('.horizontal-scroll-bar, .overflow-x-auto, input, textarea, select, [data-no-swipe="true"]')
-    );
-
-    touchSwipeRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY,
-      time: Date.now(),
-      blocked: anyModalOpen || isInteractiveZone
-    };
-  };
-
-  const handleViewportTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    const start = touchSwipeRef.current;
-    touchSwipeRef.current = null;
-    if (!start || start.blocked || e.changedTouches.length === 0) return;
-
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = e.changedTouches[0].clientY - start.y;
-    const elapsed = Date.now() - start.time;
-    const absDx = Math.abs(dx);
-    const absDy = Math.abs(dy);
-
-    const isResponsiveFlick = elapsed < 360 && absDx >= 32 && absDx > absDy * 1.1;
-    const isClearSwipe = absDx >= 45 && absDx > absDy * 1.25;
-    if (!isResponsiveFlick && !isClearSwipe) return;
-
-    const idx = CORE_SWIPE_TABS.indexOf(currentTab);
-    if (idx === -1) return;
-
-    // In RTL: right-to-left (dx < 0) advances to next tab; left-to-right (dx > 0) returns to previous tab
-    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
-    if (nextIdx >= 0 && nextIdx < CORE_SWIPE_TABS.length) {
-      openTab(CORE_SWIPE_TABS[nextIdx]);
-    }
-  };
-
-  const handleViewportTouchCancel = () => {
-    touchSwipeRef.current = null;
-  };
-
-  const primaryAction = getPrimaryActionConfig();
+  // AppHeader Row 1 icons stay strictly uniform across all 5 core tabs (no extra tab-specific button)
 
   // Compute live branch-scoped notifications count for active branch / logged-in user
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -3418,7 +3380,11 @@ export default function App() {
   const closedTabs = ALL_SYSTEM_TABS.filter((t) => !openTabs.some((ot) => ot.id === t.id));
 
   return (
-    <div className="min-h-full bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right touch-pan-y" dir="rtl">
+    <div
+      className="min-h-full bg-slate-950 text-slate-100 flex flex-row w-full font-sans antialiased text-right"
+      style={{ touchAction: 'auto' }}
+      dir="rtl"
+    >
       {/* 1. Collapsible Responsive Sidebar */}
       <Sidebar
         currentTab={currentTab}
@@ -3452,8 +3418,6 @@ export default function App() {
           cloudSyncState={cloudSyncState}
           onOpenPWAInstall={() => setShowPWAInstallModal(true)}
           onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
-          onPrimaryAction={primaryAction?.handler}
-          primaryActionLabel={primaryAction?.label}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder={isAdmin ? 'بحث في الفواتير والعملاء والمرضى...' : 'بحث في فواتير الوردية الحالية...'}
@@ -3490,13 +3454,10 @@ export default function App() {
           onDismiss={clearNetworkIssue}
         />
 
-        {/* View Content Viewport with Clean Bottom Padding and Responsive Horizontal Swipe Navigation */}
+        {/* View Content Viewport with Natural Unrestricted Scrolling */}
         <main
-          onTouchStart={handleViewportTouchStart}
-          onTouchEnd={handleViewportTouchEnd}
-          onTouchCancel={handleViewportTouchCancel}
-          className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-24 touch-pan-y"
-          style={{ paddingBottom: '96px', touchAction: 'pan-y pinch-zoom' }}
+          className="flex-1 p-3 sm:p-6 max-w-7xl mx-auto w-full space-y-4 pb-36 sm:pb-16 overflow-visible"
+          style={{ paddingBottom: '140px', touchAction: 'auto' }}
         >
           {!isAdmin && (
             <div className="bg-slate-900/95 border border-amber-500/25 rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -3670,6 +3631,7 @@ export default function App() {
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
                   activeBranchName={effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId)?.name : undefined}
                   onArchiveDocument={handleAddDocumentArchive}
+                  onDirtyChange={setHasUnsavedViewChanges}
                 />
               )}
 
@@ -3693,6 +3655,7 @@ export default function App() {
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
                   onArchiveDocument={handleAddDocumentArchive}
+                  onDirtyChange={setHasUnsavedViewChanges}
                 />
               )}
 
@@ -3760,6 +3723,7 @@ export default function App() {
                   onTriggerAuditAlert={handleTriggerAuditAlert}
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
+                  onDirtyChange={setHasUnsavedViewChanges}
                 />
               )}
 
@@ -3807,7 +3771,7 @@ export default function App() {
                   onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
                   printerSettings={printerSettings}
                   onUpdatePrinterSettings={handleUpdatePrinterSettings}
-                  onOpenAttendanceView={() => openTabDirectly('staff')}
+                  onOpenAttendanceView={() => openTab('staff')}
                   insuranceCompanies={insuranceCompanies}
                   onAddInsuranceCompany={handleAddInsuranceCompany}
                   onUpdateInsuranceCompany={handleUpdateInsuranceCompany}
@@ -3837,6 +3801,7 @@ export default function App() {
                     });
                   }}
                   onOpenBackupModal={() => setShowBackupModal(true)}
+                  onDirtyChange={setHasUnsavedViewChanges}
                 />
               )}
             </>
@@ -4189,6 +4154,42 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {/* Unsaved View Changes Navigation Confirmation Modal */}
+      <Modal
+        isOpen={!!pendingNavConfirm}
+        onClose={() => setPendingNavConfirm(null)}
+        title="⚠️ تنبيه تعديلات غير محفوظة"
+        subtitle="يرجى حفظ التعديلات قبل المغادرة أو تأكيد تجاهلها"
+        maxWidth="sm"
+      >
+        <div className="space-y-4 text-right text-xs">
+          <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/40 text-amber-100 leading-relaxed">
+            يوجد تعديلات غير محفوظة في الشاشة الحالية. هل تريد البقاء والضغط على زر <strong>«حفظ التغييرات»</strong> أم تجاهلها و{pendingNavConfirm?.label || 'المتابعة'}؟
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setPendingNavConfirm(null)}
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+            >
+              ↩️ البقاء للحفظ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextProceed = pendingNavConfirm?.proceed;
+                setPendingNavConfirm(null);
+                setHasUnsavedViewChanges(false);
+                nextProceed?.();
+              }}
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+            >
+              🗑️ تجاهل والانتقال
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Toast Notification Banner */}
       <Toast toast={toast} onClose={() => setToast(null)} />

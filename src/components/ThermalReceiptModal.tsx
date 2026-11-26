@@ -126,7 +126,6 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/85 backdrop-blur-sm animate-fade-in"
-      onClick={onClose}
     >
       <div
         className="w-full max-w-sm max-h-[94vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden text-right"

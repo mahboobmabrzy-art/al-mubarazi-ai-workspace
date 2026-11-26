@@ -146,8 +146,7 @@ export const DocumentArchiveModal: React.FC<DocumentArchiveModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-      style={{ touchAction: 'pan-y' }}
-      onClick={onClose}
+      style={{ touchAction: 'auto' }}
       role="dialog"
       aria-modal="true"
     >
@@ -196,8 +195,8 @@ export const DocumentArchiveModal: React.FC<DocumentArchiveModalProps> = ({
 
         {/* Scrollable Content */}
         <div
-          className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 pb-24"
-          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 overflow-auto p-3.5 sm:p-5 space-y-4 pb-24"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {/* Optional Inline Quick Capture Form */}
           {showAddForm && (
@@ -488,7 +487,7 @@ export const DocumentArchiveModal: React.FC<DocumentArchiveModalProps> = ({
       {lightboxDoc && (
         <div
           className="fixed inset-0 z-[70] bg-slate-950/95 flex flex-col"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
           onClick={() => setLightboxDoc(null)}
           role="dialog"
           aria-modal="true"

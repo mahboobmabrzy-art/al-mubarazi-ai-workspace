@@ -264,14 +264,13 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     );
     setPrintableVoucher(newVoucher);
 
-    // Reset Form
+    // Reset Form (keep current sub-tab open until user switches or closes explicitly)
     setPartyName('');
     setAmount(0);
     setReferenceInv('');
     setLinkedSupplierId('');
     setLinkedStaffId('');
     setNotes('');
-    setActiveSubTab('list');
   };
 
   const handlePrint = () => {
@@ -320,7 +319,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
       <div className="space-y-4 text-right" dir="rtl">
         {/* Sub-Tabs with smooth horizontal scrolling */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none touch-pan-x pb-0.5">
+          <div className="flex items-center gap-2 overflow-auto scrollbar-none pb-0.5">
             <button
               type="button"
               onClick={() => setActiveSubTab('create')}
@@ -794,7 +793,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
         {activeSubTab === 'list' && (
           <div className="space-y-3">
             {/* Horizontal-Scrollable Filter Chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none touch-pan-x pb-1">
+            <div className="flex items-center gap-1.5 overflow-auto scrollbar-none pb-1">
               {(isSalesRole
                 ? [{ id: 'قبض', label: `💵 سندات القبض (${receiptCount})` }]
                 : [
@@ -940,7 +939,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
         {printableVoucher && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/90 backdrop-blur-sm"
-            style={{ touchAction: 'pan-y' }}
+            style={{ touchAction: 'auto' }}
           >
             <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full flex flex-col max-h-[92vh] overflow-hidden shadow-2xl">
               <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md px-4 sm:px-5 py-3.5 flex items-center justify-between border-b border-slate-800">
@@ -963,7 +962,10 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   <X className="w-4 h-4 stroke-[2.5]" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-4">
+              <div
+                className="flex-1 overflow-auto p-4 sm:p-5 space-y-4"
+                style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
+              >
                 {/* Printable Paper Box */}
                 <div
                   id="thermal-receipt-printable"

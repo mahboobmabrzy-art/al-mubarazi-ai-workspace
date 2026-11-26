@@ -295,7 +295,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/90 backdrop-blur-md animate-fadeIn"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'auto' }}
       dir="rtl"
     >
       <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
@@ -338,8 +338,8 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
         {/* Scrollable Body */}
         <div
-          className="flex-1 overflow-y-auto p-4 pb-24 space-y-4 text-xs"
-          style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 overflow-auto p-4 pb-24 space-y-4 text-xs"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {/* Forced Revocation Banner */}
           {(revocationMessage || staffLoginError) && (

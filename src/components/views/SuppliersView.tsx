@@ -75,6 +75,7 @@ interface SuppliersViewProps {
   onNavigateToSettings?: () => void;
   activeBranchName?: string;
   opticalCatalog?: OpticalCatalogSettings;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export const SuppliersView: React.FC<SuppliersViewProps> = ({
@@ -104,7 +105,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onShowToast,
   onNavigateToSettings,
   activeBranchName,
-  opticalCatalog = DEFAULT_OPTICAL_CATALOG
+  opticalCatalog = DEFAULT_OPTICAL_CATALOG,
+  onDirtyChange
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -133,6 +135,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   }, [isAdmin, activeTab]);
   const [labStatusFilter, setLabStatusFilter] = useState<string>('all');
   const [selectedLabOrderForPrint, setSelectedLabOrderForPrint] = useState<ExternalLabOrder | null>(null);
+  const [draftLabStatusMap, setDraftLabStatusMap] = useState<Record<string, LabOrderStatus>>({});
 
   // Modals
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
@@ -238,6 +241,20 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [editingRefItem, setEditingRefItem] = useState<PurchaseReferenceItem | null>(null);
   const [refItemToDelete, setRefItemToDelete] = useState<PurchaseReferenceItem | null>(null);
 
+  const isSuppliersDirty =
+    Object.keys(draftLabStatusMap).length > 0 ||
+    (showAddRefForm && Boolean(refItemName.trim() || refItemType.trim() || refItemMeasurement.trim()));
+
+  useEffect(() => {
+    onDirtyChange?.(isSuppliersDirty);
+  }, [isSuppliersDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
   useEffect(() => {
     if (invPaymentChannel === 'صندوق_نقدي') {
       const targetTillName = allowedBranchTills[0]?.name || branchPrimaryTill?.name;
@@ -316,6 +333,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         category: refItemCategory
       });
       setEditingRefItem(null);
+      onShowToast('تم تحديث الصنف المرجعي بنجاح — يمكنك متابعة الإدخال أو الإغلاق يدوياً', 'success');
     } else {
       onAddPurchaseRefItem?.({
         id: `pref-${Date.now()}`,
@@ -325,11 +343,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         category: refItemCategory,
         createdAt: new Date().toISOString()
       });
+      onShowToast('تمت إضافة الصنف المرجعي بنجاح — يمكنك إضافة صنف آخر أو الضغط على إغلاق', 'success');
     }
     setRefItemName('');
     setRefItemType('');
     setRefItemMeasurement('');
-    setShowAddRefForm(false);
   };
 
   // External Supplier & Lab Orders Calculations
@@ -408,8 +426,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       notes: paymentNotes
     });
 
-    onShowToast(`تم تسجيل سداد ${paymentAmount.toLocaleString()} ر.ي للمورد ${selectedSupplier.name}`, 'success');
-    setShowPaymentModal(false);
+    onShowToast(`تم تسجيل سداد ${paymentAmount.toLocaleString()} ر.ي للمورد ${selectedSupplier.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setSelectedSupplier({
+      ...selectedSupplier,
+      balanceDueYER: Math.max(0, selectedSupplier.balanceDueYER - paymentAmount)
+    });
     setPaymentAmount(0);
     setPaymentNotes('');
   };
@@ -505,8 +526,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       onRecordSupplierPayment(sup.id, -remaining);
     }
 
-    onShowToast(`تم تسجيل فاتورة التوريد ${invoiceNum} بنجاح`, 'success');
-    setShowSupplyInvoiceModal(false);
+    onShowToast(`تم تسجيل فاتورة التوريد ${invoiceNum} بنجاح — يمكنك إدخال فاتورة أخرى أو الإغلاق بزر ×`, 'success');
     setInvItemsDesc('');
     setInvNotes('');
     setInvAttachmentImage(null);
@@ -514,7 +534,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Top Header & Dashboard Controls */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 shadow-xl">
         <div className="flex items-center gap-3">
@@ -915,7 +935,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             )}
 
             {/* Reference Table */}
-            <div className="overflow-x-auto max-h-[280px] rounded-2xl border border-slate-800">
+            <div className="overflow-x-auto sm:max-h-[340px] rounded-2xl border border-slate-800">
               <table className="w-full text-right text-xs">
                 <thead className="bg-slate-950 text-sky-300 border-b border-slate-800 sticky top-0">
                   <tr>
@@ -1316,26 +1336,58 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
                     {/* Action Buttons: Status Change, WhatsApp Notification, Print */}
                     <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                      {/* One-touch Status Progression */}
-                      <div className="flex items-center justify-between gap-1 text-[11px]">
-                        <span className="text-slate-400 whitespace-nowrap">الحالة:</span>
-                        <select
-                          value={order.status}
-                          onChange={(e) => {
-                            if (onUpdateLabOrderStatus) {
-                              onUpdateLabOrderStatus(order.id, e.target.value as LabOrderStatus);
-                            }
-                          }}
-                          className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-bold cursor-pointer focus:border-sky-500 text-xs"
-                        >
-                          <option value="مرسلة للمعمل الخارجي">📤 مرسلة للمعمل الخارجي</option>
-                          <option value="قيد التصنيع والقص بالمعمل">⚙️ قيد التصنيع والقص بالمعمل</option>
-                          <option value="وصلت من المعمل وفحص الجودة">🔍 وصلت من المعمل وفحص الجودة</option>
-                          <option value="جاهزة للتسليم للعميل">📦 جاهزة للتسليم للعميل</option>
-                          <option value="تم التسليم للعميل">✅ تم التسليم للعميل</option>
-                          <option value="ملغاة">❌ ملغاة</option>
-                        </select>
-                      </div>
+                      {/* One-touch Status Progression (Draft + Explicit Save) */}
+                      {(() => {
+                        const draftStatus = draftLabStatusMap[order.id] ?? order.status;
+                        const isStatusDirty = draftStatus !== order.status;
+                        return (
+                          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                            <span className="text-slate-400 whitespace-nowrap">الحالة:</span>
+                            <select
+                              value={draftStatus}
+                              onChange={(e) => {
+                                const nextVal = e.target.value as LabOrderStatus;
+                                setDraftLabStatusMap((prev) => {
+                                  const next = { ...prev };
+                                  if (nextVal === order.status) {
+                                    delete next[order.id];
+                                  } else {
+                                    next[order.id] = nextVal;
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className={`flex-1 border rounded-xl px-2.5 py-1.5 text-white font-bold cursor-pointer focus:border-sky-500 text-xs ${
+                                isStatusDirty ? 'bg-amber-950/60 border-amber-500' : 'bg-slate-950 border-slate-700'
+                              }`}
+                            >
+                              <option value="مرسلة للمعمل الخارجي">📤 مرسلة للمعمل الخارجي</option>
+                              <option value="قيد التصنيع والقص بالمعمل">⚙️ قيد التصنيع والقص بالمعمل</option>
+                              <option value="وصلت من المعمل وفحص الجودة">🔍 وصلت من المعمل وفحص الجودة</option>
+                              <option value="جاهزة للتسليم للعميل">📦 جاهزة للتسليم للعميل</option>
+                              <option value="تم التسليم للعميل">✅ تم التسليم للعميل</option>
+                              <option value="ملغاة">❌ ملغاة</option>
+                            </select>
+                            {isStatusDirty && onUpdateLabOrderStatus && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateLabOrderStatus(order.id, draftStatus);
+                                  setDraftLabStatusMap((prev) => {
+                                    const next = { ...prev };
+                                    delete next[order.id];
+                                    return next;
+                                  });
+                                  onShowToast(`تم حفظ حالة الطلبية (${order.orderNumber}) بنجاح`, 'success');
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap"
+                              >
+                                💾 حفظ
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex items-center gap-2">
                         {/* WhatsApp Notify Button */}
@@ -1378,6 +1430,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       <Modal
         isOpen={showSupplyInvoiceModal}
         onClose={() => setShowSupplyInvoiceModal(false)}
+        hasUnsavedChanges={Boolean(invItemsDesc.trim() || invNotes.trim() || invAttachmentImage)}
         title="تسجيل فاتورة توريد / مشتريات بضاعة"
         subtitle="توثيق شحنة عدسات أو إطارات أو سماعات طبية وتحديث الذمة المالية"
         icon={<PackageCheck className="w-4 h-4 text-emerald-400" />}
@@ -1485,7 +1538,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             </div>
 
             {showLensTable && (
-              <div className="space-y-2.5 max-h-64 overflow-y-auto touch-pan-y pr-0.5">
+              <div className="space-y-2.5 pr-0.5" style={{ touchAction: 'auto' }}>
                 {lensRows.map((row, idx) => (
                   <div
                     key={row.id}
@@ -1786,6 +1839,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         <Modal
           isOpen={showPaymentModal}
           onClose={() => setShowPaymentModal(false)}
+          hasUnsavedChanges={Boolean(paymentNotes.trim())}
           title={`تسجيل سداد دفعة للمورد: ${selectedSupplier.name}`}
           subtitle={selectedSupplier.company}
           icon={<DollarSign className="w-4 h-4 text-emerald-400" />}
@@ -1856,7 +1910,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       {printedVoucher && (
         <div
           className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
         >
           <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl relative text-slate-900 flex flex-col max-h-[92vh] overflow-hidden">
             {/* Pinned Top Bar with ← رجوع and × Buttons */}
@@ -1881,8 +1935,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
               </button>
             </div>
             <div
-              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6 space-y-4"
-              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
+              style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
             >
 
             <div className="border-2 border-slate-800 p-5 rounded-xl space-y-3 text-right">

@@ -32,7 +32,6 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm animate-fade-in"
-      onClick={onClose}
     >
       <div
         className="w-full max-w-sm bg-slate-900 border border-red-500/30 rounded-3xl p-5 shadow-2xl relative text-right space-y-4"

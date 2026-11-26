@@ -4,6 +4,7 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocs,
   getDocFromServer,
   setDoc,
   deleteDoc,
@@ -122,6 +123,91 @@ export function sanitizeDocId(rawId: string, prefix = 'rec'): string {
 
 function clampStr(val: unknown, maxLen: number): string {
   return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function sanitizeFirestorePayload<T>(raw: T): T {
+  const cloned = JSON.parse(JSON.stringify(raw));
+  try {
+    const serialized = JSON.stringify(cloned);
+    if (serialized.length <= 720000) {
+      return cloned;
+    }
+    if (cloned && typeof cloned === 'object' && !Array.isArray(cloned)) {
+      const obj = cloned as Record<string, any>;
+      if (typeof obj.attachmentImage === 'string' && obj.attachmentImage.length > 100000) {
+        obj.attachmentImage = '';
+      }
+      if (typeof obj.imageDataUrl === 'string' && obj.imageDataUrl.length > 100000) {
+        obj.imageDataUrl = '';
+      }
+    }
+  } catch {
+    // Fallback to cloned
+  }
+  return cloned;
+}
+
+const PENDING_CLOUD_OPS_KEY = 'mabarzi_pending_cloud_ops_v1';
+
+interface PendingCloudOp {
+  op: 'typed' | 'relational' | 'delete';
+  col: string;
+  id: string;
+  data?: any;
+  updatedAt: string;
+}
+
+function readPendingCloudOps(): PendingCloudOp[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(PENDING_CLOUD_OPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingCloudOps(ops: PendingCloudOp[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (ops.length === 0) {
+      localStorage.removeItem(PENDING_CLOUD_OPS_KEY);
+    } else {
+      localStorage.setItem(PENDING_CLOUD_OPS_KEY, JSON.stringify(ops.slice(-150)));
+    }
+  } catch {
+    // Ignore storage quota warnings
+  }
+}
+
+function enqueuePendingCloudOp(entry: PendingCloudOp): void {
+  const list = readPendingCloudOps().filter((x) => !(x.col === entry.col && x.id === entry.id));
+  list.push(entry);
+  writePendingCloudOps(list);
+}
+
+function clearPendingCloudOp(col: string, id: string): void {
+  const list = readPendingCloudOps();
+  const next = list.filter((x) => !(x.col === col && x.id === id));
+  if (next.length !== list.length) {
+    writePendingCloudOps(next);
+  }
+}
+
+export function getPendingCloudSnapshotState(col: string): { pendingUpserts: any[]; deletedIds: Set<string> } {
+  const list = readPendingCloudOps().filter((x) => x.col === col);
+  const pendingUpserts: any[] = [];
+  const deletedIds = new Set<string>();
+  for (const item of list) {
+    if (item.op === 'delete') {
+      deletedIds.add(item.id);
+    } else if (item.data) {
+      pendingUpserts.push(item.data);
+    }
+  }
+  return { pendingUpserts, deletedIds };
 }
 
 function getAllowedEmails(memberEmails: string[] = []): string[] {
@@ -321,7 +407,7 @@ function buildInvoiceDoc(inv: InvoiceRecord, ownerUid: string, allowedEmails: st
     paymentTerm: clampStr(inv.paymentTerm, 60),
     status: clampStr(inv.status, 60),
     createdAt: clampStr(inv.createdAt, 60),
-    payload: JSON.parse(JSON.stringify(inv)),
+    payload: sanitizeFirestorePayload(inv),
     serverCreatedAt: existingCreatedAt || serverTimestamp(),
     serverUpdatedAt: serverTimestamp()
   };
@@ -344,7 +430,7 @@ function buildReceiptDoc(rec: ReceiptVoucher, ownerUid: string, allowedEmails: s
     linkedStaffId: clampStr(rec.linkedStaffId, 128),
     branchName: clampStr(rec.branchName, 120),
     channelDestination: clampStr(rec.channelDestination, 120),
-    payload: JSON.parse(JSON.stringify(rec)),
+    payload: sanitizeFirestorePayload(rec),
     serverCreatedAt: existingCreatedAt || serverTimestamp(),
     serverUpdatedAt: serverTimestamp()
   };
@@ -407,7 +493,7 @@ function buildRelationalDoc(
     allowedEmails,
     entityType: collectionName,
     branchId: clampStr(item.branchId || '', 128),
-    payload: JSON.parse(JSON.stringify(item)),
+    payload: sanitizeFirestorePayload(item),
     serverCreatedAt: existingCreatedAt || serverTimestamp(),
     serverUpdatedAt: serverTimestamp()
   };
@@ -436,9 +522,13 @@ export async function syncTypedDoc(
   rawItem: any,
   memberEmails: string[] = []
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified || !rawItem?.id) return;
+  if (!rawItem?.id) return;
   const docId = sanitizeDocId(rawItem.id, collectionName.slice(0, 3));
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    enqueuePendingCloudOp({ op: 'typed', col: collectionName, id: docId, data: rawItem, updatedAt: new Date().toISOString() });
+    return;
+  }
   const path = `workspaces/${WORKSPACE_ID}/${collectionName}`;
   try {
     const meta = await getPreservedMeta(path, docId);
@@ -452,7 +542,9 @@ export async function syncTypedDoc(
     else payload = buildExpenseDoc(rawItem, meta.ownerUid, allowed, meta.serverCreatedAt);
 
     await setDoc(doc(db, path, docId), payload);
+    clearPendingCloudOp(collectionName, docId);
   } catch (err) {
+    enqueuePendingCloudOp({ op: 'typed', col: collectionName, id: docId, data: rawItem, updatedAt: new Date().toISOString() });
     handleFirestoreError(err, OperationType.WRITE, `${path}/${docId}`);
   }
 }
@@ -462,30 +554,69 @@ export async function syncRelationalDoc(
   rawItem: { id: string; branchId?: string },
   memberEmails: string[] = []
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified || !rawItem?.id) return;
+  if (!rawItem?.id) return;
   const docId = sanitizeDocId(rawItem.id, collectionName.slice(0, 3));
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    enqueuePendingCloudOp({ op: 'relational', col: collectionName, id: docId, data: rawItem, updatedAt: new Date().toISOString() });
+    return;
+  }
   const path = `workspaces/${WORKSPACE_ID}/${collectionName}`;
   try {
     const meta = await getPreservedMeta(path, docId);
     const allowed = getAllowedEmails(memberEmails);
     const payload = buildRelationalDoc(collectionName, rawItem, meta.ownerUid, allowed, meta.serverCreatedAt);
     await setDoc(doc(db, path, docId), payload);
+    clearPendingCloudOp(collectionName, docId);
   } catch (err) {
+    enqueuePendingCloudOp({ op: 'relational', col: collectionName, id: docId, data: rawItem, updatedAt: new Date().toISOString() });
     handleFirestoreError(err, OperationType.WRITE, `${path}/${docId}`);
   }
 }
 
 export async function deleteCloudDoc(collectionName: string, rawId: string): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified || !rawId) return;
+  if (!rawId) return;
   const docId = sanitizeDocId(rawId);
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    enqueuePendingCloudOp({ op: 'delete', col: collectionName, id: docId, updatedAt: new Date().toISOString() });
+    return;
+  }
   const path = `workspaces/${WORKSPACE_ID}/${collectionName}/${docId}`;
   try {
     await deleteDoc(doc(db, `workspaces/${WORKSPACE_ID}/${collectionName}`, docId));
+    clearPendingCloudOp(collectionName, docId);
   } catch (err) {
+    enqueuePendingCloudOp({ op: 'delete', col: collectionName, id: docId, updatedAt: new Date().toISOString() });
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+export async function flushPendingCloudOps(): Promise<number> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return 0;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const pending = readPendingCloudOps();
+  if (pending.length === 0) return 0;
+  let flushed = 0;
+  for (const item of pending) {
+    try {
+      if (item.op === 'delete') {
+        await deleteDoc(doc(db, `workspaces/${WORKSPACE_ID}/${item.col}`, item.id));
+        clearPendingCloudOp(item.col, item.id);
+        flushed++;
+      } else if (item.op === 'typed' && item.data) {
+        await syncTypedDoc(item.col as any, item.data);
+        flushed++;
+      } else if (item.op === 'relational' && item.data) {
+        await syncRelationalDoc(item.col as RelationalCollectionName, item.data);
+        flushed++;
+      }
+    } catch {
+      // Keep failed items for the next online flush attempt
+    }
+  }
+  return flushed;
 }
 
 /**
@@ -501,7 +632,28 @@ export async function syncInvoiceRelationalBatch(params: {
   memberEmails?: string[];
 }): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  if (!user || !user.emailVerified || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    enqueuePendingCloudOp({
+      op: 'typed',
+      col: 'invoices',
+      id: sanitizeDocId(params.invoice.id, 'inv'),
+      data: params.invoice,
+      updatedAt: new Date().toISOString()
+    });
+    if (params.updatedTill) {
+      enqueuePendingCloudOp({ op: 'typed', col: 'cashTills', id: sanitizeDocId(params.updatedTill.id, 'till'), data: params.updatedTill, updatedAt: new Date().toISOString() });
+    }
+    if (params.updatedBank) {
+      enqueuePendingCloudOp({ op: 'typed', col: 'bankAccounts', id: sanitizeDocId(params.updatedBank.id, 'bank'), data: params.updatedBank, updatedAt: new Date().toISOString() });
+    }
+    if (params.updatedCustomer) {
+      enqueuePendingCloudOp({ op: 'relational', col: 'customers', id: sanitizeDocId(params.updatedCustomer.id, 'cust'), data: params.updatedCustomer, updatedAt: new Date().toISOString() });
+    }
+    if (params.createdClaim) {
+      enqueuePendingCloudOp({ op: 'relational', col: 'insuranceClaims', id: sanitizeDocId(params.createdClaim.id, 'clm'), data: params.createdClaim, updatedAt: new Date().toISOString() });
+    }
+    return;
+  }
 
   const allowed = getAllowedEmails(params.memberEmails);
   const batch = writeBatch(db);
@@ -509,9 +661,10 @@ export async function syncInvoiceRelationalBatch(params: {
 
   try {
     const invId = sanitizeDocId(params.invoice.id, 'inv');
+    const invMeta = await getPreservedMeta(`${basePath}/invoices`, invId);
     batch.set(
       doc(db, `${basePath}/invoices`, invId),
-      buildInvoiceDoc(params.invoice, user.uid, allowed)
+      buildInvoiceDoc(params.invoice, invMeta.ownerUid, allowed, invMeta.serverCreatedAt)
     );
 
     if (params.updatedTill) {
@@ -554,9 +707,10 @@ export async function syncInvoiceRelationalBatch(params: {
 
     if (params.createdClaim) {
       const claimId = sanitizeDocId(params.createdClaim.id, 'clm');
+      const claimMeta = await getPreservedMeta(`${basePath}/insuranceClaims`, claimId);
       batch.set(
         doc(db, `${basePath}/insuranceClaims`, claimId),
-        buildRelationalDoc('insuranceClaims', params.createdClaim, user.uid, allowed)
+        buildRelationalDoc('insuranceClaims', params.createdClaim, claimMeta.ownerUid, allowed, claimMeta.serverCreatedAt)
       );
     }
 
@@ -619,27 +773,6 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
   const allowed = getAllowedEmails(memberEmails);
   const basePath = `workspaces/${WORKSPACE_ID}`;
 
-  const operations: Array<{ path: string; id: string; data: any }> = [];
-
-  snapshot.branches.forEach((b) =>
-    operations.push({ path: `${basePath}/branches`, id: sanitizeDocId(b.id, 'br'), data: buildBranchDoc(b, user.uid, allowed) })
-  );
-  snapshot.cashTills.forEach((t) =>
-    operations.push({ path: `${basePath}/cashTills`, id: sanitizeDocId(t.id, 'till'), data: buildCashTillDoc(t, user.uid, allowed) })
-  );
-  snapshot.bankAccounts.forEach((b) =>
-    operations.push({ path: `${basePath}/bankAccounts`, id: sanitizeDocId(b.id, 'bank'), data: buildBankAccountDoc(b, user.uid, allowed) })
-  );
-  snapshot.invoices.forEach((i) =>
-    operations.push({ path: `${basePath}/invoices`, id: sanitizeDocId(i.id, 'inv'), data: buildInvoiceDoc(i, user.uid, allowed) })
-  );
-  snapshot.receipts.forEach((r) =>
-    operations.push({ path: `${basePath}/receipts`, id: sanitizeDocId(r.id, 'rec'), data: buildReceiptDoc(r, user.uid, allowed) })
-  );
-  snapshot.expenses.forEach((e) =>
-    operations.push({ path: `${basePath}/expenses`, id: sanitizeDocId(e.id, 'exp'), data: buildExpenseDoc(e, user.uid, allowed) })
-  );
-
   const relPairs: Array<[RelationalCollectionName, Array<{ id: string; branchId?: string }>]> = [
     ['suppliers', snapshot.suppliers],
     ['supplyInvoices', snapshot.supplyInvoices],
@@ -664,13 +797,79 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
     ['documentArchives', snapshot.documentArchives || []]
   ];
 
+  // Fetch existing doc metadata per collection so updates preserve ownerUid & serverCreatedAt per firestore.rules
+  const allColNames = [
+    'branches',
+    'cashTills',
+    'bankAccounts',
+    'invoices',
+    'receipts',
+    'expenses',
+    ...relPairs.map(([c]) => c)
+  ];
+  const existingMetaMap = new Map<string, { ownerUid: string; serverCreatedAt?: Timestamp }>();
+  await Promise.allSettled(
+    allColNames.map(async (colName) => {
+      try {
+        const snap = await getDocs(collection(db, `${basePath}/${colName}`));
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          existingMetaMap.set(`${colName}:${d.id}`, {
+            ownerUid: data.ownerUid || user.uid,
+            serverCreatedAt: data.serverCreatedAt
+          });
+        });
+      } catch {
+        // Ignore read fallback for new/unreadable collections
+      }
+    })
+  );
+
+  const metaFor = (colName: string, docId: string) =>
+    existingMetaMap.get(`${colName}:${docId}`) || { ownerUid: user.uid, serverCreatedAt: undefined };
+
+  const operations: Array<{ path: string; id: string; data: any }> = [];
+
+  snapshot.branches.forEach((b) => {
+    const id = sanitizeDocId(b.id, 'br');
+    const m = metaFor('branches', id);
+    operations.push({ path: `${basePath}/branches`, id, data: buildBranchDoc(b, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+  snapshot.cashTills.forEach((t) => {
+    const id = sanitizeDocId(t.id, 'till');
+    const m = metaFor('cashTills', id);
+    operations.push({ path: `${basePath}/cashTills`, id, data: buildCashTillDoc(t, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+  snapshot.bankAccounts.forEach((b) => {
+    const id = sanitizeDocId(b.id, 'bank');
+    const m = metaFor('bankAccounts', id);
+    operations.push({ path: `${basePath}/bankAccounts`, id, data: buildBankAccountDoc(b, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+  snapshot.invoices.forEach((i) => {
+    const id = sanitizeDocId(i.id, 'inv');
+    const m = metaFor('invoices', id);
+    operations.push({ path: `${basePath}/invoices`, id, data: buildInvoiceDoc(i, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+  snapshot.receipts.forEach((r) => {
+    const id = sanitizeDocId(r.id, 'rec');
+    const m = metaFor('receipts', id);
+    operations.push({ path: `${basePath}/receipts`, id, data: buildReceiptDoc(r, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+  snapshot.expenses.forEach((e) => {
+    const id = sanitizeDocId(e.id, 'exp');
+    const m = metaFor('expenses', id);
+    operations.push({ path: `${basePath}/expenses`, id, data: buildExpenseDoc(e, m.ownerUid, allowed, m.serverCreatedAt) });
+  });
+
   for (const [col, items] of relPairs) {
     items.forEach((item) => {
       if (!item?.id) return;
+      const id = sanitizeDocId(item.id, col.slice(0, 3));
+      const m = metaFor(col, id);
       operations.push({
         path: `${basePath}/${col}`,
-        id: sanitizeDocId(item.id, col.slice(0, 3)),
-        data: buildRelationalDoc(col, item, user.uid, allowed)
+        id,
+        data: buildRelationalDoc(col, item, m.ownerUid, allowed, m.serverCreatedAt)
       });
     });
   }
@@ -685,6 +884,7 @@ export async function pushAllLocalSnapshotToFirestore(snapshot: {
       }
       await batch.commit();
     }
+    writePendingCloudOps([]);
     return operations.length;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, basePath);
@@ -759,8 +959,9 @@ export function startFirestoreRealtimeSync(callbacks: WorkspaceListenersCallback
     }
 
     callbacks.onSyncStateChange('connecting');
-    // Non-blocking connection verification in background so listeners & UI never stall
+    // Non-blocking connection verification and pending offline cloud flush in background
     void testFirestoreConnection();
+    void flushPendingCloudOps();
 
     const basePath = `workspaces/${WORKSPACE_ID}`;
 

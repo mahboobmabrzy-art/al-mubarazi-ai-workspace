@@ -66,6 +66,7 @@ interface StaffAttendanceAdvancesViewProps {
   onTriggerAuditAlert?: (alert: AuditAlert) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewProps> = ({
@@ -88,7 +89,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   onSettleAdvanceFull,
   onTriggerAuditAlert,
   onShowToast,
-  onNavigateToSettings
+  onNavigateToSettings,
+  onDirtyChange
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -259,15 +261,11 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       commissionValue: sCommissionPercentage
     };
     onUpdateStaff(updated);
-    onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name}`, 'success');
-    setEditingStaff(null);
-
-    setSName('');
-    setSPhone('');
-    setSEmail('');
+    setEditingStaff(updated);
+    onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
   };
 
-  // Handle Save Staff Permissions
+  // Handle Save Staff Permissions (keep modal open until user closes explicitly)
   const handleSaveStaffPermissions = (updatedPerms: SalesStaffPermissions) => {
     if (!permissionsTargetStaff) return;
     const updated: StaffMember = {
@@ -275,8 +273,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       permissions: updatedPerms
     };
     onUpdateStaff(updated);
-    onShowToast(`تم تحديث صلاحيات الموظف (${permissionsTargetStaff.name}) بنجاح`, 'success');
-    setShowPermissionsModal(false);
+    setPermissionsTargetStaff(updated);
+    onShowToast(`تم الحفظ بنجاح — صلاحيات الموظف (${permissionsTargetStaff.name})`, 'success');
   };
 
   // Handle Create Advance
@@ -327,15 +325,73 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       onTriggerAuditAlert(alert);
     }
 
-    onShowToast(`تم تسجيل ${advType} بمبلغ ${advAmount.toLocaleString()} ر.ي من ${till.name}`, 'success');
-    setShowAddAdvanceModal(false);
+    onShowToast(`تم تسجيل ${advType} بمبلغ ${advAmount.toLocaleString()} ر.ي من ${till.name} — يمكنك تسجيل سلفة أخرى أو الإغلاق بزر ×`, 'success');
     setAdvAmount(0);
     setAdvMonthlyDeduction(0);
     setAdvNotes('');
     setAdvForceApproved(false);
   };
 
-  // Handle Direct Manual Attendance Update for any field
+  // Draft Form State for Attendance (NO Auto-Save onChange; persisted only on explicit Save click)
+  const [draftAttendanceMap, setDraftAttendanceMap] = useState<
+    Record<string, Partial<StaffAttendanceRecord>>
+  >({});
+  const [pendingAttendanceGuardAction, setPendingAttendanceGuardAction] = useState<
+    null | { label: string; run: () => void }
+  >(null);
+
+  const pendingDraftKeysForSelectedDate = useMemo(
+    () =>
+      Object.keys(draftAttendanceMap).filter((k) =>
+        k.startsWith(`${attSelectedDate}::`)
+      ),
+    [draftAttendanceMap, attSelectedDate]
+  );
+  const hasPendingAttendanceDrafts = Object.keys(draftAttendanceMap).length > 0;
+
+  useEffect(() => {
+    onDirtyChange?.(hasPendingAttendanceDrafts);
+  }, [hasPendingAttendanceDrafts, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  const requestSwitchAttendanceTab = (
+    nextTab: 'staff_list' | 'attendance' | 'advances' | 'performance'
+  ) => {
+    if (nextTab === activeTab) return;
+    if (hasPendingAttendanceDrafts) {
+      setPendingAttendanceGuardAction({
+        label: 'الانتقال إلى تبويب آخر',
+        run: () => {
+          setDraftAttendanceMap({});
+          setActiveTab(nextTab);
+        }
+      });
+      return;
+    }
+    setActiveTab(nextTab);
+  };
+
+  const requestChangeAttendanceDate = (nextDate: string) => {
+    if (!nextDate || nextDate === attSelectedDate) return;
+    if (hasPendingAttendanceDrafts) {
+      setPendingAttendanceGuardAction({
+        label: `تغيير تاريخ السجل إلى ${nextDate}`,
+        run: () => {
+          setDraftAttendanceMap({});
+          setAttSelectedDate(nextDate);
+        }
+      });
+      return;
+    }
+    setAttSelectedDate(nextDate);
+  };
+
+  // Stage Attendance Changes Locally in Draft State (NO auto-save)
   const handleDirectAttendanceUpdate = (
     staffItem: StaffMember,
     updates: {
@@ -345,49 +401,83 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       notes?: string;
     }
   ) => {
-    const existing = attendance.find(
-      (a) => a.staffId === staffItem.id && a.date === attSelectedDate
-    );
-
-    if (existing) {
-      const updated: StaffAttendanceRecord = {
-        ...existing,
+    const key = `${attSelectedDate}::${staffItem.id}`;
+    setDraftAttendanceMap((prev) => ({
+      ...prev,
+      [key]: {
+        ...(prev[key] || {}),
         ...updates
-      };
-      onUpdateAttendance(updated);
-    } else {
-      const newRec: StaffAttendanceRecord = {
-        id: `att-${Date.now()}-${staffItem.id}`,
-        staffId: staffItem.id,
-        staffName: staffItem.name,
-        branchId: staffItem.branchId,
-        branchName: staffItem.branchName,
-        date: attSelectedDate,
-        shift: staffItem.shift,
-        status: updates.status || 'حاضر',
-        checkInTime: updates.checkInTime || (updates.status === 'غائب' ? undefined : '09:00 ص'),
-        checkOutTime: updates.checkOutTime || (updates.status === 'غائب' ? undefined : '08:30 م'),
-        notes: updates.notes
-      };
-      onAddAttendance(newRec);
-    }
+      }
+    }));
   };
 
-  // Quick Attendance Status Toggle
+  // Quick Attendance Status Toggle (Draft only until Save button is clicked)
   const handleQuickStatusChange = (staffItem: StaffMember, status: StaffAttendanceRecord['status']) => {
     handleDirectAttendanceUpdate(staffItem, {
       status,
-      checkInTime: status === 'غائب' ? undefined : '09:00 ص',
-      checkOutTime: status === 'غائب' ? undefined : '08:30 م'
+      checkInTime: status === 'غائب' ? '' : '09:00 ص',
+      checkOutTime: status === 'غائب' ? '' : '08:30 م'
     });
-    onShowToast(`تم تسجيل حالة (${status}) للموظف: ${staffItem.name}`, 'info');
   };
 
-  // Bulk Confirm / Save all attendance records for the selected date
+  // Explicit Manual Save for Modified Attendance Drafts
+  const handleSaveAttendanceDrafts = () => {
+    const entries = Object.entries(draftAttendanceMap);
+    if (entries.length === 0) {
+      onShowToast('لا توجد تعديلات جديدة بانتظار الحفظ', 'info');
+      return;
+    }
+
+    entries.forEach(([key, draft]) => {
+      const [datePart, staffId] = key.split('::');
+      const staffItem = staff.find((s) => s.id === staffId);
+      if (!staffItem) return;
+      const existing = attendance.find(
+        (a) => a.staffId === staffId && a.date === datePart
+      );
+
+      if (existing) {
+        onUpdateAttendance({
+          ...existing,
+          ...draft
+        });
+      } else {
+        const nextStatus = draft.status || 'حاضر';
+        onAddAttendance({
+          id: `att-${Date.now()}-${staffId}`,
+          staffId: staffItem.id,
+          staffName: staffItem.name,
+          branchId: staffItem.branchId,
+          branchName: staffItem.branchName,
+          date: datePart,
+          shift: staffItem.shift,
+          status: nextStatus,
+          checkInTime:
+            nextStatus === 'غائب' ? undefined : draft.checkInTime || '09:00 ص',
+          checkOutTime:
+            nextStatus === 'غائب' ? undefined : draft.checkOutTime || '08:30 م',
+          notes: draft.notes
+        });
+      }
+    });
+
+    setDraftAttendanceMap({});
+    setPendingAttendanceGuardAction(null);
+    onShowToast('تم الحفظ بنجاح', 'success');
+  };
+
+  // Bulk Confirm / Save all attendance records for the selected date (commits drafts + defaults)
   const handleBulkConfirmAttendance = () => {
     staff.forEach((s) => {
-      const exists = attendance.some((a) => a.staffId === s.id && a.date === attSelectedDate);
-      if (!exists) {
+      const key = `${attSelectedDate}::${s.id}`;
+      const draft = draftAttendanceMap[key];
+      const existing = attendance.find((a) => a.staffId === s.id && a.date === attSelectedDate);
+      if (existing) {
+        if (draft) {
+          onUpdateAttendance({ ...existing, ...draft });
+        }
+      } else {
+        const nextStatus = draft?.status || 'حاضر';
         onAddAttendance({
           id: `att-${Date.now()}-${s.id}`,
           staffId: s.id,
@@ -396,13 +486,16 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           branchName: s.branchName,
           date: attSelectedDate,
           shift: s.shift,
-          status: 'حاضر',
-          checkInTime: '09:00 ص',
-          checkOutTime: '08:30 م'
+          status: nextStatus,
+          checkInTime: nextStatus === 'غائب' ? undefined : draft?.checkInTime || '09:00 ص',
+          checkOutTime: nextStatus === 'غائب' ? undefined : draft?.checkOutTime || '08:30 م',
+          notes: draft?.notes
         });
       }
     });
-    onShowToast(`تم تثبيت واعتماد سجل الحضور لكافة الكادر بتاريخ ${attSelectedDate} بنجاح 💾`, 'success');
+    setDraftAttendanceMap({});
+    setPendingAttendanceGuardAction(null);
+    onShowToast(`تم الحفظ بنجاح — اعتماد سجل الحضور لتاريخ ${attSelectedDate} 💾`, 'success');
   };
 
   // Export Daily Attendance to Google Sheets
@@ -443,20 +536,24 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
   const selectedDateAttendance = displayedStaff.map((s) => {
     const record = attendance.find((a) => a.staffId === s.id && a.date === attSelectedDate);
+    const key = `${attSelectedDate}::${s.id}`;
+    const draft = draftAttendanceMap[key];
+    const baseRecord = record || {
+      id: `temp-${s.id}`,
+      staffId: s.id,
+      staffName: s.name,
+      branchId: s.branchId,
+      branchName: s.branchName,
+      date: attSelectedDate,
+      shift: s.shift,
+      status: 'حاضر' as const,
+      checkInTime: '09:00 ص',
+      checkOutTime: '08:30 م'
+    };
     return {
       staff: s,
-      record: record || {
-        id: `temp-${s.id}`,
-        staffId: s.id,
-        staffName: s.name,
-        branchId: s.branchId,
-        branchName: s.branchName,
-        date: attSelectedDate,
-        shift: s.shift,
-        status: 'حاضر' as const,
-        checkInTime: '09:00 ص',
-        checkOutTime: '08:30 م'
-      }
+      hasDraft: !!draft,
+      record: draft ? { ...baseRecord, ...draft } : baseRecord
     };
   });
 
@@ -568,13 +665,13 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Top Segmented Tabs */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
         <div className={`grid ${isAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1'} gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto`}>
           {isAdmin && (
             <button
-              onClick={() => setActiveTab('attendance')}
+              onClick={() => requestSwitchAttendanceTab('attendance')}
               className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
                 activeTab === 'attendance'
                   ? 'bg-emerald-600 text-white shadow-md'
@@ -587,7 +684,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
           {isAdmin && (
             <button
-              onClick={() => setActiveTab('performance')}
+              onClick={() => requestSwitchAttendanceTab('performance')}
               className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
                 activeTab === 'performance'
                   ? 'bg-indigo-600 text-white shadow-md'
@@ -599,7 +696,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           )}
 
           <button
-            onClick={() => setActiveTab('advances')}
+            onClick={() => requestSwitchAttendanceTab('advances')}
             className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
               activeTab === 'advances'
                 ? 'bg-amber-600 text-white shadow-md'
@@ -615,7 +712,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
           {isAdmin && (
             <button
-              onClick={() => setActiveTab('staff_list')}
+              onClick={() => requestSwitchAttendanceTab('staff_list')}
               className={`py-2 px-3 rounded-xl transition cursor-pointer text-center ${
                 activeTab === 'staff_list'
                   ? 'bg-sky-600 text-white shadow-md'
@@ -668,10 +765,39 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         </div>
       </div>
 
+      {/* Unsaved Attendance Guard Banner */}
+      {pendingAttendanceGuardAction && (
+        <div className="bg-amber-950/90 border border-amber-500/50 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shadow-lg">
+          <span className="font-bold text-amber-200">
+            ⚠️ يوجد ({Object.keys(draftAttendanceMap).length}) تعديلات حضور غير محفوظة قبل {pendingAttendanceGuardAction.label}. هل تريد تجاهلها؟
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPendingAttendanceGuardAction(null)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+            >
+              ↩️ البقاء للحفظ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const act = pendingAttendanceGuardAction.run;
+                setPendingAttendanceGuardAction(null);
+                act();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+            >
+              🗑️ تجاهل والانتقال
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. Tab: Daily Attendance & Shifts Tracking (Admin Only) */}
       {isAdmin && activeTab === 'attendance' && (
         <div className="space-y-4">
-          {/* Header Controls: Attendance Date & Branch Filter & Bulk Sync */}
+          {/* Header Controls: Attendance Date & Branch Filter & Manual Save */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-md">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-1.5">
@@ -679,7 +805,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                 <input
                   type="date"
                   value={attSelectedDate}
-                  onChange={(e) => setAttSelectedDate(e.target.value)}
+                  onChange={(e) => requestChangeAttendanceDate(e.target.value)}
                   className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500 font-bold"
                 />
               </div>
@@ -704,12 +830,32 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
+                onClick={handleSaveAttendanceDrafts}
+                disabled={!hasPendingAttendanceDrafts}
+                className={`py-1.5 px-3.5 font-black rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-md ${
+                  hasPendingAttendanceDrafts
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 ring-2 ring-amber-300/60'
+                    : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                }`}
+                title="حفظ تعديلات الحضور المسجلة يدوياً في قاعدة البيانات"
+              >
+                <span>💾</span>
+                <span>
+                  حفظ التغييرات
+                  {pendingDraftKeysForSelectedDate.length > 0
+                    ? ` (${pendingDraftKeysForSelectedDate.length})`
+                    : ''}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleBulkConfirmAttendance}
                 className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-md"
                 title="تثبيت واعتماد حضور كافة الموظفين في هذا اليوم دفعة واحدة"
               >
-                <span>💾</span>
-                <span>تثبيت حضور اليوم للجميع</span>
+                <span>✅</span>
+                <span>اعتماد حضور اليوم للجميع</span>
               </button>
 
               <button
@@ -777,15 +923,15 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
           </div>
 
-          {/* Attendance Direct Manual Entry Table */}
+          {/* Attendance Direct Manual Entry Table (Draft Mode — Manual Save Only) */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
-            <div className="p-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between text-xs">
+            <div className="p-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between text-xs gap-2 flex-wrap">
               <span className="font-bold text-slate-300 flex items-center gap-1.5">
                 <span>✍️</span>
-                <span>سجل الإدخال اليدوي المباشر للحضور والغياب (تحديث فوري دون تأخير):</span>
+                <span>سجل الإدخال اليدوي للحضور (يُحفظ يدوياً عبر زر حفظ التغييرات):</span>
               </span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {attSelectedDate}
+                {attSelectedDate} {hasPendingAttendanceDrafts ? '· ⚠️ بانتظار الحفظ' : ''}
               </span>
             </div>
 
@@ -802,10 +948,22 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {selectedDateAttendance.map(({ staff: s, record }) => (
-                    <tr key={s.id} className="hover:bg-slate-800/30 transition">
+                  {selectedDateAttendance.map(({ staff: s, record, hasDraft }) => (
+                    <tr
+                      key={s.id}
+                      className={`hover:bg-slate-800/30 transition ${
+                        hasDraft ? 'bg-amber-950/20' : ''
+                      }`}
+                    >
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-bold text-white text-xs">{s.name}</div>
+                        <div className="font-bold text-white text-xs flex items-center gap-1.5">
+                          <span>{s.name}</span>
+                          {hasDraft && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                              معدّل
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[10px] text-sky-400">{s.profession || s.roleLabel}</div>
                       </td>
                       <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap text-[11px]">{s.branchName}</td>
@@ -1447,6 +1605,20 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         onClose={() => setEditingStaff(null)}
         title="تعديل بيانات الموظف"
         maxWidth="md"
+        hasUnsavedChanges={
+          !!editingStaff &&
+          (sName !== editingStaff.name ||
+            sBranchId !== editingStaff.branchId ||
+            sPhone !== editingStaff.phone ||
+            sBaseSalary !== (editingStaff.baseSalaryYER || editingStaff.salaryYER) ||
+            sCommissionPercentage !==
+              (editingStaff.commissionPercentage ??
+                (editingStaff.commissionType === 'percentage'
+                  ? editingStaff.commissionValue
+                  : 5) ??
+                5) ||
+            sMaxLimit !== editingStaff.maxAdvanceLimitYER)
+        }
       >
         <form onSubmit={handleSaveStaff} className="space-y-3.5 text-right text-xs">
           {/* 1. Basic Staff Data Fields */}
@@ -1659,6 +1831,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
         subtitle="حصر السلف المدرسية، الشخصية، ومسحوبات الشركاء مع الخصم الآلي من الراتب أو الحساب"
         icon={<Wallet className="w-5 h-5 text-amber-400" />}
         maxWidth="md"
+        hasUnsavedChanges={advAmount > 0 || advMonthlyDeduction > 0 || advNotes.trim().length > 0}
       >
         <form onSubmit={handleCreateAdvance} className="space-y-3.5 text-right text-xs">
           <div>

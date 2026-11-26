@@ -223,13 +223,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       description: gDescription.trim()
     };
     if (onUpdateCustomerGroup) onUpdateCustomerGroup(updated);
-    onShowToast(`تم تحديث مجموعة العملاء: ${updated.name}`, 'success');
-    setEditingGroup(null);
-
-    setGName('');
-    setGDiscount(0);
-    setGBranchId('all');
-    setGDescription('');
+    setEditingGroup(updated);
+    onShowToast(`تم تحديث مجموعة العملاء: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
   };
 
   const handleSaveExpenseCategory = (e: React.FormEvent) => {
@@ -242,11 +237,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       description: catDesc.trim() || undefined
     };
     if (onUpdateExpenseCategory) onUpdateExpenseCategory(updated);
-    onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name}`, 'success');
-    setEditingExpenseCat(null);
-
-    setCatName('');
-    setCatDesc('');
+    setEditingExpenseCat(updated);
+    onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
   };
 
   // Open Edit Branch
@@ -275,14 +267,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       isMain: bIsMain
     };
     onUpdateBranch(updated);
-    onShowToast(`تم تحديث بيانات الفرع: ${updated.name}`, 'success');
-    setEditingBranch(null);
-
-    setBName('');
-    setBCode('');
-    setBAddress('');
-    setBPhone('');
-    setBIsMain(false);
+    setEditingBranch(updated);
+    onShowToast(`تم تحديث بيانات الفرع: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
   };
 
   const buildCurrencyPayload = (
@@ -343,16 +329,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       ...payload
     };
     onUpdateCashTill(updated);
-    setEditingTill(null);
-
-    setTName('');
-    setTCustodian('');
-    setTCurrency('YER');
-    setTBalance(0);
-    setTUseSplit(false);
-    setTBalYER(0);
-    setTBalSAR(0);
-    setTBalUSD(0);
+    setEditingTill(updated);
   };
 
   // Perform Till Audit & Check Variance
@@ -378,8 +355,6 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       }
     }
 
-    setAuditingTill(null);
-    setActualTillCash(0);
     setAuditNote('');
   };
 
@@ -397,16 +372,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       ...payload
     };
     onUpdateBankAccount(updated);
-    setEditingBank(null);
-
-    setBankName('');
-    setBankAccNum('');
-    setBankCurrency('YER');
-    setBankBalance(0);
-    setBankUseSplit(false);
-    setBankBalYER(0);
-    setBankBalSAR(0);
-    setBankBalUSD(0);
+    setEditingBank(updated);
   };
 
   // Add Manual Bank Deposit
@@ -446,8 +412,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         recordedBy: currentUserRole === 'admin' ? 'المدير / المحاسب' : 'موظف الفرع'
       });
     }
-    onShowToast(`تم تسجيل إشعار الإيداع للعميل ${newDep.depositorName} بانتظار التأكيد والمطابقة`, 'info');
-    setShowAddDepositModal(false);
+    onShowToast(`تم تسجيل إشعار الإيداع للعميل ${newDep.depositorName} بانتظار التأكيد والمطابقة — يمكنك إضافة إيداع آخر أو الإغلاق بزر ×`, 'info');
     setDepositorName('');
     setDepositAmount(0);
     setDepositRef('');
@@ -468,12 +433,12 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Top Segmented Navigation (Horizontal Scroll on Mobile) */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
         <div
-          className="flex items-center gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0"
-          style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="flex items-center gap-1.5 sm:gap-2 text-xs font-bold w-full sm:w-auto overflow-auto scrollbar-none pb-1 sm:pb-0"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           <button
             onClick={() => setActiveTab('branches')}
@@ -1163,6 +1128,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       <Modal
         isOpen={!!editingBranch}
         onClose={() => setEditingBranch(null)}
+        hasUnsavedChanges={
+          editingBranch
+            ? bName !== editingBranch.name ||
+              bCode !== editingBranch.code ||
+              bCity !== editingBranch.city ||
+              bAddress !== editingBranch.address ||
+              bPhone !== editingBranch.phone ||
+              bIsMain !== !!editingBranch.isMain
+            : false
+        }
         title="تعديل بيانات الفرع"
         maxWidth="sm"
       >
@@ -1261,6 +1236,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         onClose={() => {
           setEditingTill(null);
         }}
+        hasUnsavedChanges={
+          editingTill
+            ? tName !== editingTill.name ||
+              tBranchId !== editingTill.branchId ||
+              tCustodian !== (editingTill.custodianName || '')
+            : false
+        }
         title="تعديل الصندوق النقدي"
         maxWidth="sm"
       >
@@ -1408,6 +1390,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       <Modal
         isOpen={!!auditingTill}
         onClose={() => setAuditingTill(null)}
+        hasUnsavedChanges={
+          auditingTill
+            ? actualTillCash !== auditingTill.currentBalanceYER || Boolean(auditNote.trim())
+            : false
+        }
         title="جرد الصندوق الفعلي وفحص الفارق"
         subtitle={auditingTill ? `مطابقة عهدة: ${auditingTill.name} (${auditingTill.branchName})` : ''}
         maxWidth="sm"
@@ -1481,6 +1468,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         onClose={() => {
           setEditingBank(null);
         }}
+        hasUnsavedChanges={
+          editingBank
+            ? bankName !== editingBank.bankName ||
+              bankAccNum !== editingBank.accountNumber ||
+              bankHolder !== editingBank.accountHolder
+            : false
+        }
         title="تعديل الحساب المصرفي"
         maxWidth="sm"
       >
@@ -1624,6 +1618,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       <Modal
         isOpen={showAddDepositModal}
         onClose={() => setShowAddDepositModal(false)}
+        hasUnsavedChanges={Boolean(
+          depositorName.trim() ||
+            depositAmount > 0 ||
+            depositRef.trim() ||
+            depositInvoiceNum.trim() ||
+            depositNotes.trim() ||
+            depositAttachmentImage
+        )}
         title="تسجيل إشعار إيداع بنكي للمطابقة"
         subtitle="إدخال بيانات الحوالة المصرفية من كشف الحساب لمطابقتها مع مبيعات المركز"
         maxWidth="sm"
@@ -1749,6 +1751,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         onClose={() => {
           setEditingGroup(null);
         }}
+        hasUnsavedChanges={
+          editingGroup
+            ? gName !== editingGroup.name ||
+              gDiscount !== (editingGroup.discountPercentage || 0) ||
+              gBranchId !== (editingGroup.branchId || 'all') ||
+              gDescription !== (editingGroup.description || '')
+            : false
+        }
         title="تعديل مجموعة العملاء"
         subtitle="تظهر التعديلات تلقائياً في جميع القوائم المنسدلة وشاشات الفواتير"
         maxWidth="sm"
@@ -1883,6 +1893,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       <Modal
         isOpen={!!editingExpenseCat}
         onClose={() => setEditingExpenseCat(null)}
+        hasUnsavedChanges={
+          editingExpenseCat
+            ? catName !== editingExpenseCat.name || catDesc !== (editingExpenseCat.description || '')
+            : false
+        }
         title="تعديل تصنيف المصروفات"
         subtitle="إدارة وتعديل بيانات بند المصروف"
         maxWidth="sm"

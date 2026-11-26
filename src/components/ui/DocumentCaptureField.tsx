@@ -146,7 +146,7 @@ export const DocumentCaptureField: React.FC<DocumentCaptureFieldProps> = ({
       {showZoomModal && imageUrl && (
         <div
           className="fixed inset-0 z-[80] bg-slate-950/95 flex flex-col"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
           onClick={() => setShowZoomModal(false)}
           role="dialog"
           aria-modal="true"

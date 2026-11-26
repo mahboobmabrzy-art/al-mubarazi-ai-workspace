@@ -17,7 +17,8 @@
     <meta property="og:description" content="النظام المحاسبي المركزي الموحد لمبيعات النظارات والسماعات وإدارة الفروع والصناديق النقدية - 733367588 / 770375650" />
     <meta property="og:type" content="website" />
 
-    <!-- PWA Icons -->
+    <!-- PWA Manifest & Icons -->
+    <link rel="manifest" href="/manifest.json" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
@@ -35,11 +36,22 @@
     </noscript>
 
     <style>
-      html, body {
+      html {
         background-color: #020617;
         color: #f8fafc;
         margin: 0;
         padding: 0;
+        overflow-x: clip;
+        overflow-y: auto;
+        touch-action: auto;
+      }
+      body {
+        background-color: #020617;
+        color: #f8fafc;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+        touch-action: auto;
       }
       #sada-boot-overlay {
         position: fixed;
@@ -120,31 +132,6 @@
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
-        }
-
-        // Silently purge any stale Service Workers and CacheStorage entries AFTER page load so boot is never blocked
-        function scheduleStaleServiceWorkerPurge() {
-          setTimeout(async function () {
-            try {
-              if ('serviceWorker' in navigator) {
-                var regs = await navigator.serviceWorker.getRegistrations();
-                if (regs && regs.length > 0) {
-                  await Promise.all(regs.map(function (r) { return r.unregister().catch(function () { return false; }); }));
-                }
-              }
-              if ('caches' in window) {
-                var keys = await window.caches.keys();
-                if (keys && keys.length > 0) {
-                  await Promise.all(keys.map(function (k) { return window.caches.delete(k).catch(function () { return false; }); }));
-                }
-              }
-            } catch (e) {}
-          }, 2500);
-        }
-        if (document.readyState === 'complete') {
-          scheduleStaleServiceWorkerPurge();
-        } else {
-          window.addEventListener('load', scheduleStaleServiceWorkerPurge, { once: true });
         }
 
         window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {

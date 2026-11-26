@@ -195,7 +195,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const currentMeta = tabTitles[currentTab];
 
   return (
-    <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 select-none space-y-2 shadow-lg">
+    <header className="relative md:sticky md:top-0 z-30 bg-slate-900/95 md:backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 space-y-2 shadow-lg">
       {/* Row 1: Brand, Title, Desktop Search & Key Compact Controls */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -245,16 +245,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           />
         </div>
 
-        {/* Always-visible right-edge quick status + Backup + Primary CTA */}
+        {/* Always-visible end-edge quick status & action icons (uniform across all tabs) */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-1">
           {isAdmin && onOpenBackupModal && (
             <button
               type="button"
               onClick={onOpenBackupModal}
               title="تصدير أو استعادة النسخة الاحتياطية الكاملة (JSON)"
-              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] sm:text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95"
+              className="h-9 min-w-[36px] px-2 sm:px-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 transition shrink-0 cursor-pointer active:scale-95"
             >
-              <span>💾</span>
+              <span className="leading-none">💾</span>
               <span className="hidden sm:inline">نسخ احتياطي</span>
             </button>
           )}
@@ -270,14 +270,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   ? 'الإشعارات والتنبيهات الرقابية'
                   : 'إشعارات وتذكيرات الفرع'
               }
-              className={`px-2 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition shrink-0 cursor-pointer active:scale-95 ${
+              className={`h-9 min-w-[36px] px-2 sm:px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition shrink-0 cursor-pointer active:scale-95 ${
                 alertsCount > 0
                   ? 'border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
                   : 'border-slate-800 bg-slate-950/90 hover:border-amber-500/40 hover:bg-slate-900 text-slate-200'
               }`}
               aria-label="عرض قائمة الإشعارات"
             >
-              <span>🔔</span>
+              <span className="leading-none">🔔</span>
               {alertsCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-100 font-mono text-[10px] font-bold leading-tight">
                   {alertsCount}
@@ -295,7 +295,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
                   : 'انقر لإدارة التصدير والمزامنة السحابية'
               }
-              className={`hidden sm:flex px-2 py-1.5 rounded-xl border text-[10px] font-bold items-center gap-1 transition shrink-0 cursor-pointer ${
+              className={`hidden sm:flex h-9 px-2.5 rounded-xl border text-[10px] font-bold items-center justify-center gap-1 transition shrink-0 cursor-pointer ${
                 cloudSyncState === 'synced'
                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                   : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
@@ -303,7 +303,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   : 'bg-slate-950 border-slate-800 text-slate-300'
               }`}
             >
-              <span>{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '🖥️'}</span>
+              <span className="leading-none">{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '🖥️'}</span>
               <span className="hidden sm:inline">
                 {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
               </span>
@@ -312,7 +312,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
           <div
             title={isOnline ? 'النظام متصل بالإنترنت' : 'وضع غير متصل (أوفلاين)'}
-            className={`p-1.5 rounded-xl border text-[11px] flex items-center gap-1 transition shrink-0 ${
+            className={`h-9 min-w-[36px] px-2 rounded-xl border text-[11px] flex items-center justify-center gap-1 transition shrink-0 ${
               isOnline
                 ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
                 : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
@@ -325,7 +325,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="py-1.5 px-2.5 sm:px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs flex items-center gap-1 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+              className="hidden md:flex h-9 px-3 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs items-center justify-center gap-1 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>{primaryActionLabel}</span>

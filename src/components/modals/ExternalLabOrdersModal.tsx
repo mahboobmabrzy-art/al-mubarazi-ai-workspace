@@ -65,6 +65,10 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<ExternalLabOrder | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [draftLabStatusMap, setDraftLabStatusMap] = useState<Record<string, LabOrderStatus>>({});
+  const [statusSavedToast, setStatusSavedToast] = useState<string | null>(null);
+  const [pendingCloseConfirm, setPendingCloseConfirm] = useState(false);
+  const [pendingTabSwitch, setPendingTabSwitch] = useState<'list' | 'new' | null>(null);
 
   const labSuppliers = useMemo(() => {
     const fromSettings = suppliers
@@ -245,8 +249,8 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
     };
 
     onSaveOrder(newOrder);
-    setActiveTab('list');
     resetForm();
+    setStatusSavedToast(`✅ تم حفظ وإصدار أمر المعمل (${orderNum}) بنجاح — يمكنك متابعة الإدخال أو الضغط على ← رجوع / ×`);
   };
 
   const resetForm = () => {
@@ -296,12 +300,38 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
     window.open(url, '_blank');
   };
 
+  const isNewFormDirty =
+    activeTab === 'new' &&
+    Boolean(patientName.trim() || patientPhone.trim() || customLensType.trim() || notes.trim());
+  const hasPendingStatusDrafts = Object.keys(draftLabStatusMap).length > 0;
+  const hasUnsavedChanges = isNewFormDirty || hasPendingStatusDrafts;
+
+  const handleAttemptClose = () => {
+    if (hasUnsavedChanges) {
+      setPendingCloseConfirm(true);
+      return;
+    }
+    setPendingCloseConfirm(false);
+    setPendingTabSwitch(null);
+    onClose();
+  };
+
+  const handleAttemptTabSwitch = (nextTab: 'list' | 'new') => {
+    if (nextTab === activeTab) return;
+    if (activeTab === 'new' && isNewFormDirty) {
+      setPendingTabSwitch(nextTab);
+      return;
+    }
+    setFormError(null);
+    setActiveTab(nextTab);
+  };
+
   if (!isOpen) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'auto' }}
     >
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
         
@@ -327,10 +357,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
             <button
               type="button"
-              onClick={() => {
-                setFormError(null);
-                setActiveTab(activeTab === 'list' ? 'new' : 'list');
-              }}
+              onClick={() => handleAttemptTabSwitch(activeTab === 'list' ? 'new' : 'list')}
               className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap ${
                 activeTab === 'new'
                   ? 'bg-white text-teal-900 hover:bg-teal-50'
@@ -341,14 +368,14 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleAttemptClose}
               className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap"
             >
               ← رجوع
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleAttemptClose}
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer font-bold text-base shrink-0"
               title="إغلاق (×)"
             >
@@ -357,10 +384,64 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
           </div>
         </div>
 
+        {(pendingCloseConfirm || pendingTabSwitch) && (
+          <div className="shrink-0 bg-amber-50 border-b border-amber-300 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="font-bold text-amber-900 flex items-center gap-2">
+              <span>⚠️</span>
+              <span>يوجد تعديلات أو حالات طلبيات غير محفوظة. هل تريد البقاء للحفظ أم تجاهل التعديلات؟</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingCloseConfirm(false);
+                  setPendingTabSwitch(null);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+              >
+                ↩️ البقاء للحفظ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetTab = pendingTabSwitch;
+                  setPendingCloseConfirm(false);
+                  setPendingTabSwitch(null);
+                  setDraftLabStatusMap({});
+                  if (targetTab) {
+                    resetForm();
+                    setFormError(null);
+                    setActiveTab(targetTab);
+                  } else {
+                    resetForm();
+                    onClose();
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+              >
+                🗑️ تجاهل والخروج
+              </button>
+            </div>
+          </div>
+        )}
+
+        {statusSavedToast && (
+          <div className="shrink-0 bg-emerald-50 border-b border-emerald-300 px-4 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
+            <span>{statusSavedToast}</span>
+            <button
+              type="button"
+              onClick={() => setStatusSavedToast(null)}
+              className="text-emerald-700 hover:text-emerald-900 font-bold px-2 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {/* Modal Body */}
         <div
-          className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6 bg-slate-50"
-          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-50"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {activeTab === 'new' ? (
             /* NEW LAB ORDER FORM */
@@ -664,7 +745,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('list')}
+                  onClick={() => handleAttemptTabSwitch('list')}
                   className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm font-bold transition"
                 >
                   إلغاء والعودة
@@ -810,18 +891,56 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                               {deliveryInfo.label}
                             </span>
 
-                            {/* Status Selector */}
-                            <select
-                              value={order.status}
-                              onChange={(e) => onUpdateStatus(order.id, e.target.value as LabOrderStatus)}
-                              className="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 outline-none"
-                            >
-                              <option value="مرسلة للمعمل الخارجي">1. مرسلة للمعمل الخارجي</option>
-                              <option value="قيد التصنيع والقص بالمعمل">2. قيد التصنيع والقص بالمعمل</option>
-                              <option value="وصلت من المعمل وفحص الجودة">3. وصلت وفحص الجودة</option>
-                              <option value="جاهزة للتسليم للعميل">4. جاهزة للتسليم للعميل</option>
-                              <option value="تم التسليم للعميل">5. تم التسليم للعميل</option>
-                            </select>
+                            {/* Status Selector (Draft + Explicit Save Button) */}
+                            {(() => {
+                              const draftStatus = draftLabStatusMap[order.id] ?? order.status;
+                              const isStatusDirty = draftStatus !== order.status;
+                              return (
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    value={draftStatus}
+                                    onChange={(e) => {
+                                      const nextVal = e.target.value as LabOrderStatus;
+                                      setDraftLabStatusMap((prev) => {
+                                        const next = { ...prev };
+                                        if (nextVal === order.status) {
+                                          delete next[order.id];
+                                        } else {
+                                          next[order.id] = nextVal;
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                    className={`border rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 outline-none ${
+                                      isStatusDirty ? 'bg-amber-50 border-amber-400' : 'bg-slate-100 border-slate-300'
+                                    }`}
+                                  >
+                                    <option value="مرسلة للمعمل الخارجي">1. مرسلة للمعمل الخارجي</option>
+                                    <option value="قيد التصنيع والقص بالمعمل">2. قيد التصنيع والقص بالمعمل</option>
+                                    <option value="وصلت من المعمل وفحص الجودة">3. وصلت وفحص الجودة</option>
+                                    <option value="جاهزة للتسليم للعميل">4. جاهزة للتسليم للعميل</option>
+                                    <option value="تم التسليم للعميل">5. تم التسليم للعميل</option>
+                                  </select>
+                                  {isStatusDirty && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdateStatus(order.id, draftStatus);
+                                        setDraftLabStatusMap((prev) => {
+                                          const next = { ...prev };
+                                          delete next[order.id];
+                                          return next;
+                                        });
+                                        setStatusSavedToast(`✅ تم حفظ حالة الطلبية (${order.orderNumber}) بنجاح`);
+                                      }}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs cursor-pointer whitespace-nowrap"
+                                    >
+                                      💾 حفظ
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             <button
                               onClick={() => setSelectedOrderForPrint(order)}
@@ -930,7 +1049,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
       {/* PRINTABLE LAB WORK ORDER MODAL */}
       {selectedOrderForPrint && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4" style={{ touchAction: 'pan-y' }}>
+        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4" style={{ touchAction: 'auto' }}>
           <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
             {/* Pinned Top Bar with ← رجوع and × Buttons */}
             <div className="shrink-0 sticky top-0 z-30 bg-white/95 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200">
@@ -953,7 +1072,7 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                 ×
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6" style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}>
+            <div className="flex-1 overflow-auto p-4 sm:p-6" style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}>
 
             {/* Printable Content */}
             <div id="printable-lab-work-order" className="text-slate-900 border-2 border-slate-800 p-5 rounded-xl space-y-4">

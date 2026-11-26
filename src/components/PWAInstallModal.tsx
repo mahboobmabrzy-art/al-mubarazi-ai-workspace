@@ -37,8 +37,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in"
-      style={{ touchAction: 'pan-y' }}
-      onClick={onClose}
+      style={{ touchAction: 'auto' }}
     >
       <div
         className="w-full max-w-sm bg-slate-900 border border-sky-500/30 rounded-3xl shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden text-right"
@@ -82,8 +81,8 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
 
         {/* Scrollable Body */}
         <div
-          className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-4"
-          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="flex-1 overflow-auto p-4 sm:p-5 space-y-4"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {/* App Identity Preview */}
           <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-950 border border-slate-800">

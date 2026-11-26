@@ -62,6 +62,7 @@ interface ExpensesWorkshopViewProps {
   onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
@@ -82,7 +83,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onDeleteExpense,
   onArchiveDocument,
   onShowToast,
-  onNavigateToSettings
+  onNavigateToSettings,
+  onDirtyChange
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -112,6 +114,20 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   const [quickExpAmount, setQuickExpAmount] = useState('');
   const [quickExpCategory, setQuickExpCategory] = useState(() => expenseCategories[0]?.name || 'إيجار ومرافق المقر');
   const [quickExpAttachment, setQuickExpAttachment] = useState<string | null>(null);
+
+  const isQuickExpenseDirty = Boolean(
+    quickExpTitle.trim() || quickExpAmount.trim() || quickExpAttachment
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(isQuickExpenseDirty);
+  }, [isQuickExpenseDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   // Modals
   const [showAddTicketModal, setShowAddTicketModal] = useState(false);
@@ -257,10 +273,9 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     };
 
     onAddTicket(newTicket);
-    onShowToast(`تم تسجيل أمر الصيانة رقم ${newTicket.ticketNumber} بنجاح`, 'success');
-    setShowAddTicketModal(false);
+    onShowToast(`تم تسجيل أمر الصيانة رقم ${newTicket.ticketNumber} بنجاح — يمكنك المتابعة أو الإغلاق بزر ×`, 'success');
 
-    // Reset Form
+    // Reset Form while keeping modal open
     setCustName('');
     setCustPhone('');
     setIssueDesc('');
@@ -315,10 +330,9 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         recordedBy: newExp.recordedBy
       });
     }
-    onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي`, 'success');
-    setShowAddExpenseModal(false);
+    onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي — يمكنك إضافة مصروف آخر أو الإغلاق بزر ×`, 'success');
 
-    // Reset Form
+    // Reset Form while keeping modal open
     setExpTitle('');
     setExpAmount(5000);
     setExpNotes('');
@@ -326,34 +340,36 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Dual Tab Switcher & Quick Counters (Sales restricted strictly to Daily Operational Expenses) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-lg">
-        <div className={`grid ${!isAdmin ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs font-bold w-full sm:w-auto`}>
+      <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3.5 shadow-xl">
+        <div className={`grid ${!isAdmin ? 'grid-cols-1' : 'grid-cols-2'} gap-2 text-xs font-bold w-full lg:w-auto`}>
           {isAdmin && (
             <button
+              type="button"
               onClick={() => setActiveSubTab('workshop')}
-              className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
+              className={`min-h-[44px] py-2 px-3.5 rounded-2xl transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                 activeSubTab === 'workshop'
-                  ? 'bg-amber-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white bg-slate-950/60'
+                  ? 'bg-gradient-to-r from-amber-600 to-orange-500 text-white shadow-md ring-1 ring-amber-300/40'
+                  : 'text-slate-300 hover:text-white bg-slate-950/70 border border-slate-800'
               }`}
             >
-              <Wrench className="w-4 h-4" />
-              <span>ورشة الصيانة والتجهيز ({tickets.length})</span>
+              <span>🔧</span>
+              <span className="truncate">ورشة الصيانة ({tickets.length})</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('expenses')}
-            className={`py-2 px-4 rounded-xl transition cursor-pointer flex items-center justify-center gap-2 ${
+            className={`min-h-[44px] py-2 px-3.5 rounded-2xl transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
               activeSubTab === 'expenses'
-                ? 'bg-sky-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white bg-slate-950/60'
+                ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md ring-1 ring-sky-300/40'
+                : 'text-slate-300 hover:text-white bg-slate-950/70 border border-slate-800'
             }`}
           >
-            <DollarSign className="w-4 h-4" />
-            <span>
+            <span>💸</span>
+            <span className="truncate">
               {!isAdmin
                 ? `المصروفات النثرية للوردية (${branchScopedExpenses.length})`
                 : `المصروفات التشغيلية (${branchScopedExpenses.length})`}
@@ -361,37 +377,39 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
           {isAdmin && activeSubTab === 'workshop' ? (
             <button
+              type="button"
               onClick={() => setShowAddTicketModal(true)}
-              className="py-2 px-4 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+              className="col-span-2 sm:col-span-1 min-h-[44px] py-2 px-4 bg-gradient-to-r from-amber-600 to-teal-500 hover:from-amber-500 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>➕</span>
               <span>أمر صيانة جديد</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <>
               {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowExportModal(true)}
-                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer active:scale-95"
+                  className="min-h-[44px] py-2 px-3.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                   title="تصدير بيانات المصروفات إلى ملف Excel (CSV)"
                 >
                   <span>📊</span>
                   <span className="hidden sm:inline">تصدير Excel (CSV)</span>
-                  <span className="sm:hidden">تصدير</span>
+                  <span className="sm:hidden">تصدير Excel</span>
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => setShowAddExpenseModal(true)}
-                className="py-2 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer active:scale-95"
+                className={`${isAdmin ? '' : 'col-span-2 sm:col-span-1 '}min-h-[44px] py-2 px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md transition cursor-pointer active:scale-95`}
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>➕</span>
                 <span>تسجيل مصروف جديد</span>
               </button>
-            </div>
+            </>
           )}
         </div>
       </div>
@@ -742,6 +760,13 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       <Modal
         isOpen={showAddTicketModal}
         onClose={() => setShowAddTicketModal(false)}
+        hasUnsavedChanges={Boolean(
+          custName.trim() ||
+            custPhone.trim() ||
+            issueDesc.trim() ||
+            techNotes.trim() ||
+            customItemType.trim()
+        )}
         title="فتح أمر صيانة وتجهيز جديد"
         subtitle={`${center.name} - الورشة الفنية والتجهيز`}
         icon={<Wrench className="w-4 h-4 text-amber-400" />}
@@ -892,6 +917,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       <Modal
         isOpen={showAddExpenseModal}
         onClose={() => setShowAddExpenseModal(false)}
+        hasUnsavedChanges={Boolean(expTitle.trim() || expNotes.trim() || expAttachment)}
         title="تسجيل مصروف تشغيلي جديد"
         subtitle={`${center.name} - النظام المحاسبي الموحد`}
         icon={<DollarSign className="w-4 h-4 text-sky-400" />}

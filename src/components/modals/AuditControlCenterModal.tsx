@@ -123,6 +123,11 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   });
   const [remSeverity, setRemSeverity] = useState<AuditAlert['severity']>('warning');
   const [remKind, setRemKind] = useState<'branch_reminder' | 'accounting_approval'>('branch_reminder');
+  const [draftLabStatusMap, setDraftLabStatusMap] = useState<Record<string, LabOrderStatus>>({});
+
+  const hasUnsavedChanges =
+    Object.keys(draftLabStatusMap).length > 0 ||
+    (showReminderForm && Boolean(remTitle.trim() || remDesc.trim()));
 
   // Strict Branch-Scoped Data
   const scopedAlerts = resolveBranchAlerts(activeBranchId, branches, alerts, isBranchRestricted);
@@ -327,7 +332,11 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        setDraftLabStatusMap({});
+        onClose();
+      }}
+      hasUnsavedChanges={hasUnsavedChanges}
       title={
         isAdmin
           ? 'الآلية الرقابية الذكية وإشعارات الفروع'
@@ -780,21 +789,57 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                       </div>
 
                       <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                        {/* Status progression select */}
-                        {onUpdateLabOrderStatus && (
-                          <select
-                            value={order.status}
-                            onChange={(e) => onUpdateLabOrderStatus(order.id, e.target.value as LabOrderStatus)}
-                            className="bg-slate-900 border border-slate-700 text-white text-xs rounded-lg py-1 px-2 focus:ring-1 focus:ring-sky-500 cursor-pointer"
-                          >
-                            <option value="مرسلة للمعمل الخارجي">مرسلة للمعمل الخارجي</option>
-                            <option value="قيد التصنيع والقص بالمعمل">قيد التصنيع والقص بالمعمل</option>
-                            <option value="وصلت من المعمل وفحص الجودة">وصلت من المعمل وفحص الجودة</option>
-                            <option value="جاهزة للتسليم للعميل">جاهزة للتسليم للعميل</option>
-                            <option value="تم التسليم للعميل">تم التسليم للعميل</option>
-                            <option value="ملغاة">ملغاة</option>
-                          </select>
-                        )}
+                        {/* Status progression select (Draft + Explicit Save) */}
+                        {onUpdateLabOrderStatus && (() => {
+                          const draftStatus = draftLabStatusMap[order.id] ?? order.status;
+                          const isStatusDirty = draftStatus !== order.status;
+                          return (
+                            <div className="flex items-center gap-1">
+                              <select
+                                value={draftStatus}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value as LabOrderStatus;
+                                  setDraftLabStatusMap((prev) => {
+                                    const next = { ...prev };
+                                    if (nextVal === order.status) {
+                                      delete next[order.id];
+                                    } else {
+                                      next[order.id] = nextVal;
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                className={`border text-white text-xs rounded-lg py-1 px-2 focus:ring-1 focus:ring-sky-500 cursor-pointer ${
+                                  isStatusDirty ? 'bg-amber-950/60 border-amber-500' : 'bg-slate-900 border-slate-700'
+                                }`}
+                              >
+                                <option value="مرسلة للمعمل الخارجي">مرسلة للمعمل الخارجي</option>
+                                <option value="قيد التصنيع والقص بالمعمل">قيد التصنيع والقص بالمعمل</option>
+                                <option value="وصلت من المعمل وفحص الجودة">وصلت من المعمل وفحص الجودة</option>
+                                <option value="جاهزة للتسليم للعميل">جاهزة للتسليم للعميل</option>
+                                <option value="تم التسليم للعميل">تم التسليم للعميل</option>
+                                <option value="ملغاة">ملغاة</option>
+                              </select>
+                              {isStatusDirty && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateLabOrderStatus(order.id, draftStatus);
+                                    setDraftLabStatusMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[order.id];
+                                      return next;
+                                    });
+                                    onShowToast('تم حفظ حالة طلبية المعمل بنجاح', 'success');
+                                  }}
+                                  className="py-1 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  💾 حفظ
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Direct WhatsApp button */}
                         <button

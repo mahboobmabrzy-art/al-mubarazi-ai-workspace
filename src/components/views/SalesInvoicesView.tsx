@@ -975,8 +975,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       }
     }
 
-    // Immediately close modal & reset form for the next customer
-    setShowNewInvoiceModal(false);
+    // Keep invoice modal open and reset form for the next customer until user presses ← رجوع or ×
     resetForm();
   };
 
@@ -1016,28 +1015,38 @@ ${itemsText}
   };
 
   return (
-    <div className="space-y-4 pb-28 sm:pb-12 touch-pan-y">
+    <div className="space-y-4 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* قسم المبيعات السريع (نقداً / آجل / تأمين) */}
-      <div className="bg-[#1e293b] p-4 sm:p-5 rounded-2xl border border-[#334155] shadow-xl space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="m-0 text-[#38bdf8] font-black text-sm sm:text-base flex items-center gap-2">
-              <span>⚡</span>
-              <span>إدارة المبيعات السريعة</span>
-            </h3>
-            <span className="text-[11px] text-slate-400 bg-slate-900/60 px-2 py-0.5 rounded-full border border-slate-700/50">
-              فرز فوري بنقرة واحدة
-            </span>
+      <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-950 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-xl space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center text-2xl shadow-inner shrink-0">
+              🧾
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="m-0 text-white font-black text-base sm:text-lg truncate">
+                  إدارة المبيعات السريعة
+                </h3>
+                <span className="bg-sky-500/20 text-sky-300 text-[11px] px-2.5 py-0.5 rounded-full font-bold border border-sky-400/20 shrink-0">
+                  فرز فوري بنقرة واحدة
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
+                نقداً • آجل • عملاء التأمين — إصدار فوري وسندات قبض
+              </p>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
             {quickSalesFilter !== 'all' && (
               <button
                 type="button"
                 onClick={() => setQuickSalesFilter('all')}
-                className="col-span-2 sm:col-span-1 min-h-[40px] text-xs text-slate-300 hover:text-white px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 transition cursor-pointer shrink-0 whitespace-nowrap flex items-center justify-center"
+                className="col-span-2 sm:col-span-1 min-h-[44px] px-3 py-2 text-xs text-slate-200 hover:text-white rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 font-bold transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
               >
-                إلغاء التصفية (عرض الكل)
+                <span>🔄</span>
+                <span>عرض الكل</span>
               </button>
             )}
 
@@ -1046,26 +1055,27 @@ ${itemsText}
               <button
                 type="button"
                 onClick={onOpenReceiptModal}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title="إصدار سند قبض نقدي/بنكي للفرع (اختصار: F4)"
               >
                 <span>💵</span>
-                <span>سند قبض</span>
+                <span className="truncate">سند قبض</span>
               </button>
             )}
 
             {/* WhatsApp Installments Due Center Button (Hidden for sales role) */}
             {canSendWhatsApp && (
               <button
+                type="button"
                 onClick={() => setShowInstallmentsCenterModal(true)}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title="متابعة أقساط العملاء المستحقة وإرسال تذكيرات واتساب فورية"
               >
-                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>⏰</span>
                 <span className="hidden sm:inline">تذكيرات الأقساط</span>
                 <span className="sm:hidden">الأقساط</span>
                 {dueInstallmentsCount > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-rose-500 text-white font-mono text-[10px] flex items-center justify-center font-bold animate-pulse">
+                  <span className="w-5 h-5 rounded-full bg-rose-500 text-white font-mono text-[10px] flex items-center justify-center font-bold animate-pulse shrink-0">
                     {dueInstallmentsCount}
                   </span>
                 )}
@@ -1077,13 +1087,13 @@ ${itemsText}
               <button
                 type="button"
                 onClick={onOpenBranchLabOrders}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/35 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/35 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title="متابعة وإصدار الطلبيات الخارجية للفرع (عدسات المعامل الخارجية)"
               >
                 <span>🧪</span>
-                <span>الطلبيات الخارجية للفروع</span>
+                <span className="truncate">الطلبيات الخارجية</span>
                 {labOrders.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-cyan-500/25 text-cyan-100 border border-cyan-400/40 font-mono text-[10px]">
+                  <span className="px-1.5 py-0.2 rounded-full bg-cyan-500/25 text-cyan-100 border border-cyan-400/40 font-mono text-[10px] shrink-0">
                     {labOrders.length}
                   </span>
                 )}
@@ -1096,7 +1106,7 @@ ${itemsText}
                 id="btn-export-sales-csv"
                 type="button"
                 onClick={() => setShowExportAccountingModal(true)}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title="تصدير بيانات الفواتير والمصروفات إلى ملف Excel (CSV)"
               >
                 <span>📊</span>
@@ -1110,11 +1120,11 @@ ${itemsText}
               id="btn-scan-barcode-toolbar"
               type="button"
               onClick={() => setShowBarcodeScannerModal(true)}
-              className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+              className="min-h-[44px] py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/25 transition cursor-pointer active:scale-95"
               title="مسح باركود المنتج بكاميرا الجوال وجلب بياناته وسعره تلقائياً"
             >
-              <Camera className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
-              <span className="hidden sm:inline">📷 مسح باركود بالكاميرا</span>
+              <span>📷</span>
+              <span className="hidden sm:inline">مسح باركود بالكاميرا</span>
               <span className="sm:hidden">مسح باركود</span>
             </button>
 
@@ -1123,14 +1133,15 @@ ${itemsText}
               <button
                 type="button"
                 onClick={openSalesReturnFlow}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title={
                   isAdmin
                     ? 'إصدار فاتورة مردود مبيعات مستقلة مرتبطة برقم الفاتورة الأصلية'
                     : 'إصدار فاتورة مردود (مقيد — يتطلب رمز اعتماد المدير / المحاسب)'
                 }
               >
-                <span>{isAdmin ? '↩️ فاتورة مردود' : '🔒 مردود (مدير)'}</span>
+                <span>{isAdmin ? '↩️' : '🔒'}</span>
+                <span className="truncate">{isAdmin ? 'فاتورة مردود' : 'مردود (مدير)'}</span>
               </button>
             )}
 
@@ -1139,15 +1150,17 @@ ${itemsText}
               <button
                 type="button"
                 onClick={onOpenDocumentArchive}
-                className="min-h-[42px] py-2 px-2.5 sm:px-3 bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40 font-bold rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] py-2 px-3 bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40 font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
                 title="الأرشيف المصور للفواتير وسندات الإيداع"
               >
-                <span>🗄️ الأرشيف ({documentArchivesCount})</span>
+                <span>🗄️</span>
+                <span className="truncate">الأرشيف ({documentArchivesCount})</span>
               </button>
             )}
 
             <button
               id="btn-new-sales-invoice"
+              type="button"
               onClick={() => {
                 resetForm();
                 setInvoiceDate(new Date().toISOString().split('T')[0]);
@@ -1156,10 +1169,10 @@ ${itemsText}
                 }
                 setShowNewInvoiceModal(true);
               }}
-              className="col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3.5 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
+              className="col-span-2 sm:col-span-1 min-h-[44px] py-2 px-4 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-black rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95"
               title="إصدار فاتورة جديدة (اختصار لوحة المفاتيح: F1)"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>➕</span>
               <span>فاتورة جديدة (F1)</span>
             </button>
           </div>
@@ -1851,6 +1864,13 @@ ${itemsText}
       <Modal
         isOpen={showNewInvoiceModal}
         onClose={() => setShowNewInvoiceModal(false)}
+        hasUnsavedChanges={Boolean(
+          customerName.trim() ||
+            customerPhone.trim() ||
+            attachedInvoiceImage ||
+            odSph.trim() ||
+            osSph.trim()
+        )}
         title="إصدار فاتورة بيع جديدة"
         subtitle={`${center.name} - النظام المؤسسي VIP`}
         icon={<FileText className="w-4 h-4 text-sky-400" />}
@@ -3026,6 +3046,7 @@ ${itemsText}
         <Modal
           isOpen={!!selectedInvoiceForInstallment}
           onClose={() => setSelectedInvoiceForInstallment(null)}
+          hasUnsavedChanges={Boolean(installmentNotes.trim())}
           title={`توصيل قسط: ${selectedInvoiceForInstallment.customerName}`}
           subtitle={`مرجع الفاتورة الأصلية: ${selectedInvoiceForInstallment.invoiceNumber}`}
           icon={<Wallet className="w-5 h-5 text-emerald-400" />}
@@ -3047,9 +3068,17 @@ ${itemsText}
                 installmentPayChannel === 'حساب_مصرفي' ? installmentBankId : undefined,
                 installmentNotes
               );
-              setSelectedInvoiceForInstallment(null);
+              const nextPaid = selectedInvoiceForInstallment.paidYER + installmentPayAmount;
+              const nextRemaining = Math.max(0, selectedInvoiceForInstallment.totalYER - nextPaid);
+              setSelectedInvoiceForInstallment({
+                ...selectedInvoiceForInstallment,
+                paidYER: nextPaid,
+                remainingYER: nextRemaining
+              });
+              setInstallmentPayAmount(nextRemaining);
+              setInstallmentNotes('');
             }}
-            className="space-y-4 text-right select-none"
+            className="space-y-4 text-right"
             dir="rtl"
           >
             {/* Prominent High-Contrast Original Invoice Callout Box */}
@@ -3276,6 +3305,7 @@ ${itemsText}
       <Modal
         isOpen={showSalesReturnModal}
         onClose={() => setShowSalesReturnModal(false)}
+        hasUnsavedChanges={Boolean(returnReason.trim() || returnBankRef.trim())}
         title="↩️ إصدار فاتورة مردود مبيعات"
         subtitle="تسجيل قيد مردود مستقل مخصوم من الصندوق أو المصرف مع الإبقاء على الفاتورة الأصلية محمية"
         maxWidth="md"
@@ -3340,8 +3370,10 @@ ${itemsText}
             };
 
             onAddSalesReturn(retRecord);
-            setShowSalesReturnModal(false);
             setReturnPinVerified(false);
+            setReturnReason('');
+            setReturnBankRef('');
+            setReturnAmount(0);
           };
 
           return (
@@ -3546,6 +3578,7 @@ ${itemsText}
           setShowReturnPinGateModal(false);
           setReturnApproverPin('');
         }}
+        hasUnsavedChanges={Boolean(returnApproverPin.trim())}
         title="🔒 اعتماد المدير / المحاسب لإصدار مردود"
         subtitle="إصدار فواتير المردود مقيد بصلاحية الإدارة — أدخل رمز الأمان الإداري للمتابعة"
         maxWidth="sm"

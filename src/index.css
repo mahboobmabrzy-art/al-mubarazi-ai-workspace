@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 @layer base {
-  html, body {
-    height: auto !important;
+  html {
+    height: auto;
     min-height: 100%;
     overflow-x: clip;
-    overflow-y: auto !important;
-    touch-action: pan-y pinch-zoom !important;
-    -webkit-overflow-scrolling: touch !important;
+    overflow-y: auto;
+    touch-action: auto;
+    -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
     font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
     background-color: #020617;
@@ -17,48 +17,51 @@
     padding: 0;
   }
 
-  /* Unlocked root container with fluid native document vertical scroll */
+  body {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+    touch-action: auto;
+    -webkit-overflow-scrolling: touch;
+    -webkit-tap-highlight-color: transparent;
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
+    background-color: #020617;
+    color: #f8fafc;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Unlocked root container with natural free scrolling and touch */
   #root {
-    height: auto !important;
-    min-height: 100%;
+    height: auto;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
     width: 100%;
-    overflow-x: clip;
-    overflow-y: visible !important;
-    touch-action: pan-y pinch-zoom !important;
-    -webkit-overflow-scrolling: touch !important;
+    overflow: visible;
+    touch-action: auto;
   }
 
-  /* Preserve vertical pan & pinch zoom across viewports while keeping buttons/links responsive */
+  /* Natural unrestricted scrolling and touch across all viewports and interactive elements */
   main,
   section,
-  .tab-content {
-    touch-action: pan-y pinch-zoom;
-  }
-
+  .tab-content,
   button,
   [role="button"],
   select,
   a {
-    touch-action: manipulation;
-  }
-
-  /* Horizontal scroll strips/tables & all children inside them permit smooth horizontal + vertical panning */
-  .horizontal-scroll-bar,
-  .horizontal-scroll-bar *,
-  .overflow-x-auto,
-  .overflow-x-auto * {
-    touch-action: pan-x pan-y pinch-zoom !important;
+    touch-action: auto;
   }
 
   .horizontal-scroll-bar,
   .overflow-x-auto {
-    scroll-behavior: smooth;
+    overflow-x: auto;
+    overflow-y: visible;
+    touch-action: auto;
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
   }
 
   .scrollbar-none {
@@ -70,13 +73,13 @@
     display: none;
   }
 
-  .touch-pan-x {
-    touch-action: pan-x pan-y pinch-zoom !important;
+  .touch-pan-x,
+  .touch-pan-y {
+    touch-action: auto;
   }
 
-  /* Prevent any hidden or inactive overlay/drawer from intercepting touch events */
-  .invisible,
-  [aria-hidden="true"] {
+  /* Prevent only truly hidden invisible elements from intercepting touch events */
+  .invisible {
     pointer-events: none !important;
   }
 }
@@ -94,9 +97,8 @@
   position: relative;
   background-color: #0b1120;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-  overflow-x: clip;
-  overflow-y: visible;
-  touch-action: pan-y pinch-zoom;
+  overflow: auto;
+  touch-action: auto;
   padding-bottom: 140px;
 }
 

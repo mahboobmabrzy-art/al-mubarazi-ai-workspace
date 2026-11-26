@@ -66,17 +66,23 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   const [activeTab, setActiveTab] = useState<'invoices' | 'vouchers' | 'daily_movement'>('invoices');
   const [perms, setPerms] = useState<SalesStaffPermissions>(currentPermissions);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPerms(currentPermissions);
+      setSaveSuccess(false);
+      setShowUnsavedConfirm(false);
     }
   }, [isOpen, currentPermissions]);
 
   if (!isOpen) return null;
 
+  const isDirty = JSON.stringify(perms) !== JSON.stringify(currentPermissions);
+
   const handleToggle = (key: keyof SalesStaffPermissions) => {
     if (!isManager) return;
+    setSaveSuccess(false);
     setPerms((prev) => ({
       ...prev,
       [key]: !prev[key]
@@ -86,16 +92,21 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   const handleSave = () => {
     onSavePermissions(perms);
     setSaveSuccess(true);
-    setTimeout(() => {
-      setSaveSuccess(false);
-      onClose();
-    }, 700);
+    setShowUnsavedConfirm(false);
+  };
+
+  const handleRequestClose = () => {
+    if (isDirty) {
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    onClose();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'auto' }}
     >
       <div
         className="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-right"
@@ -106,7 +117,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 active:scale-95 border border-slate-700/60 shrink-0 touch-manipulation"
               title="رجوع / إغلاق"
             >
@@ -128,7 +139,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
           {/* Top Close Button (X) */}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="w-8 h-8 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold transition cursor-pointer text-sm shrink-0 touch-manipulation"
             title="إغلاق النافذة"
             aria-label="إغلاق"
@@ -136,6 +147,34 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
             ×
           </button>
         </div>
+
+        {/* Unsaved Changes Confirmation Banner */}
+        {showUnsavedConfirm && (
+          <div className="shrink-0 px-4 sm:px-5 py-3 bg-amber-950/95 border-b border-amber-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-amber-200">
+              ⚠️ يوجد تعديلات غير محفوظة في الصلاحيات. هل تريد تجاهلها والخروج؟
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowUnsavedConfirm(false)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+              >
+                ↩️ البقاء للحفظ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUnsavedConfirm(false);
+                  onClose();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+              >
+                🗑️ تجاهل والخروج
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Manager Exclusive Safeguard Notice */}
         <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-sky-950/40 border-b border-sky-800/30 flex items-center justify-between text-xs text-sky-200">
@@ -193,8 +232,8 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
 
         {/* Tabs Content Area */}
         <div
-          className="p-4 sm:p-6 overflow-y-auto touch-pan-y overscroll-contain flex-1 space-y-4"
-          style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="p-4 sm:p-6 overflow-auto flex-1 space-y-4"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {/* TAB 1: إدخال الفواتير */}
           {activeTab === 'invoices' && (
@@ -447,7 +486,7 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition cursor-pointer border border-slate-700 flex items-center gap-1.5 active:scale-95"
             >
               <span>← إغلاق أو رجوع</span>
@@ -457,18 +496,18 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={saveSuccess}
-                className="py-2.5 px-6 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-teal-500 hover:from-amber-500 hover:to-teal-400 text-white text-xs font-black shadow-lg shadow-amber-600/20 transition cursor-pointer flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                disabled={!isDirty && saveSuccess}
+                className="py-2.5 px-6 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-teal-500 hover:from-amber-500 hover:to-teal-400 text-white text-xs font-black shadow-lg shadow-amber-600/20 transition cursor-pointer flex items-center gap-2 active:scale-95 disabled:opacity-70"
               >
-                {saveSuccess ? (
+                {saveSuccess && !isDirty ? (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>تم الحفظ والتطبيق الحي!</span>
+                    <span>تم الحفظ بنجاح!</span>
                   </>
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>حفظ وتحديث الصلاحيات فوراً</span>
+                    <span>حفظ التغييرات</span>
                   </>
                 )}
               </button>

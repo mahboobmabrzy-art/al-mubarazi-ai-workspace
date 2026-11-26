@@ -184,6 +184,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     }));
   };
 
+  const [claimFormNotice, setClaimFormNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
   // Open modal for new claim
   const handleOpenAddModal = () => {
     const firstComp = insuranceCompanies[0];
@@ -192,6 +194,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
     const total = 45000;
     const calc = recalculateAmounts(total, disc, copay);
 
+    setClaimFormNotice(null);
     setEditingClaim(null);
     setFormData({
       claimNumber: `CLM-${new Date().getFullYear()}-${String(claims.length + 84).padStart(3, '0')}`,
@@ -250,22 +253,23 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       branchId: claim.branchId,
       notes: claim.notes || ''
     });
+    setClaimFormNotice(null);
     setIsAddModalOpen(true);
   };
 
-  // Save claim
+  // Save claim (stays open until user clicks ← رجوع or ×)
   const handleSaveClaim = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.patientName.trim()) {
-      alert('يرجى كتابة اسم المريض');
+      setClaimFormNotice({ type: 'error', text: 'يرجى كتابة اسم المريض' });
       return;
     }
     if (!formData.approvalNumber.trim()) {
-      alert('يرجى كتابة رقم الموافقة الطبية');
+      setClaimFormNotice({ type: 'error', text: 'يرجى كتابة رقم الموافقة الطبية' });
       return;
     }
     if (!formData.insuranceCode.trim()) {
-      alert('يرجى كتابة الكود التأميني للمريض');
+      setClaimFormNotice({ type: 'error', text: 'يرجى كتابة الكود التأميني للمريض' });
       return;
     }
 
@@ -303,18 +307,41 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
 
     if (editingClaim) {
       onUpdateClaim(record);
+      setEditingClaim(record);
+      setClaimFormNotice({
+        type: 'success',
+        text: `✅ تم حفظ تعديلات المطالبة (${record.claimNumber}) — يمكنك متابعة التعديل أو الضغط على ← رجوع / ×`
+      });
     } else {
       onAddClaim(record);
+      const firstComp = insuranceCompanies[0];
+      const disc = firstComp?.defaultDiscountPercentage || 15;
+      const copay = firstComp?.defaultCopayPercentage || 20;
+      const calc = recalculateAmounts(45000, disc, copay);
+      setFormData((prev) => ({
+        ...prev,
+        claimNumber: `CLM-${new Date().getFullYear()}-${String(claims.length + 85).padStart(3, '0')}`,
+        patientName: '',
+        patientPhone: '',
+        insuranceCode: '',
+        approvalNumber: '',
+        totalAmountYER: 45000,
+        discountPercentage: disc,
+        patientCopayPercentage: copay,
+        ...calc,
+        notes: ''
+      }));
+      setClaimFormNotice({
+        type: 'success',
+        text: `✅ تم تسجيل المطالبة (${record.claimNumber}) بنجاح — يمكنك إضافة مطالبة أخرى أو الإغلاق بزر ×`
+      });
     }
-
-    setIsAddModalOpen(false);
   };
 
   // Quick WhatsApp sender for patient confirmation
   const handleSendWhatsAppToPatient = (claim: InsuranceClaimRecord) => {
     const phone = claim.patientPhone || '';
     if (!phone) {
-      alert('لا يوجد رقم هاتف مسجل للمريض');
       return;
     }
     const cleanPhone = phone.replace(/[^0-9]/g, '');
@@ -349,7 +376,6 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   // Export claims batch to CSV for insurance provider billing
   const handleExportCSV = () => {
     if (filteredClaims.length === 0) {
-      alert('لا توجد مطالبات مطابقة للتصدير');
       return;
     }
     const headers = [
@@ -514,7 +540,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-28 sm:pb-12 select-none touch-pan-y">
+    <div className="space-y-6 pb-32 sm:pb-14 overflow-visible" style={{ touchAction: 'auto' }}>
       {/* Top Banner & KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Total Billed to Insurance */}
@@ -897,7 +923,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {isAddModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
         >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
             {/* Pinned Modal Header */}
@@ -932,9 +958,27 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               </button>
             </div>
             <div
-              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5"
-              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 overflow-auto p-4 sm:p-5"
+              style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
             >
+            {claimFormNotice && (
+              <div
+                className={`mb-3 p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                  claimFormNotice.type === 'error'
+                    ? 'bg-rose-950/80 border-rose-500/50 text-rose-200'
+                    : 'bg-emerald-950/80 border-emerald-500/50 text-emerald-200'
+                }`}
+              >
+                <span>{claimFormNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setClaimFormNotice(null)}
+                  className="px-2 py-0.5 rounded-lg bg-black/25 hover:bg-black/40 cursor-pointer shrink-0"
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <form onSubmit={handleSaveClaim} className="space-y-4">
               {/* Row 1: Patient Name & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1305,7 +1349,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {isCompanyModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
         >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800">
@@ -1332,8 +1376,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               </button>
             </div>
             <div
-              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5"
-              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 overflow-auto p-4 sm:p-5"
+              style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
             >
 
             {/* List of existing companies */}
@@ -1398,7 +1442,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {selectedClaimForStatus && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
         >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="shrink-0 sticky top-0 z-30 bg-slate-900/98 backdrop-blur-md flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-800">
@@ -1425,7 +1469,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-5 space-y-3" style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}>
+            <div className="flex-1 overflow-auto p-4 sm:p-5 space-y-3" style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <p className="text-xs text-slate-300">
                 المريض: <strong className="text-white">{selectedClaimForStatus.patientName}</strong> •{' '}
                 شركة: <strong className="text-sky-300">{selectedClaimForStatus.insuranceCompanyName}</strong>
@@ -1451,13 +1495,14 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                       if (status === 'مسددة من التأمين' && !ref) {
                         ref = 'TRF-BANK-' + Math.floor(1000 + Math.random() * 9000);
                       }
-                      onUpdateClaim({
+                      const updatedClaim: InsuranceClaimRecord = {
                         ...selectedClaimForStatus,
                         claimStatus: status,
                         settledReference: ref,
                         settledAt: status === 'مسددة من التأمين' ? new Date().toISOString().split('T')[0] : undefined
-                      });
-                      setSelectedClaimForStatus(null);
+                      };
+                      onUpdateClaim(updatedClaim);
+                      setSelectedClaimForStatus(updatedClaim);
                     }}
                     className={`w-full py-2 px-3 rounded-xl border text-right text-xs font-bold transition flex items-center justify-between cursor-pointer ${
                       selectedClaimForStatus.claimStatus === status
@@ -1481,7 +1526,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
       {selectedClaimForPrint && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-          style={{ touchAction: 'pan-y' }}
+          style={{ touchAction: 'auto' }}
         >
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl text-slate-200">
             {/* Pinned Top Toolbar */}
@@ -1516,8 +1561,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
               </div>
             </div>
             <div
-              className="flex-1 overflow-y-auto touch-pan-y overscroll-contain p-4 sm:p-6"
-              style={{ touchAction: 'pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+              className="flex-1 overflow-auto p-4 sm:p-6"
+              style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
             >
 
             {/* Printable Paper Area (Styled for crisp white/black print) */}

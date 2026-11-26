@@ -109,7 +109,7 @@ export const InstallmentsReminderCenterModal: React.FC<InstallmentsReminderCente
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="2xl">
-      <div className="p-4 sm:p-6 space-y-4 text-right select-none" dir="rtl">
+      <div className="p-4 sm:p-6 space-y-4 text-right" dir="rtl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-3">

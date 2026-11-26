@@ -129,6 +129,7 @@ interface SettingsRolesViewProps {
   onDeletePurchaseRefItem?: (id: string) => void;
   onAdminPinChanged?: (action: 'updated' | 'reset') => void;
   onOpenBackupModal?: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -191,19 +192,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onUpdatePurchaseRefItem,
   onDeletePurchaseRefItem,
   onAdminPinChanged,
-  onOpenBackupModal
+  onOpenBackupModal,
+  onDirtyChange
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
+  const [pendingSubTabSwitch, setPendingSubTabSwitch] = useState<
+    null | { label: string; action: () => void }
+  >(null);
   const subContentRef = useRef<HTMLDivElement>(null);
-
-  const handleSelectSubTab = (tabId: SettingsSubTab) => {
-    setActiveSubTab(tabId);
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      requestAnimationFrame(() => {
-        subContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      });
-    }
-  };
 
   // Non-blocking confirmation modal state (replaces window.confirm)
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -222,7 +218,20 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [centerWhatsapp, setCenterWhatsapp] = useState(center.whatsapp);
   const [workingHours, setWorkingHours] = useState(center.workingHours);
 
+  const isCenterDirty =
+    centerName !== center.name ||
+    centerShortName !== (center.shortName || center.name) ||
+    centerCity !== (center.city || 'صنعاء') ||
+    centerAddress !== center.address ||
+    centerPhone !== center.phone ||
+    centerWhatsapp !== center.whatsapp ||
+    workingHours !== center.workingHours;
+  const isCenterDirtyRef = useRef(false);
+  isCenterDirtyRef.current = isCenterDirty;
+
   useEffect(() => {
+    // Only sync from prop/Firestore snapshot when the user does NOT have unsaved edits
+    if (isCenterDirtyRef.current) return;
     setCenterName(center.name);
     setCenterShortName(center.shortName || center.name);
     setCenterCity(center.city || 'صنعاء');
@@ -437,7 +446,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     index: number;
     draft: string;
   } | null>(null);
+  const [opticalCatalogDraft, setOpticalCatalogDraft] = useState<OpticalCatalogSettings>(opticalCatalog);
   const [printerDraft, setPrinterDraft] = useState<ThermalPrinterConfig>(printerSettings);
+  const [draftStaffActiveMap, setDraftStaffActiveMap] = useState<Record<string, boolean>>({});
+
+  const isOpticalCatalogDirty =
+    JSON.stringify(opticalCatalogDraft) !== JSON.stringify(opticalCatalog);
+  const isOpticalCatalogDirtyRef = useRef(false);
+  isOpticalCatalogDirtyRef.current = isOpticalCatalogDirty;
+
+  const isPrinterDirty =
+    JSON.stringify(printerDraft) !== JSON.stringify(printerSettings);
+  const isPrinterDirtyRef = useRef(false);
+  isPrinterDirtyRef.current = isPrinterDirty;
 
   // Master Products Catalog State (Admin-Only CRUD in Settings)
   const [prodName, setProdName] = useState('');
@@ -456,8 +477,116 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [editingRefId, setEditingRefId] = useState<string | null>(null);
 
   useEffect(() => {
-    setPrinterDraft(printerSettings);
+    if (!isPrinterDirtyRef.current) {
+      setPrinterDraft(printerSettings);
+    }
   }, [printerSettings]);
+
+  useEffect(() => {
+    if (!isOpticalCatalogDirtyRef.current) {
+      setOpticalCatalogDraft(opticalCatalog);
+    }
+  }, [opticalCatalog]);
+
+  const isPinFormDirty = Boolean(
+    currentPinInput.trim() || newPinInput.trim() || confirmNewPinInput.trim()
+  );
+  const isStaffStatusDirty = Object.keys(draftStaffActiveMap).length > 0;
+  const isProductsOrRefDirty = Boolean(
+    prodName.trim() || refItemName.trim() || editingProdId || editingRefId
+  );
+
+  const hasUnsavedSettingsChanges =
+    isCenterDirty ||
+    isPinFormDirty ||
+    isStaffStatusDirty ||
+    isOpticalCatalogDirty ||
+    isPrinterDirty ||
+    isProductsOrRefDirty;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedSettingsChanges);
+  }, [hasUnsavedSettingsChanges, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  const isCurrentSubTabDirty = (): boolean => {
+    if (activeSubTab === 'roles') return isCenterDirty || isPinFormDirty;
+    if (activeSubTab === 'staff') return isStaffStatusDirty;
+    if (activeSubTab === 'optical_printer') {
+      return isOpticalCatalogDirty || isPrinterDirty || isProductsOrRefDirty;
+    }
+    return false;
+  };
+
+  const resetUnsavedDraftsForCurrentSubTab = () => {
+    if (activeSubTab === 'roles') {
+      setCenterName(center.name);
+      setCenterShortName(center.shortName || center.name);
+      setCenterCity(center.city || 'صنعاء');
+      setCenterAddress(center.address);
+      setCenterPhone(center.phone);
+      setCenterWhatsapp(center.whatsapp);
+      setWorkingHours(center.workingHours);
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setConfirmNewPinInput('');
+    } else if (activeSubTab === 'staff') {
+      setDraftStaffActiveMap({});
+    } else if (activeSubTab === 'optical_printer') {
+      setOpticalCatalogDraft(opticalCatalog);
+      setPrinterDraft(printerSettings);
+      setEditingCatalogEntry(null);
+      setProdName('');
+      setRefItemName('');
+      setEditingProdId(null);
+      setEditingRefId(null);
+    }
+  };
+
+  const handleSelectSubTab = (tabId: SettingsSubTab) => {
+    if (tabId === activeSubTab) return;
+    if (isCurrentSubTabDirty()) {
+      setPendingSubTabSwitch({
+        label: 'التبديل إلى قسم إعدادات آخر',
+        action: () => {
+          resetUnsavedDraftsForCurrentSubTab();
+          setActiveSubTab(tabId);
+        }
+      });
+      return;
+    }
+    setActiveSubTab(tabId);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      requestAnimationFrame(() => {
+        subContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+  };
+
+  const handleSaveStaffStatusChanges = () => {
+    if (!onUpdateStaff) return;
+    const entries = Object.entries(draftStaffActiveMap);
+    if (entries.length === 0) return;
+    entries.forEach(([staffId, nextActive]) => {
+      const target = staff.find((st) => st.id === staffId);
+      if (target && (target.active !== false) !== nextActive) {
+        onUpdateStaff({ ...target, active: nextActive });
+      }
+    });
+    setDraftStaffActiveMap({});
+    onShowToast('تم الحفظ بنجاح — اعتماد حالات تفعيل/إيقاف الموظفين', 'success');
+  };
+
+  const handleSaveOpticalCatalog = () => {
+    onUpdateOpticalCatalog?.(opticalCatalogDraft);
+    setEditingCatalogEntry(null);
+    onShowToast('تم الحفظ بنجاح — تحديث القوائم البصرية ومزامنتها مع المبيعات', 'success');
+  };
 
   // Customer Group Modal State
   const [showCustomerGroupModal, setShowCustomerGroupModal] = useState(false);
@@ -551,7 +680,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
     if (editingBranch && onUpdateBranch) {
       const selectedMgr = staff.find((s) => s.id === editBranchManagerId);
-      onUpdateBranch({
+      const updatedBranch: BranchItem = {
         ...editingBranch,
         name: branchName.trim(),
         code: branchCode.trim() || editingBranch.code,
@@ -563,10 +692,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         customerGroupId: editBranchGroupId || editingBranch.customerGroupId,
         managerStaffId: editBranchManagerId || editingBranch.managerStaffId,
         managerName: selectedMgr ? selectedMgr.name : editingBranch.managerName
-      });
-      onShowToast(`تم تحديث الفرع: ${branchName}`, 'success');
-      setShowBranchModal(false);
-      setEditingBranch(null);
+      };
+      onUpdateBranch(updatedBranch);
+      setEditingBranch(updatedBranch);
+      onShowToast(`تم تحديث الفرع: ${updatedBranch.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
       return;
     }
 
@@ -683,8 +812,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onShowToast(`تمت إضافة الفرع (${newBranch.name}) وربطه بالصندوق والمجموعة ومدير الفرع`, 'success');
     }
 
-    setShowBranchModal(false);
-    setEditingBranch(null);
+    setBranchName('');
+    setBranchCode('');
+    setBranchAddress('');
+    setLinkTillName('');
+    setLinkTillCustodian('');
+    setLinkTillBalance(0);
+    setLinkGroupName('');
+    setLinkGroupDiscount(0);
+    setLinkGroupDesc('');
+    setLinkManagerNewName('');
+    setLinkManagerNewPhone('');
   };
 
   // Compute YER & multi-currency metadata helper
@@ -746,14 +884,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     );
 
     if (editingTill && onUpdateCashTill) {
-      onUpdateCashTill({
+      const updatedTill: CashTillItem = {
         ...editingTill,
         name: tillName.trim(),
         branchId: b ? b.id : editingTill.branchId,
         branchName: b ? b.name : editingTill.branchName,
         custodianName: tillCustodian.trim() || 'أمين الصندوق',
         ...payload
-      });
+      };
+      onUpdateCashTill(updatedTill);
+      setEditingTill(updatedTill);
+      onShowToast(`تم تحديث الصندوق: ${updatedTill.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddCashTill) {
       const newTill: CashTillItem = {
         id: `till-${Date.now()}`,
@@ -764,9 +905,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         ...payload
       };
       onAddCashTill(newTill);
+      setTillName('');
+      setTillCustodian('');
+      setTillBalance(0);
+      setTillBalYER(0);
+      setTillBalSAR(0);
+      setTillBalUSD(0);
     }
-    setShowTillModal(false);
-    setEditingTill(null);
   };
 
   // Submit Bank
@@ -783,14 +928,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     );
 
     if (editingBank && onUpdateBankAccount) {
-      onUpdateBankAccount({
+      const updatedBank: BankAccountItem = {
         ...editingBank,
         bankName,
         accountNumber: bankAccNumber.trim(),
         accountHolder: bankHolder.trim() || center.name,
         branchName: bankBranch.trim(),
         ...payload
-      });
+      };
+      onUpdateBankAccount(updatedBank);
+      setEditingBank(updatedBank);
+      onShowToast(`تم تحديث الحساب البنكي: ${updatedBank.bankName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddBankAccount) {
       const newBank: BankAccountItem = {
         id: `bank-${Date.now()}`,
@@ -801,9 +949,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         ...payload
       };
       onAddBankAccount(newBank);
+      setBankAccNumber('');
+      setBankBalance(0);
+      setBankBalYER(0);
+      setBankBalSAR(0);
+      setBankBalUSD(0);
     }
-    setShowBankModal(false);
-    setEditingBank(null);
   };
 
   // Submit Staff
@@ -827,7 +978,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       customerGroups.find((g) => g.branchId === targetBranchId);
 
     if (editingStaff && onUpdateStaff) {
-      onUpdateStaff({
+      const updatedStaff: StaffMember = {
         ...editingStaff,
         name: staffName.trim(),
         role: staffRole,
@@ -847,8 +998,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         assignedCashTillId: resolvedTill?.id,
         assignedCustomerGroupId: resolvedGroup?.id,
         active: staffActive
-      });
-      onShowToast(`تم تحديث بيانات الموظف: ${staffName}`, 'success');
+      };
+      onUpdateStaff(updatedStaff);
+      setEditingStaff(updatedStaff);
+      onShowToast(`تم تحديث بيانات الموظف: ${staffName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddStaff) {
       const newStaff: StaffMember = {
         id: `staff-${Date.now()}`,
@@ -873,10 +1026,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         active: staffActive
       };
       onAddStaff(newStaff);
-      onShowToast(`تم تسجيل الموظف الجديد: ${newStaff.name}`, 'success');
+      setStaffName('');
+      setStaffPhone('');
+      onShowToast(`تم تسجيل الموظف الجديد: ${newStaff.name} — يمكنك إضافة موظف آخر أو الإغلاق بزر ×`, 'success');
     }
-    setShowStaffModal(false);
-    setEditingStaff(null);
   };
 
   // Submit Supplier (Add & Edit)
@@ -884,7 +1037,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (!supName.trim()) return;
     if (editingSupplier && onUpdateSupplier) {
-      onUpdateSupplier({
+      const updatedSupplier: SupplierItem = {
         ...editingSupplier,
         name: supName.trim(),
         company: supCompany.trim() || supName.trim(),
@@ -892,7 +1045,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         phone: supPhone.trim() || editingSupplier.phone,
         city: supCity.trim() || editingSupplier.city,
         notes: supNotes.trim()
-      });
+      };
+      onUpdateSupplier(updatedSupplier);
+      setEditingSupplier(updatedSupplier);
+      onShowToast(`تم تحديث بيانات المورد: ${updatedSupplier.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddSupplier) {
       const newSup: SupplierItem = {
         id: `sup-${Date.now()}`,
@@ -905,14 +1061,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         notes: supNotes.trim()
       };
       onAddSupplier(newSup);
-      onShowToast(`تمت إضافة المورد الجديد: ${newSup.name}`, 'success');
+      setSupName('');
+      setSupCompany('');
+      setSupPhone('');
+      setSupNotes('');
+      onShowToast(`تمت إضافة المورد الجديد: ${newSup.name} — يمكنك إضافة مورد آخر أو الإغلاق بزر ×`, 'success');
     }
-    setShowSupplierModal(false);
-    setEditingSupplier(null);
-    setSupName('');
-    setSupCompany('');
-    setSupPhone('');
-    setSupNotes('');
   };
 
   // Submit Expense Category
@@ -920,12 +1074,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (!expCatName.trim()) return;
     if (editingExpCat && onUpdateExpenseCategory) {
-      onUpdateExpenseCategory({
+      const updatedCat: ExpenseCategoryItem = {
         ...editingExpCat,
         name: expCatName.trim(),
         description: expCatDesc.trim()
-      });
-      onShowToast(`تم تحديث بند المصروف: ${expCatName}`, 'success');
+      };
+      onUpdateExpenseCategory(updatedCat);
+      setEditingExpCat(updatedCat);
+      onShowToast(`تم تحديث بند المصروف: ${expCatName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddExpenseCategory) {
       const newCat: ExpenseCategoryItem = {
         id: `exp-cat-${Date.now()}`,
@@ -933,12 +1089,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         description: expCatDesc.trim()
       };
       onAddExpenseCategory(newCat);
-      onShowToast(`تمت إضافة بند المصروف الجديد: ${newCat.name}`, 'success');
+      setExpCatName('');
+      setExpCatDesc('');
+      onShowToast(`تمت إضافة بند المصروف الجديد: ${newCat.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
     }
-    setShowExpCatModal(false);
-    setEditingExpCat(null);
-    setExpCatName('');
-    setExpCatDesc('');
   };
 
   // Submit Customer Group
@@ -951,7 +1105,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       : undefined;
 
     if (editingCustomerGroup && onUpdateCustomerGroup) {
-      onUpdateCustomerGroup({
+      const updatedGroup: CustomerGroupItem = {
         ...editingCustomerGroup,
         name: groupName.trim(),
         branchId: groupBranchId,
@@ -961,8 +1115,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         isInsuranceGroup: groupIsInsurance,
         insuranceCompanyId: insComp?.id,
         insuranceCompanyName: insComp?.name
-      });
-      onShowToast(`تم تحديث فئة العملاء: ${groupName}`, 'success');
+      };
+      onUpdateCustomerGroup(updatedGroup);
+      setEditingCustomerGroup(updatedGroup);
+      onShowToast(`تم تحديث فئة العملاء: ${groupName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddCustomerGroup) {
       const newG: CustomerGroupItem = {
         id: `grp-${Date.now()}`,
@@ -976,16 +1132,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         insuranceCompanyName: insComp?.name
       };
       onAddCustomerGroup(newG);
-      onShowToast(`تمت إضافة فئة العملاء الجديدة: ${newG.name}`, 'success');
+      setGroupName('');
+      setGroupDesc('');
+      setGroupDiscount(0);
+      setGroupBranchId('all');
+      setGroupIsInsurance(false);
+      setGroupInsuranceCompanyId('');
+      onShowToast(`تمت إضافة فئة العملاء الجديدة: ${newG.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
     }
-    setShowCustomerGroupModal(false);
-    setEditingCustomerGroup(null);
-    setGroupName('');
-    setGroupDesc('');
-    setGroupDiscount(0);
-    setGroupBranchId('all');
-    setGroupIsInsurance(false);
-    setGroupInsuranceCompanyId('');
   };
 
   // Submit Insurance Company
@@ -993,7 +1147,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (!insCompName.trim()) return;
     if (editingInsCompany && onUpdateInsuranceCompany) {
-      onUpdateInsuranceCompany({
+      const updatedComp: InsuranceCompanyItem = {
         ...editingInsCompany,
         name: insCompName.trim(),
         code: insCompCode.trim() || editingInsCompany.code,
@@ -1001,8 +1155,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         defaultCopayPercentage: insCompCopay,
         phone: insCompPhone.trim() || undefined,
         contactPerson: insCompContact.trim() || undefined
-      });
-      onShowToast(`تم تحديث شركة التأمين: ${insCompName}`, 'success');
+      };
+      onUpdateInsuranceCompany(updatedComp);
+      setEditingInsCompany(updatedComp);
+      onShowToast(`تم تحديث شركة التأمين: ${insCompName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
     } else if (onAddInsuranceCompany) {
       const created: InsuranceCompanyItem = {
         id: `ins-${Date.now()}`,
@@ -1016,16 +1172,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         active: true
       };
       onAddInsuranceCompany(created);
-      onShowToast(`تمت إضافة شركة التأمين: ${created.name}`, 'success');
+      setInsCompName('');
+      setInsCompCode('');
+      setInsCompDiscount(15);
+      setInsCompCopay(20);
+      setInsCompPhone('');
+      setInsCompContact('');
+      onShowToast(`تمت إضافة شركة التأمين: ${created.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
     }
-    setShowInsCompanyModal(false);
-    setEditingInsCompany(null);
-    setInsCompName('');
-    setInsCompCode('');
-    setInsCompDiscount(15);
-    setInsCompCopay(20);
-    setInsCompPhone('');
-    setInsCompContact('');
   };
 
   // Submit Till Variance
@@ -1033,13 +1187,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     e.preventDefault();
     if (onRegisterTillVariance) {
       onRegisterTillVariance(varianceTillName, expectedBalance, actualBalance, varianceNote);
-      setShowVarianceModal(false);
       setVarianceNote('');
     }
   };
 
   return (
-    <div className="space-y-5 pb-28 sm:pb-12 text-right touch-pan-y">
+    <div className="space-y-5 pb-32 sm:pb-14 text-right overflow-visible" style={{ touchAction: 'auto' }}>
       {/* 5-Tab Sub-Navigation for Settings Module */}
       <div className="bg-[#1e293b] p-3 sm:p-4 rounded-3xl border border-[#334155] shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-700/80">
@@ -1062,8 +1215,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
         {/* 7 Centralized Control Sub-Tabs (Horizontal Scroll on Mobile, Grid on Larger Screens) */}
         <div
-          className="flex sm:grid sm:grid-cols-4 lg:grid-cols-7 items-center gap-1.5 sm:gap-2 pt-3 overflow-x-auto scrollbar-none touch-pan-x pb-1 sm:pb-0"
-          style={{ touchAction: 'pan-x pan-y pinch-zoom', WebkitOverflowScrolling: 'touch' }}
+          className="flex sm:grid sm:grid-cols-4 lg:grid-cols-7 items-center gap-1.5 sm:gap-2 pt-3 overflow-auto scrollbar-none pb-1 sm:pb-0"
+          style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {[
             { id: 'roles', label: '🛡️ الصلاحيات والمركز' },
@@ -1094,6 +1247,33 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       </div>
 
       <div ref={subContentRef} className="scroll-mt-20">
+      {pendingSubTabSwitch && (
+        <div className="mb-4 bg-amber-950/90 border border-amber-500/50 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs shadow-lg">
+          <span className="font-bold text-amber-200">
+            ⚠️ يوجد تعديلات غير محفوظة في هذا القسم. هل تريد تجاهلها قبل {pendingSubTabSwitch.label}؟
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPendingSubTabSwitch(null)}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+            >
+              ↩️ البقاء للحفظ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const act = pendingSubTabSwitch.action;
+                setPendingSubTabSwitch(null);
+                act();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+            >
+              🗑️ تجاهل والمتابعة
+            </button>
+          </div>
+        </div>
+      )}
       {/* ========================================================= */}
       {/* 1. ROLES & CENTER INFO TAB                                */}
       {/* ========================================================= */}
@@ -1133,6 +1313,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     key={r.role}
                     type="button"
                     onClick={() => {
+                      if (r.role === currentUserRole) return;
+                      if (hasUnsavedSettingsChanges) {
+                        setPendingSubTabSwitch({
+                          label: `تبديل الصلاحية إلى ${r.name}`,
+                          action: () => {
+                            resetUnsavedDraftsForCurrentSubTab();
+                            onChangeUserRole(r.role);
+                            onShowToast(`تم تبديل الصلاحية النشطة إلى: ${r.name}`, 'info');
+                          }
+                        });
+                        return;
+                      }
                       onChangeUserRole(r.role);
                       onShowToast(`تم تبديل الصلاحية النشطة إلى: ${r.name}`, 'info');
                     }}
@@ -1398,12 +1590,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 />
               </div>
 
-              <div className="flex justify-end pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <span className="text-[11px] font-bold text-amber-300">
+                  {isCenterDirty ? '⚠️ يوجد تعديلات بانتظار الحفظ' : '✅ البيانات محفوظة ومزامنة'}
+                </span>
                 <button
                   type="submit"
                   className="py-2.5 px-6 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
                 >
-                  حفظ وتعميم التعديلات فوراً
+                  💾 حفظ التغييرات
                 </button>
               </div>
             </form>
@@ -2192,9 +2387,36 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </div>
 
+            {isStaffStatusDirty && (
+              <div className="bg-amber-950/90 border border-amber-500/50 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <span className="font-bold text-amber-200">
+                  ⚠️ يوجد ({Object.keys(draftStaffActiveMap).length}) تغييرات في حالة تفعيل/إيقاف الموظفين بانتظار الحفظ اليدوي.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDraftStaffActiveMap({})}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
+                  >
+                    ↩️ إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveStaffStatusChanges}
+                    className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 font-black cursor-pointer shadow-md"
+                  >
+                    💾 حفظ التغييرات
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {staff.map((s) => {
-                const isStaffActive = s.active !== false;
+                const savedActive = s.active !== false;
+                const isStaffActive =
+                  s.id in draftStaffActiveMap ? draftStaffActiveMap[s.id] : savedActive;
+                const hasStatusDraft = s.id in draftStaffActiveMap && draftStaffActiveMap[s.id] !== savedActive;
                 const staffPinVal = String(s.pin || '2026').trim();
                 const isRevealed = Boolean(revealedStaffPins[s.id]);
                 const branchObj = branches.find((b) => b.id === s.branchId);
@@ -2307,22 +2529,26 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             type="button"
                             onClick={() => {
                               const nextActive = !isStaffActive;
-                              onUpdateStaff({ ...s, active: nextActive });
-                              onShowToast(
-                                nextActive
-                                  ? `تم تفعيل حساب الموظف (${s.name}) بنجاح ✅`
-                                  : `تم إيقاف حساب الموظف (${s.name}) وإنهاء جلسته فوراً ⛔`,
-                                nextActive ? 'success' : 'info'
-                              );
+                              setDraftStaffActiveMap((prev) => {
+                                if (nextActive === savedActive) {
+                                  const copy = { ...prev };
+                                  delete copy[s.id];
+                                  return copy;
+                                }
+                                return { ...prev, [s.id]: nextActive };
+                              });
                             }}
                             className={`px-2 py-1 rounded-lg font-bold text-[10px] border transition cursor-pointer touch-manipulation ${
+                              hasStatusDraft ? 'ring-2 ring-amber-400 ' : ''
+                            }${
                               isStaffActive
                                 ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'
                                 : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
                             }`}
-                            title={isStaffActive ? 'إيقاف صلاحية الموظف فوراً' : 'إعادة تفعيل حساب الموظف'}
+                            title={isStaffActive ? 'تحديد لإيقاف الموظف (يُحفظ بزر حفظ التغييرات)' : 'تحديد لتفعيل الموظف (يُحفظ بزر حفظ التغييرات)'}
                           >
                             {isStaffActive ? '⛔ إيقاف' : '✅ تفعيل'}
+                            {hasStatusDraft ? ' *' : ''}
                           </button>
                         )}
                         <button
@@ -2588,17 +2814,44 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       {/* ========================================================= */}
       {activeSubTab === 'optical_printer' && (
         <div className="space-y-5 animate-fade-in">
-          {/* Optical Invoice Dropdown Lists Management */}
+          {/* Optical Invoice Dropdown Lists Management (Draft Mode + Manual Save Button) */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
               <div>
                 <h3 className="font-bold text-white text-base flex items-center gap-2">
                   <span>👓</span>
                   <span>قوائم الفاتورة البصرية (الصنف / النوع / اللون)</span>
                 </h3>
                 <p className="text-xs text-slate-400">
-                  تحكم مركزي في القوائم المنسدلة الظاهرة بشاشة الطلبيات وفواتير المبيعات النقدية والأجل (دون التأمين)
+                  تُحفظ التعديلات مؤقتاً داخل المسودة ولا تُعتمد في النظام إلا بالضغط على زر (حفظ التغييرات)
                 </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isOpticalCatalogDirty && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpticalCatalogDraft(opticalCatalog);
+                      setEditingCatalogEntry(null);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    ↩️ تراجع
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveOpticalCatalog}
+                  disabled={!isOpticalCatalogDirty}
+                  className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-md ${
+                    isOpticalCatalogDirty
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 text-slate-950 ring-2 ring-amber-300/60'
+                      : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <span>💾</span>
+                  <span>حفظ التغييرات</span>
+                </button>
               </div>
             </div>
 
@@ -2613,7 +2866,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     btnColor: 'bg-sky-600 hover:bg-sky-500',
                     inputVal: newOpticalItemInput,
                     setInputVal: setNewOpticalItemInput,
-                    list: opticalCatalog.items
+                    list: opticalCatalogDraft.items
                   },
                   {
                     field: 'types' as const,
@@ -2623,7 +2876,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     btnColor: 'bg-teal-600 hover:bg-teal-500',
                     inputVal: newOpticalTypeInput,
                     setInputVal: setNewOpticalTypeInput,
-                    list: opticalCatalog.types
+                    list: opticalCatalogDraft.types
                   },
                   {
                     field: 'colors' as const,
@@ -2633,7 +2886,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     btnColor: 'bg-amber-600 hover:bg-amber-500',
                     inputVal: newOpticalColorInput,
                     setInputVal: setNewOpticalColorInput,
-                    list: opticalCatalog.colors
+                    list: opticalCatalogDraft.colors
                   }
                 ]
               ).map((col) => {
@@ -2641,19 +2894,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   e.preventDefault();
                   const v = col.inputVal.trim();
                   if (!v) {
-                    onShowToast('يرجى كتابة الاسم أولاً قبل الحفظ', 'error');
+                    onShowToast('يرجى كتابة الاسم أولاً قبل الإضافة للمسودة', 'error');
                     return;
                   }
                   if (col.list.includes(v)) {
                     onShowToast('هذا البند موجود بالفعل في القائمة', 'info');
                     return;
                   }
-                  onUpdateOpticalCatalog?.({
-                    ...opticalCatalog,
-                    [col.field]: [...col.list, v]
-                  });
+                  setOpticalCatalogDraft((prev) => ({
+                    ...prev,
+                    [col.field]: [...prev[col.field], v]
+                  }));
                   col.setInputVal('');
-                  onShowToast(`تم حفظ "${v}" في القائمة ومزامنته مع شاشة المبيعات`, 'success');
                 };
 
                 const handleSaveEdit = () => {
@@ -2670,15 +2922,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     onShowToast('هذا الاسم موجود بالفعل في القائمة', 'info');
                     return;
                   }
-                  const updatedList = col.list.map((x, i) =>
-                    i === editingCatalogEntry.index ? nextVal : x
-                  );
-                  onUpdateOpticalCatalog?.({
-                    ...opticalCatalog,
-                    [col.field]: updatedList
-                  });
+                  setOpticalCatalogDraft((prev) => ({
+                    ...prev,
+                    [col.field]: prev[col.field].map((x, i) =>
+                      i === editingCatalogEntry.index ? nextVal : x
+                    )
+                  }));
                   setEditingCatalogEntry(null);
-                  onShowToast(`تم تعديل وحفظ "${nextVal}" بنجاح`, 'success');
                 };
 
                 return (
@@ -2690,7 +2940,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       <span className={`font-bold ${col.titleColor}`}>
                         {col.title} ({col.list.length})
                       </span>
-                      <span className="text-[10px] text-slate-400">حفظ وتعديل فوري</span>
+                      <span className="text-[10px] text-slate-400">
+                        {isOpticalCatalogDirty ? 'مسودة غير محفوظة' : 'مزامنة يدوية'}
+                      </span>
                     </div>
 
                     <form onSubmit={handleAddEntry} className="flex gap-1.5">
@@ -2705,13 +2957,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         type="submit"
                         className={`px-3 py-2 ${col.btnColor} text-white font-bold rounded-xl cursor-pointer shrink-0 active:scale-95 transition touch-manipulation`}
                       >
-                        💾 حفظ
+                        ➕ إضافة
                       </button>
                     </form>
 
                     <div
-                      className="space-y-1.5 max-h-80 overflow-y-auto touch-pan-y overscroll-contain pr-0.5"
-                      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+                      className="space-y-1.5 sm:max-h-80 sm:overflow-y-auto pr-0.5"
+                      style={{ WebkitOverflowScrolling: 'touch', touchAction: 'auto' }}
                     >
                       {col.list.map((entry, idx) => {
                         const isEditingThis =
@@ -2749,9 +3001,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                                   type="button"
                                   onClick={handleSaveEdit}
                                   className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0 touch-manipulation"
-                                  title="حفظ التعديل"
+                                  title="تأكيد التعديل في المسودة"
                                 >
-                                  💾
+                                  ✓
                                 </button>
                                 <button
                                   type="button"
@@ -2786,14 +3038,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        onUpdateOpticalCatalog?.({
-                                          ...opticalCatalog,
-                                          [col.field]: col.list.filter((_, i) => i !== idx)
-                                        });
-                                        onShowToast(`تم حذف "${entry}" من القائمة`, 'info');
+                                        setOpticalCatalogDraft((prev) => ({
+                                          ...prev,
+                                          [col.field]: prev[col.field].filter((_, i) => i !== idx)
+                                        }));
                                       }}
                                       className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600/20 text-rose-400 border border-slate-700 cursor-pointer touch-manipulation active:scale-95"
-                                      title="حذف"
+                                      title="حذف من المسودة"
                                     >
                                       🗑️
                                     </button>
@@ -3111,7 +3362,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </form>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:max-h-80 sm:overflow-y-auto pr-1">
               {products.map((prod) => (
                 <div
                   key={prod.id}
@@ -3287,7 +3538,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </form>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:max-h-72 sm:overflow-y-auto pr-1">
               {purchaseReferenceItems.map((item) => (
                 <div
                   key={item.id}
@@ -3353,6 +3604,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           }}
           title={editingBranch ? 'تعديل بيانات الفرع' : 'إضافة فرع جديد (مع الربط الإلزامي)'}
           size="md"
+          hasUnsavedChanges={
+            editingBranch
+              ? branchName !== editingBranch.name ||
+                branchAddress !== editingBranch.address ||
+                branchPhone !== editingBranch.phone
+              : Boolean(branchName.trim())
+          }
         >
           <form onSubmit={handleSaveBranch} className="space-y-3.5 text-xs">
             <div>
@@ -3669,6 +3927,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           onClose={() => setShowTillModal(false)}
           title={editingTill ? 'تعديل الصندوق النقدي' : 'إضافة صندوق نقدي جديد'}
           size="md"
+          hasUnsavedChanges={
+            editingTill
+              ? tillName !== editingTill.name || tillCustodian !== (editingTill.custodianName || '')
+              : Boolean(tillName.trim() || tillBalance > 0)
+          }
         >
           <form onSubmit={handleSaveTill} className="space-y-3 text-xs">
             <div>
@@ -3827,6 +4090,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           onClose={() => setShowBankModal(false)}
           title={editingBank ? 'تعديل الحساب البنكي' : 'إضافة حساب بنكي أو محفظة'}
           size="md"
+          hasUnsavedChanges={
+            editingBank
+              ? bankAccNumber !== editingBank.accountNumber || bankName !== editingBank.bankName
+              : Boolean(bankAccNumber.trim() || bankBalance > 0)
+          }
         >
           <form onSubmit={handleSaveBank} className="space-y-3 text-xs">
             <div>
@@ -3986,6 +4254,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           onClose={() => setShowStaffModal(false)}
           title={editingStaff ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد'}
           size="md"
+          hasUnsavedChanges={
+            editingStaff
+              ? staffName !== editingStaff.name ||
+                staffPhone !== editingStaff.phone ||
+                staffBranchId !== editingStaff.branchId ||
+                staffPin !== String(editingStaff.pin || '2026').trim()
+              : Boolean(staffName.trim() || staffPhone.trim())
+          }
         >
           <form onSubmit={handleSaveStaff} className="space-y-3 text-xs">
             <div>
@@ -4250,6 +4526,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           }}
           title={editingSupplier ? 'تعديل بيانات المورد' : 'إضافة مورد جديد للمركز'}
           size="md"
+          hasUnsavedChanges={
+            editingSupplier
+              ? supName !== editingSupplier.name ||
+                supCompany !== editingSupplier.company ||
+                supPhone !== editingSupplier.phone
+              : Boolean(supName.trim() || supCompany.trim() || supPhone.trim())
+          }
         >
           <form onSubmit={handleSaveSupplier} className="space-y-3 text-xs">
             <div>
@@ -4342,6 +4625,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           onClose={() => setShowExpCatModal(false)}
           title={editingExpCat ? 'تعديل بند المصروف' : 'إضافة تصنيف مصروفات جديد'}
           size="sm"
+          hasUnsavedChanges={
+            editingExpCat
+              ? expCatName !== editingExpCat.name || expCatDesc !== (editingExpCat.description || '')
+              : Boolean(expCatName.trim() || expCatDesc.trim())
+          }
         >
           <form onSubmit={handleSaveExpCat} className="space-y-3 text-xs">
             <div>
@@ -4472,6 +4760,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           }}
           title={editingCustomerGroup ? 'تعديل فئة العملاء' : 'إضافة فئة عملاء جديدة'}
           size="md"
+          hasUnsavedChanges={
+            editingCustomerGroup
+              ? groupName !== editingCustomerGroup.name || groupDesc !== (editingCustomerGroup.description || '')
+              : Boolean(groupName.trim() || groupDesc.trim())
+          }
         >
           <form onSubmit={handleSaveCustomerGroup} className="space-y-3.5 text-xs">
             <div>
@@ -4588,6 +4881,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           }}
           title={editingInsCompany ? 'تعديل شركة التأمين' : 'إضافة شركة تأمين معتمدة'}
           size="md"
+          hasUnsavedChanges={
+            editingInsCompany
+              ? insCompName !== editingInsCompany.name || insCompCode !== editingInsCompany.code
+              : Boolean(insCompName.trim() || insCompCode.trim())
+          }
         >
           <form onSubmit={handleSaveInsCompany} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
