@@ -2,20 +2,14 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   ShieldCheck,
   Building2,
-  Phone,
   RotateCcw,
   CheckCircle2,
   UserCheck,
-  Wallet,
-  Landmark,
   Truck,
   Plus,
   Trash2,
   Edit2,
-  Tag,
-  Check,
-  Coins,
-  Users
+  Tag
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
@@ -196,10 +190,22 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onDirtyChange
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
+  const [selectedSettingsBranchId, setSelectedSettingsBranchId] = useState<string>(() => branches[0]?.id || 'all');
+  const [currencyFilter, setCurrencyFilter] = useState<'all' | CurrencyCode>('all');
   const [pendingSubTabSwitch, setPendingSubTabSwitch] = useState<
     null | { label: string; action: () => void }
   >(null);
   const subContentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (
+      selectedSettingsBranchId !== 'all' &&
+      branches.length > 0 &&
+      !branches.some((b) => b.id === selectedSettingsBranchId)
+    ) {
+      setSelectedSettingsBranchId(branches[0].id);
+    }
+  }, [branches, selectedSettingsBranchId]);
 
   // Non-blocking confirmation modal state (replaces window.confirm)
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -241,14 +247,69 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     setWorkingHours(center.workingHours);
   }, [center]);
 
-  // Helper to get currency rate & symbol
+  // Helper to get currency rate, symbol & distinct flag icon
   const getCurrencyMeta = (code: CurrencyCode) => {
     const found = currencies.find((c) => c.code === code);
-    if (found) return found;
-    if (code === 'SAR') return { code: 'SAR' as CurrencyCode, name: 'ريال سعودي', symbol: 'ر.س', rateToYER: 140 };
-    if (code === 'USD') return { code: 'USD' as CurrencyCode, name: 'دولار أمريكي', symbol: '$', rateToYER: 535 };
-    return { code: 'YER' as CurrencyCode, name: 'ريال يمني', symbol: 'ر.ي', rateToYER: 1 };
+    if (code === 'SAR') {
+      return {
+        code: 'SAR' as CurrencyCode,
+        icon: '🇸🇦',
+        name: found?.name || 'ريال سعودي',
+        symbol: found?.symbol || 'ر.س',
+        rateToYER: found?.rateToYER || 140
+      };
+    }
+    if (code === 'USD') {
+      return {
+        code: 'USD' as CurrencyCode,
+        icon: '🇺🇸',
+        name: found?.name || 'دولار أمريكي',
+        symbol: found?.symbol || '$',
+        rateToYER: found?.rateToYER || 535
+      };
+    }
+    return {
+      code: 'YER' as CurrencyCode,
+      icon: '🇾🇪',
+      name: found?.name || 'ريال يمني',
+      symbol: found?.symbol || 'ر.ي',
+      rateToYER: found?.rateToYER || 1
+    };
   };
+
+  const CURRENCY_UI_OPTIONS: Array<{
+    code: CurrencyCode;
+    icon: string;
+    symbol: string;
+    label: string;
+    activeClass: string;
+    badgeClass: string;
+  }> = [
+    {
+      code: 'YER',
+      icon: '🇾🇪',
+      symbol: 'ر.ي',
+      label: 'ريال يمني',
+      activeClass: 'bg-emerald-600/25 border-emerald-400 text-emerald-200 ring-1 ring-emerald-400/40',
+      badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+    },
+    {
+      code: 'SAR',
+      icon: '🇸🇦',
+      symbol: 'ر.س',
+      label: 'ريال سعودي',
+      activeClass: 'bg-sky-600/25 border-sky-400 text-sky-200 ring-1 ring-sky-400/40',
+      badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+    },
+    {
+      code: 'USD',
+      icon: '🇺🇸',
+      symbol: '$',
+      label: 'دولار أمريكي',
+      activeClass: 'bg-amber-600/25 border-amber-400 text-amber-200 ring-1 ring-amber-400/40',
+      badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+    }
+  ];
 
   // Branch Modal State + Mandatory 3-Part Linkage State (الصندوق + مجموعة العملاء + مدير الفرع)
   const [showBranchModal, setShowBranchModal] = useState(false);
@@ -838,17 +899,23 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     const usdRate = getCurrencyMeta('USD').rateToYER;
 
     if (useSplit) {
-      const totalYER = Math.round(splitYER + splitSAR * sarRate + splitUSD * usdRate);
-      const balances: Partial<Record<CurrencyCode, number>> = {};
-      if (splitYER > 0) balances.YER = splitYER;
-      if (splitSAR > 0) balances.SAR = splitSAR;
-      if (splitUSD > 0) balances.USD = splitUSD;
+      const safeYER = Math.max(0, splitYER || 0);
+      const safeSAR = Math.max(0, splitSAR || 0);
+      const safeUSD = Math.max(0, splitUSD || 0);
+      const totalYER = Math.round(safeYER + safeSAR * sarRate + safeUSD * usdRate);
+      const balances: Partial<Record<CurrencyCode, number>> = {
+        YER: safeYER,
+        SAR: safeSAR,
+        USD: safeUSD
+      };
       const dominant: CurrencyCode =
-        splitSAR > 0 && splitYER === 0 && splitUSD === 0
+        safeYER > 0
+          ? 'YER'
+          : safeSAR > 0
           ? 'SAR'
-          : splitUSD > 0 && splitYER === 0 && splitSAR === 0
+          : safeUSD > 0
           ? 'USD'
-          : 'YER';
+          : primaryCurrency;
       return {
         currency: dominant,
         currentBalanceYER: totalYER,
@@ -859,13 +926,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     }
 
     const meta = getCurrencyMeta(primaryCurrency);
-    const totalYER = Math.round(primaryAmt * meta.rateToYER);
+    const totalYER = Math.round((primaryAmt || 0) * meta.rateToYER);
     return {
       currency: primaryCurrency,
       currentBalanceYER: totalYER,
-      openingBalanceInCurrency: primaryAmt,
-      currentBalanceInCurrency: primaryAmt,
-      currencyBalances: { [primaryCurrency]: primaryAmt } as Partial<Record<CurrencyCode, number>>
+      openingBalanceInCurrency: primaryAmt || 0,
+      currentBalanceInCurrency: primaryAmt || 0,
+      currencyBalances: { [primaryCurrency]: primaryAmt || 0 } as Partial<Record<CurrencyCode, number>>
     };
   };
 
@@ -957,7 +1024,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     }
   };
 
-  // Submit Staff
+  // Submit Staff (Cash Till is strictly optional & disbursement-only; Customer Group is optional)
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName.trim()) return;
@@ -968,14 +1035,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     }
     const b = branches.find((item) => item.id === staffBranchId) || branches[0];
     const targetBranchId = b ? b.id : (editingStaff?.branchId || 'br-mabarzi-main');
-    const resolvedTill =
-      cashTills.find((t) => t.id === staffCashTillId && t.branchId === targetBranchId) ||
-      cashTills.find((t) => t.id === b?.cashTillId) ||
-      cashTills.find((t) => t.branchId === targetBranchId);
-    const resolvedGroup =
-      customerGroups.find((g) => g.id === staffCustomerGroupId && (g.branchId === targetBranchId || g.branchId === 'all' || !g.branchId)) ||
-      customerGroups.find((g) => g.id === b?.customerGroupId) ||
-      customerGroups.find((g) => g.branchId === targetBranchId);
+    const resolvedTill = staffCashTillId
+      ? cashTills.find((t) => t.id === staffCashTillId && t.branchId === targetBranchId)
+      : undefined;
+    const resolvedGroup = staffCustomerGroupId
+      ? customerGroups.find(
+          (g) => g.id === staffCustomerGroupId && (g.branchId === targetBranchId || g.branchId === 'all' || !g.branchId)
+        )
+      : undefined;
 
     if (editingStaff && onUpdateStaff) {
       const updatedStaff: StaffMember = {
@@ -1028,6 +1095,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onAddStaff(newStaff);
       setStaffName('');
       setStaffPhone('');
+      setStaffCashTillId('');
+      setStaffCustomerGroupId('');
       onShowToast(`تم تسجيل الموظف الجديد: ${newStaff.name} — يمكنك إضافة موظف آخر أو الإغلاق بزر ×`, 'success');
     }
   };
@@ -1219,12 +1288,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {[
-            { id: 'roles', label: '🛡️ الصلاحيات والمركز' },
-            { id: 'tills_banks', label: '🏦 الصناديق والبنوك' },
-            { id: 'customer_groups', label: '👥 فئات العملاء' },
-            { id: 'staff', label: '👨‍💼 الموظفون والكوادر' },
-            { id: 'suppliers', label: '🚚 دليل الموردين' },
-            { id: 'expenses_cats', label: '🏷️ بنود المصروفات' },
+            { id: 'roles', label: '🏢 الفرع والصلاحيات' },
+            { id: 'tills_banks', label: '💱 الصناديق والبنوك' },
+            { id: 'customer_groups', label: '👥 العملاء والتأمين' },
+            { id: 'staff', label: '👨‍💼 الموظفون والرواتب' },
+            { id: 'suppliers', label: '🚚 الموردون' },
+            { id: 'expenses_cats', label: '🏷️ المصروفات' },
             { id: 'optical_printer', label: '🖨️ الأصناف والطابعة' }
           ].map((tab) => {
             const isSelected = activeSubTab === tab.id;
@@ -1233,7 +1302,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectSubTab(tab.id as SettingsSubTab)}
-                className={`min-h-[46px] py-2 px-3 sm:px-2 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 text-center touch-manipulation select-none shrink-0 whitespace-nowrap sm:whitespace-normal ${
+                className={`min-h-[44px] py-2 px-3 sm:px-2 rounded-2xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 text-center touch-manipulation select-none shrink-0 whitespace-nowrap sm:whitespace-normal ${
                   isSelected
                     ? 'bg-gradient-to-r from-sky-600 to-teal-500 text-white shadow-md shadow-sky-600/30 ring-2 ring-sky-300/40'
                     : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700/80'
@@ -1244,6 +1313,44 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             );
           })}
         </div>
+
+        {/* Branch-Anchored Master Selector (الفرع كمرجع أساسي) */}
+        {(activeSubTab === 'roles' ||
+          activeSubTab === 'tills_banks' ||
+          activeSubTab === 'customer_groups' ||
+          activeSubTab === 'staff') && (
+          <div className="mt-3 pt-2.5 border-t border-slate-700/70 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-sky-300 ml-1">🏢 الفرع المرجعي:</span>
+            {branches.map((b) => {
+              const isBrSelected = selectedSettingsBranchId === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setSelectedSettingsBranchId(b.id)}
+                  className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer active:scale-95 border ${
+                    isBrSelected
+                      ? 'bg-sky-600/25 border-sky-400 text-white shadow-sm'
+                      : 'bg-slate-900/80 border-slate-700/80 text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  <span>{b.isMain ? '⭐' : '🏢'} {b.name}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSelectedSettingsBranchId('all')}
+              className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer active:scale-95 border ${
+                selectedSettingsBranchId === 'all'
+                  ? 'bg-teal-600/25 border-teal-400 text-teal-200'
+                  : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              🌐 كافة الفروع ({branches.length})
+            </button>
+          </div>
+        )}
       </div>
 
       <div ref={subContentRef} className="scroll-mt-20">
@@ -1604,14 +1711,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             </form>
           </div>
 
-          {/* Dynamic Branches Management inside Settings */}
+          {/* Unified Branch-Anchored Reference Workspace (الفرع كمرجع أساسي في الإعدادات) */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 gap-2">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-2">
               <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-sky-400" />
+                <span className="text-xl">🏢</span>
                 <div>
-                  <h3 className="font-bold text-white text-base">الفروع المعتمدة ({branches.length})</h3>
-                  <p className="text-xs text-slate-400">تنعكس الإضافات والتعديلات فوراً في قوائم الفواتير والموظفين والصناديق</p>
+                  <h3 className="font-bold text-white text-base">
+                    هيكل الفرع المرجعي والربط المتكامل ({branches.length} فروع)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    اختر الفرع لعرض وإدارة الصندوق، مجموعة العملاء، عملاء التأمين، مدير الفرع، والموظفين في لوحة موحدة
+                  </p>
                 </div>
               </div>
 
@@ -1642,105 +1753,245 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   }}
                   className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>+ إضافة فرع (مع الربط الإلزامي)</span>
+                  <span>➕ إضافة فرع جديد</span>
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {branches.map((b) => {
-                const linkedTill = cashTills.find((t) => t.id === b.cashTillId || t.branchId === b.id);
-                const linkedGroup = customerGroups.find((g) => g.id === b.customerGroupId || g.branchId === b.id);
-                const linkedManager = staff.find(
-                  (s) => s.id === b.managerStaffId || (s.branchId === b.id && s.name === b.managerName)
-                );
-                return (
-                <div
-                  key={b.id}
-                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className="font-bold text-white text-sm">{b.name}</h4>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {b.code} • {b.city || center.city} • {center.shortName || center.name}
-                      </span>
-                    </div>
-                    {b.isMain && <Badge variant="sky">رئيسي</Badge>}
-                  </div>
-                  <p className="text-[11px] text-slate-400 truncate">{b.address}</p>
+            {(() => {
+              const targetBranches =
+                selectedSettingsBranchId === 'all'
+                  ? branches
+                  : branches.filter((b) => b.id === selectedSettingsBranchId);
+              return (
+                <div className="space-y-4">
+                  {targetBranches.map((b) => {
+                    const branchTills = cashTills.filter((t) => t.id === b.cashTillId || t.branchId === b.id);
+                    const branchGroups = customerGroups.filter(
+                      (g) => g.id === b.customerGroupId || g.branchId === b.id
+                    );
+                    const branchInsuranceGroups = customerGroups.filter(
+                      (g) =>
+                        (g.isInsuranceGroup || g.name.includes('تأمين') || g.name.includes('المتخصصه')) &&
+                        (g.branchId === b.id || g.branchId === 'all' || !g.branchId)
+                    );
+                    const branchStaffList = staff.filter((s) => s.branchId === b.id);
+                    const linkedManager =
+                      staff.find((s) => s.id === b.managerStaffId) ||
+                      branchStaffList.find((s) => s.name === b.managerName) ||
+                      branchStaffList[0];
+                    const mgrBaseSalary = linkedManager?.baseSalaryYER ?? linkedManager?.salaryYER ?? 0;
+                    const mgrCommission = linkedManager?.commissionPercentage ?? 0;
 
-                  {/* 3-Part Linkage Summary */}
-                  <div className="bg-slate-900/70 p-2 rounded-xl border border-slate-800/80 space-y-1 text-[10px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">💵 الصندوق:</span>
-                      <span className="text-emerald-300 font-bold truncate max-w-[150px]">
-                        {linkedTill?.name || 'غير مرتبط'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">👥 مجموعة العملاء:</span>
-                      <span className="text-sky-300 font-bold truncate max-w-[150px]">
-                        {linkedGroup?.name || 'كافة العملاء'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-400">👔 مدير الفرع:</span>
-                      <span className="text-amber-300 font-bold truncate max-w-[150px]">
-                        {b.managerName || linkedManager?.name || 'غير معين'}
-                      </span>
-                    </div>
-                  </div>
+                    return (
+                      <div
+                        key={b.id}
+                        className="p-4 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-3.5"
+                      >
+                        {/* Branch Top Row & Manager + Salary/Commission */}
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-black text-white text-sm sm:text-base">{b.name}</h4>
+                              <span className="text-[10px] font-mono bg-slate-900 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-lg">
+                                {b.code} • {b.city || center.city}
+                              </span>
+                              {b.isMain && <Badge variant="sky">رئيسي</Badge>}
+                            </div>
+                            <p className="text-[11px] text-slate-400">
+                              📍 {b.address} • 📞 <span className="font-mono">{b.phone}</span>
+                            </p>
+                          </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/70">
-                    <span className="font-mono">{b.phone}</span>
-                    <div className="flex items-center gap-1">
-                      {onUpdateBranch && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingBranch(b);
-                            setBranchName(b.name);
-                            setBranchCode(b.code);
-                            setBranchCity(b.city);
-                            setBranchAddress(b.address);
-                            setBranchPhone(b.phone);
-                            setBranchIsMain(!!b.isMain);
-                            setEditBranchTillId(b.cashTillId || linkedTill?.id || '');
-                            setEditBranchGroupId(b.customerGroupId || linkedGroup?.id || '');
-                            setEditBranchManagerId(b.managerStaffId || linkedManager?.id || '');
-                            setShowBranchModal(true);
-                          }}
-                          className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
-                          title="تعديل الفرع"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {onDeleteBranch && branches.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDeleteTarget({
-                              title: 'تأكيد حذف الفرع',
-                              itemName: b.name,
-                              warningText: 'سيتم إزالة هذا الفرع من كافة القوائم المنسدلة فوراً.',
-                              onConfirm: () => onDeleteBranch(b.id)
-                            })
-                          }
-                          className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer"
-                          title="حذف الفرع"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                          <div className="flex items-center gap-1.5">
+                            {onUpdateBranch && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const linkedTill = branchTills[0];
+                                  const linkedGroup = branchGroups[0];
+                                  setEditingBranch(b);
+                                  setBranchName(b.name);
+                                  setBranchCode(b.code);
+                                  setBranchCity(b.city);
+                                  setBranchAddress(b.address);
+                                  setBranchPhone(b.phone);
+                                  setBranchIsMain(!!b.isMain);
+                                  setEditBranchTillId(b.cashTillId || linkedTill?.id || '');
+                                  setEditBranchGroupId(b.customerGroupId || linkedGroup?.id || '');
+                                  setEditBranchManagerId(b.managerStaffId || linkedManager?.id || '');
+                                  setShowBranchModal(true);
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold cursor-pointer"
+                              >
+                                ✏️ تعديل الفرع
+                              </button>
+                            )}
+                            {onDeleteBranch && branches.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    title: 'تأكيد حذف الفرع',
+                                    itemName: b.name,
+                                    warningText: 'سيتم إزالة هذا الفرع من كافة القوائم المنسدلة فوراً.',
+                                    onConfirm: () => onDeleteBranch(b.id)
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 text-xs font-bold cursor-pointer"
+                                title="حذف الفرع"
+                              >
+                                🗑️
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 3-Column Branch Anchors: Manager / Cash Till / Customer & Insurance Groups */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                          {/* 1. Manager & Salary/Commission */}
+                          <div className="p-3 rounded-xl bg-slate-900/80 border border-amber-500/25 space-y-1.5">
+                            <span className="text-[11px] font-bold text-amber-300 block">👔 مدير الفرع والراتب والعمولة</span>
+                            <div className="text-white font-bold">{b.managerName || linkedManager?.name || 'غير معين'}</div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-300">
+                              <span>📱 الجوال:</span>
+                              <span className="font-mono text-sky-300">{linkedManager?.phone || b.phone}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-300">
+                              <span>💵 الراتب الأساسي:</span>
+                              <span className="font-mono font-bold text-emerald-300">
+                                {mgrBaseSalary.toLocaleString()} ر.ي
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-300">
+                              <span>📈 نسبة العمولة:</span>
+                              <span className="font-mono font-bold text-amber-300">{mgrCommission}%</span>
+                            </div>
+                          </div>
+
+                          {/* 2. Branch Cash Till(s) with Separate Currencies */}
+                          <div className="p-3 rounded-xl bg-slate-900/80 border border-emerald-500/25 space-y-1.5">
+                            <span className="text-[11px] font-bold text-emerald-300 block">
+                              💵 صناديق الفرع ({branchTills.length})
+                            </span>
+                            {branchTills.length === 0 ? (
+                              <span className="text-[11px] text-slate-500">لا يوجد صندوق مرتبط بعد</span>
+                            ) : (
+                              branchTills.map((t) => {
+                                const cMeta = getCurrencyMeta(t.currency || 'YER');
+                                const bal = t.currentBalanceInCurrency ?? t.currentBalanceYER;
+                                return (
+                                  <div
+                                    key={t.id}
+                                    className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-[11px]"
+                                  >
+                                    <span className="text-white font-semibold truncate">{t.name}</span>
+                                    <span className="font-mono font-bold text-emerald-300 shrink-0">
+                                      {cMeta.icon} {bal.toLocaleString()} {cMeta.symbol}
+                                    </span>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+
+                          {/* 3. Customer Group & Branch Insurance Customers */}
+                          <div className="p-3 rounded-xl bg-slate-900/80 border border-teal-500/25 space-y-1.5">
+                            <span className="text-[11px] font-bold text-teal-300 block">
+                              👥 مجموعة العملاء والتأمين ({branchGroups.length + branchInsuranceGroups.length})
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {branchGroups.map((g) => (
+                                <span
+                                  key={g.id}
+                                  className="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 border border-sky-500/30 text-[10px] font-bold"
+                                >
+                                  👥 {g.name}
+                                </span>
+                              ))}
+                              {branchInsuranceGroups.map((g) => (
+                                <span
+                                  key={`ins-${g.id}`}
+                                  className="px-2 py-0.5 rounded-lg bg-teal-500/15 text-teal-200 border border-teal-500/30 text-[10px] font-bold"
+                                >
+                                  🛡️ {g.name}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="text-[10px] text-slate-400 pt-1">
+                              شركات التأمين المعتمدة: {insuranceCompanies.map((c) => c.name).slice(0, 3).join(' • ')}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Branch Staff Roster Table (Basic Salary + Commission + Optional Disbursement Till) */}
+                        <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-sky-300">
+                              👨‍💼 موظفو الفرع ورواتبهم ({branchStaffList.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectSubTab('staff')}
+                              className="text-[11px] text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                            >
+                              إدارة الكادر ←
+                            </button>
+                          </div>
+
+                          {branchStaffList.length === 0 ? (
+                            <p className="text-[11px] text-slate-500">لا يوجد موظفون مسجلون على هذا الفرع حالياً.</p>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {branchStaffList.map((st) => {
+                                const disbTill = st.assignedCashTillId
+                                  ? cashTills.find((t) => t.id === st.assignedCashTillId)
+                                  : undefined;
+                                return (
+                                  <div
+                                    key={st.id}
+                                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-1 text-[11px]"
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="font-bold text-white truncate">{st.name}</span>
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                          st.active !== false
+                                            ? 'bg-emerald-500/15 text-emerald-300'
+                                            : 'bg-rose-500/15 text-rose-300'
+                                        }`}
+                                      >
+                                        {st.active !== false ? 'نشط' : 'موقوف'}
+                                      </span>
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 truncate">
+                                      {st.profession || st.roleLabel} • 📱 {st.phone}
+                                    </span>
+                                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/70 font-mono">
+                                      <span className="text-emerald-300 font-bold">
+                                        {(st.baseSalaryYER ?? st.salaryYER).toLocaleString()} ر.ي
+                                      </span>
+                                      <span className="text-amber-300 font-bold">
+                                        عمولة: {st.commissionPercentage ?? 0}%
+                                      </span>
+                                    </div>
+                                    {disbTill && (
+                                      <span className="text-[10px] text-sky-300 truncate">
+                                        💸 صرف نثريات: {disbTill.name}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                );
-              })}
-            </div>
+              );
+            })()}
           </div>
 
           {/* Full JSON Backup & Safe Restore Card (Admin Only) */}
@@ -1796,16 +2047,152 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       {/* ========================================================= */}
       {/* 2. TILLS & BANKS MANAGEMENT TAB                          */}
       {/* ========================================================= */}
-      {activeSubTab === 'tills_banks' && (
-        <div className="space-y-5 animate-fade-in">
+      {activeSubTab === 'tills_banks' && (() => {
+        const branchFilteredTills =
+          selectedSettingsBranchId === 'all'
+            ? cashTills
+            : cashTills.filter((t) => t.branchId === selectedSettingsBranchId);
+
+        const matchesCurrencyFilter = (
+          itemCurrency: CurrencyCode | undefined,
+          balances?: Partial<Record<CurrencyCode, number>>
+        ) => {
+          if (currencyFilter === 'all') return true;
+          if ((balances?.[currencyFilter] || 0) > 0) return true;
+          return (itemCurrency || 'YER') === currencyFilter;
+        };
+
+        const filteredTills = branchFilteredTills.filter((t) =>
+          matchesCurrencyFilter(t.currency, t.currencyBalances)
+        );
+        const filteredBanks = bankAccounts.filter((b) =>
+          matchesCurrencyFilter(b.currency, b.currencyBalances)
+        );
+
+        const sumByCurrency = (
+          items: Array<{ currency?: CurrencyCode; currentBalanceYER: number; currentBalanceInCurrency?: number; currencyBalances?: Partial<Record<CurrencyCode, number>> }>,
+          code: CurrencyCode
+        ) =>
+          items.reduce((acc, item) => {
+            if (item.currencyBalances && item.currencyBalances[code] !== undefined) {
+              return acc + (item.currencyBalances[code] || 0);
+            }
+            if ((item.currency || 'YER') === code) {
+              return acc + (code === 'YER' ? item.currentBalanceYER : (item.currentBalanceInCurrency || 0));
+            }
+            return acc;
+          }, 0);
+
+        const renderCurrencyBadges = (
+          primaryCode: CurrencyCode | undefined,
+          primaryBalYER: number,
+          primaryNativeBal: number | undefined,
+          balances?: Partial<Record<CurrencyCode, number>>
+        ) => {
+          const activeList: Array<[CurrencyCode, number]> = balances
+            ? (Object.entries(balances) as [CurrencyCode, number][]).filter(([, v]) => (v || 0) > 0)
+            : [];
+          if (activeList.length === 0) {
+            const c = primaryCode || 'YER';
+            const val = c === 'YER' ? primaryBalYER : (primaryNativeBal ?? 0);
+            activeList.push([c, val]);
+          }
+          return (
+            <div className="flex flex-wrap gap-1.5">
+              {activeList.map(([code, amt]) => {
+                const uiOpt = CURRENCY_UI_OPTIONS.find((o) => o.code === code) || CURRENCY_UI_OPTIONS[0];
+                return (
+                  <span
+                    key={code}
+                    className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 ${uiOpt.badgeClass}`}
+                  >
+                    <span>{uiOpt.icon}</span>
+                    <span>{(amt || 0).toLocaleString()} {uiOpt.symbol}</span>
+                  </span>
+                );
+              })}
+            </div>
+          );
+        };
+
+        return (
+        <div className="space-y-4 animate-fade-in">
+          {/* Separated Currency Selector & Independent Totals Bar */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <span>💱</span>
+                <span>تصفية وعرض العملات المستقلة:</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCurrencyFilter('all')}
+                  className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    currencyFilter === 'all'
+                      ? 'bg-slate-700 border-slate-500 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  🌐 كل العملات
+                </button>
+                {CURRENCY_UI_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setCurrencyFilter(currencyFilter === opt.code ? 'all' : opt.code)}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1 ${
+                      currencyFilter === opt.code
+                        ? opt.activeClass
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <span>{opt.icon}</span>
+                    <span>{opt.label} ({opt.symbol})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Independent YER / SAR / USD Summary Strip (No Mixing) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              {CURRENCY_UI_OPTIONS.map((opt) => {
+                const tillsAmt = sumByCurrency(branchFilteredTills, opt.code);
+                const banksAmt = sumByCurrency(bankAccounts, opt.code);
+                return (
+                  <div
+                    key={opt.code}
+                    className="p-2.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg">{opt.icon}</span>
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-300 block">{opt.label}</span>
+                        <span className="text-[10px] text-slate-500">صناديق + بنوك</span>
+                      </div>
+                    </div>
+                    <div className="text-left font-mono">
+                      <span className="font-black text-white block">
+                        {(tillsAmt + banksAmt).toLocaleString()} {opt.symbol}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        ص: {tillsAmt.toLocaleString()} · ب: {banksAmt.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Cash Tills Section */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-2">
               <div className="flex items-center gap-2">
-                <Wallet className="w-5 h-5 text-emerald-400" />
+                <span className="text-lg">💵</span>
                 <div>
-                  <h3 className="font-bold text-white text-base">الصناديق النقدية (الكاشير والورشة)</h3>
-                  <p className="text-xs text-slate-400">إدارة صناديق {center.shortName || center.name} ({center.city || 'صنعاء'})</p>
+                  <h3 className="font-bold text-white text-base">الصناديق النقدية ({filteredTills.length})</h3>
+                  <p className="text-xs text-slate-400">إدارة صناديق {center.shortName || center.name} بعملات مستقلة</p>
                 </div>
               </div>
 
@@ -1813,18 +2200,22 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowVarianceModal(true)}
-                  className="py-1.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                  className="py-1.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold transition cursor-pointer"
                 >
-                  <span>كشف فروقات الصندوق</span>
+                  <span>⚖️ كشف الفروقات</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setEditingTill(null);
                     setTillName('');
-                    setTillBranchId(branches[0]?.id || 'br-mabarzi-main');
+                    setTillBranchId(
+                      selectedSettingsBranchId !== 'all'
+                        ? selectedSettingsBranchId
+                        : branches[0]?.id || 'br-mabarzi-main'
+                    );
                     setTillCustodian('');
-                    setTillCurrency('YER');
+                    setTillCurrency(currencyFilter === 'all' ? 'YER' : currencyFilter);
                     setTillBalance(0);
                     setTillUseMultiSplit(false);
                     setTillBalYER(0);
@@ -1832,16 +2223,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setTillBalUSD(0);
                     setShowTillModal(true);
                   }}
-                  className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                  className="py-1.5 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>+ صندوق جديد</span>
+                  <span>➕ صندوق جديد</span>
                 </button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {cashTills.map((till) => {
+              {filteredTills.map((till) => {
                 const curCode = till.currency || 'YER';
                 const curMeta = getCurrencyMeta(curCode);
                 const nativeBal = till.currentBalanceInCurrency ?? till.currentBalanceYER;
@@ -1853,41 +2243,24 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   key={till.id}
                   className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 transition space-y-2.5"
                 >
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="font-bold text-white text-sm">{till.name}</h4>
                       <p className="text-[11px] text-slate-400">{till.branchName}</p>
                     </div>
-                    <span className="text-[10px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full font-mono">
-                      {curCode}
+                    <span className="text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold shrink-0">
+                      {splitEntries.length > 1 ? '💱 متعدد العملات' : `${curMeta.icon} ${curCode}`}
                     </span>
                   </div>
 
-                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1.5 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400">الرصيد الدفتري:</span>
-                      <div className="text-left">
-                        <span className="font-mono font-bold text-emerald-400 text-sm block">
-                          {curCode !== 'YER'
-                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
-                            : `${till.currentBalanceYER.toLocaleString()} ر.ي`}
-                        </span>
-                        {curCode !== 'YER' && (
-                          <span className="font-mono text-[10px] text-slate-400">
-                            ≈ {till.currentBalanceYER.toLocaleString()} ر.ي
-                          </span>
-                        )}
-                      </div>
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-2 text-xs">
+                    {renderCurrencyBadges(curCode, till.currentBalanceYER, nativeBal, till.currencyBalances)}
+                    <div className="flex justify-between items-center pt-1 border-t border-slate-800/70 text-[10px] text-slate-400">
+                      <span>المعادل التقديري باليمني:</span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        ≈ {till.currentBalanceYER.toLocaleString()} ر.ي
+                      </span>
                     </div>
-                    {splitEntries.length > 1 && (
-                      <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/70">
-                        {splitEntries.map(([code, amt]) => (
-                          <span key={code} className="text-[10px] font-mono bg-slate-950 px-1.5 py-0.5 rounded text-sky-300 border border-slate-800">
-                            {(amt || 0).toLocaleString()} {getCurrencyMeta(code).symbol}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
@@ -1913,7 +2286,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
                         title="تعديل الصندوق"
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
+                        ✏️
                       </button>
                       {onDeleteCashTill && cashTills.length > 1 && (
                         <button
@@ -1931,7 +2304,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                           title="حذف الصندوق"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          🗑️
                         </button>
                       )}
                     </div>
@@ -1944,12 +2317,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
           {/* Bank Accounts & Digital Wallets Section */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-3 gap-2">
               <div className="flex items-center gap-2">
-                <Landmark className="w-5 h-5 text-sky-400" />
+                <span className="text-lg">🏦</span>
                 <div>
-                  <h3 className="font-bold text-white text-base">الحسابات البنكية والمحافظ الرقمية</h3>
-                  <p className="text-xs text-slate-400">بنك الكريمي، التضامن، ون كاش، وجيب (متعدد العملات)</p>
+                  <h3 className="font-bold text-white text-base">البنوك والمحافظ الرقمية ({filteredBanks.length})</h3>
+                  <p className="text-xs text-slate-400">حسابات مفردة أو متعددة العملات (🇾🇪 ر.ي · 🇸🇦 ر.س · 🇺🇸 $)</p>
                 </div>
               </div>
 
@@ -1959,23 +2332,22 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   setEditingBank(null);
                   setBankAccNumber('');
                   setBankHolder(center.name);
-                  setBankCurrency('YER');
+                  setBankCurrency(currencyFilter === 'all' ? 'YER' : currencyFilter);
                   setBankBalance(0);
-                  setBankUseMultiSplit(false);
+                  setBankUseMultiSplit(true);
                   setBankBalYER(0);
                   setBankBalSAR(0);
                   setBankBalUSD(0);
                   setShowBankModal(true);
                 }}
-                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>+ حساب / محفظة جديدة</span>
+                <span>➕ حساب / محفظة متعددة العملات</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {bankAccounts.map((acc) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredBanks.map((acc) => {
                 const curCode = acc.currency || 'YER';
                 const curMeta = getCurrencyMeta(curCode);
                 const nativeBal = acc.currentBalanceInCurrency ?? acc.currentBalanceYER;
@@ -1987,41 +2359,24 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   key={acc.id}
                   className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2.5"
                 >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-white text-xs sm:text-sm">{acc.bankName}</h4>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-white text-xs sm:text-sm truncate">{acc.bankName}</h4>
                       <p className="text-[11px] font-mono text-sky-400 mt-0.5">رقم: {acc.accountNumber}</p>
                     </div>
-                    <span className="text-[10px] bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-full font-mono">
-                      {curCode}
+                    <span className="text-[10px] bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-bold shrink-0">
+                      {splitEntries.length > 1 ? '💱 متعدد العملات' : `${curMeta.icon} ${curCode}`}
                     </span>
                   </div>
 
-                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1.5 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-400">الرصيد:</span>
-                      <div className="text-left">
-                        <span className="font-mono font-bold text-sky-300 text-sm block">
-                          {curCode !== 'YER'
-                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
-                            : `${acc.currentBalanceYER.toLocaleString()} ر.ي`}
-                        </span>
-                        {curCode !== 'YER' && (
-                          <span className="font-mono text-[10px] text-slate-400">
-                            ≈ {acc.currentBalanceYER.toLocaleString()} ر.ي
-                          </span>
-                        )}
-                      </div>
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-2 text-xs">
+                    {renderCurrencyBadges(curCode, acc.currentBalanceYER, nativeBal, acc.currencyBalances)}
+                    <div className="flex justify-between items-center pt-1 border-t border-slate-800/70 text-[10px] text-slate-400">
+                      <span>المعادل الإجمالي باليمني:</span>
+                      <span className="font-mono font-bold text-sky-300">
+                        ≈ {acc.currentBalanceYER.toLocaleString()} ر.ي
+                      </span>
                     </div>
-                    {splitEntries.length > 1 && (
-                      <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/70">
-                        {splitEntries.map(([code, amt]) => (
-                          <span key={code} className="text-[10px] font-mono bg-slate-950 px-1.5 py-0.5 rounded text-emerald-300 border border-slate-800">
-                            {(amt || 0).toLocaleString()} {getCurrencyMeta(code).symbol}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
@@ -2048,7 +2403,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         className="p-1 hover:text-sky-400 text-slate-400 cursor-pointer"
                         title="تعديل الحساب"
                       >
-                        <Edit2 className="w-3.5 h-3.5" />
+                        ✏️
                       </button>
                       {onDeleteBankAccount && bankAccounts.length > 1 && (
                         <button
@@ -2066,7 +2421,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           className="p-1 hover:text-rose-400 text-slate-400 cursor-pointer touch-manipulation"
                           title="حذف الحساب"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          🗑️
                         </button>
                       )}
                     </div>
@@ -2077,7 +2432,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================= */}
       {/* 2.5 CUSTOMER GROUPS & INSURANCE CATEGORIES TAB            */}
@@ -2087,11 +2443,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-sky-400" />
+                <span className="text-lg">👥</span>
                 <div>
-                  <h3 className="font-bold text-white text-base">إدارة فئات ومجموعات العملاء</h3>
+                  <h3 className="font-bold text-white text-base">مجموعات العملاء وعملاء التأمين</h3>
                   <p className="text-xs text-slate-400">
-                    تحديد تصنيفات العملاء، فئات التأمين الصحي المعتمدة (مثل عملاء المتخصصه للتأمين)، ونسب الخصم التلقائية
+                    تصنيفات العملاء وفئات التأمين الصحي المرتبطة بالفرع المختار
                   </p>
                 </div>
               </div>
@@ -2103,20 +2459,27 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   setGroupName('');
                   setGroupDesc('');
                   setGroupDiscount(0);
-                  setGroupBranchId('all');
+                  setGroupBranchId(selectedSettingsBranchId !== 'all' ? selectedSettingsBranchId : 'all');
                   setGroupIsInsurance(false);
                   setGroupInsuranceCompanyId(insuranceCompanies[0]?.id || '');
                   setShowCustomerGroupModal(true);
                 }}
-                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>+ إضافة فئة عملاء / تأمين</span>
+                <span>➕ إضافة فئة عملاء / تأمين</span>
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {customerGroups.map((grp) => {
+              {customerGroups
+                .filter(
+                  (grp) =>
+                    selectedSettingsBranchId === 'all' ||
+                    grp.branchId === selectedSettingsBranchId ||
+                    grp.branchId === 'all' ||
+                    !grp.branchId
+                )
+                .map((grp) => {
                 const isInsurance = Boolean(
                   grp.isInsuranceGroup ||
                   grp.name.includes('تأمين') ||
@@ -2360,9 +2723,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const firstBr = branches[0];
-                    const defaultTill = cashTills.find((t) => t.id === firstBr?.cashTillId) || cashTills.find((t) => t.branchId === firstBr?.id);
-                    const defaultGrp = customerGroups.find((g) => g.id === firstBr?.customerGroupId) || customerGroups.find((g) => g.branchId === firstBr?.id);
+                    const firstBr =
+                      (selectedSettingsBranchId !== 'all'
+                        ? branches.find((b) => b.id === selectedSettingsBranchId)
+                        : branches[0]) || branches[0];
                     setEditingStaff(null);
                     setStaffName('');
                     setStaffProfession('أخصائي بصريات وفاحص نظر');
@@ -2375,14 +2739,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setStaffSalary(180000);
                     setStaffPin(String(Math.floor(1000 + Math.random() * 9000)));
                     setStaffActive(true);
-                    setStaffCashTillId(defaultTill?.id || '');
-                    setStaffCustomerGroupId(defaultGrp?.id || '');
+                    setStaffCashTillId('');
+                    setStaffCustomerGroupId('');
                     setShowStaffModal(true);
                   }}
-                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer touch-manipulation"
+                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer touch-manipulation"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>+ إضافة موظف جديد</span>
+                  <span>➕ إضافة موظف جديد</span>
                 </button>
               </div>
             </div>
@@ -2412,7 +2775,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {staff.map((s) => {
+              {staff
+                .filter((s) => selectedSettingsBranchId === 'all' || s.branchId === selectedSettingsBranchId)
+                .map((s) => {
                 const savedActive = s.active !== false;
                 const isStaffActive =
                   s.id in draftStaffActiveMap ? draftStaffActiveMap[s.id] : savedActive;
@@ -2420,15 +2785,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 const staffPinVal = String(s.pin || '2026').trim();
                 const isRevealed = Boolean(revealedStaffPins[s.id]);
                 const branchObj = branches.find((b) => b.id === s.branchId);
-                const tillObj =
-                  cashTills.find((t) => t.id === s.assignedCashTillId) ||
-                  cashTills.find((t) => t.id === branchObj?.cashTillId) ||
-                  cashTills.find((t) => t.branchId === s.branchId);
+                const disbTillObj = s.assignedCashTillId
+                  ? cashTills.find((t) => t.id === s.assignedCashTillId)
+                  : undefined;
                 const fullLoginMessage = [
                   `مرحباً ${s.name}،`,
                   `بيانات دخولك إلى نظام (${center.name}):`,
                   `• الفرع: ${branchObj?.name || s.branchName}`,
-                  tillObj ? `• الصندوق المخصص: ${tillObj.name}` : null,
+                  disbTillObj ? `• صندوق الصرف (نثريات فقط): ${disbTillObj.name}` : null,
                   `• رمز الدخول (PIN): ${staffPinVal}`
                 ]
                   .filter(Boolean)
@@ -2465,13 +2829,16 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         <span className="text-slate-200 font-semibold">{branchObj?.name || s.branchName}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">الصندوق المخصص:</span>
-                        <span className="text-amber-300 font-semibold">{tillObj?.name || 'صندوق الفرع الافتراضي'}</span>
+                        <span className="text-slate-400">صندوق الصرف (نثريات فقط):</span>
+                        <span className={disbTillObj ? 'text-amber-300 font-semibold' : 'text-slate-500'}>
+                          {disbTillObj?.name || 'اختياري (غير مرتبط)'}
+                        </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">الراتب الأساسي:</span>
+                        <span className="text-slate-400">الراتب الأساسي / العمولة:</span>
                         <span className="font-mono font-bold text-emerald-400">
-                          {s.salaryYER.toLocaleString()} ر.ي
+                          {(s.baseSalaryYER ?? s.salaryYER).toLocaleString()} ر.ي ·{' '}
+                          <span className="text-amber-300">{s.commissionPercentage ?? 0}%</span>
                         </span>
                       </div>
                     </div>
@@ -2554,15 +2921,6 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const br = branches.find((b) => b.id === s.branchId) || branches[0];
-                            const defTill =
-                              cashTills.find((t) => t.id === s.assignedCashTillId) ||
-                              cashTills.find((t) => t.id === br?.cashTillId) ||
-                              cashTills.find((t) => t.branchId === s.branchId);
-                            const defGrp =
-                              customerGroups.find((g) => g.id === s.assignedCustomerGroupId) ||
-                              customerGroups.find((g) => g.id === br?.customerGroupId) ||
-                              customerGroups.find((g) => g.branchId === s.branchId);
                             setEditingStaff(s);
                             setStaffName(s.name);
                             setStaffProfession(s.profession || s.roleLabel);
@@ -2578,8 +2936,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             setStaffAdvanceLimit(s.maxAdvanceLimitYER);
                             setStaffPin(staffPinVal);
                             setStaffActive(isStaffActive);
-                            setStaffCashTillId(defTill?.id || '');
-                            setStaffCustomerGroupId(defGrp?.id || '');
+                            setStaffCashTillId(s.assignedCashTillId || '');
+                            setStaffCustomerGroupId(s.assignedCustomerGroupId || '');
                             setShowStaffModal(true);
                           }}
                           className="p-1.5 hover:text-sky-400 text-slate-400 cursor-pointer touch-manipulation"
@@ -3972,41 +4330,51 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               />
             </div>
 
-            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-200 font-bold flex items-center gap-1.5">
-                  <Coins className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>الرصيد الافتتاحي وعملة الصندوق</span>
+                  <span>💱</span>
+                  <span>العملة والرصيد الافتتاحي</span>
                 </span>
-                <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={tillUseMultiSplit}
-                    onChange={(e) => setTillUseMultiSplit(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
-                  />
-                  <span>تقسيم متعدد العملات</span>
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setTillUseMultiSplit((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    tillUseMultiSplit
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {tillUseMultiSplit ? '💱 متعدد العملات (مفعل)' : '➕ تفعيل تعدد العملات'}
+                </button>
               </div>
 
               {!tillUseMultiSplit ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-2.5">
                   <div>
-                    <label className="block text-slate-400 mb-1">العملة المعتمدة:</label>
-                    <select
-                      value={tillCurrency}
-                      onChange={(e) => setTillCurrency(e.target.value as CurrencyCode)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold"
-                    >
-                      <option value="YER">ريال يمني (ر.ي - YER)</option>
-                      <option value="SAR">ريال سعودي (ر.س - SAR)</option>
-                      <option value="USD">دولار أمريكي ($ - USD)</option>
-                    </select>
+                    <label className="block text-slate-400 mb-1.5">اختر العملة المستقلة للصندوق:</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {CURRENCY_UI_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setTillCurrency(opt.code)}
+                          className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                            tillCurrency === opt.code
+                              ? opt.activeClass
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <span className="text-sm leading-none">{opt.icon}</span>
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div>
                     <label className="block text-slate-400 mb-1">
-                      الرصيد الافتتاحي ({getCurrencyMeta(tillCurrency).symbol}):
+                      الرصيد الافتتاحي ({getCurrencyMeta(tillCurrency).icon} {getCurrencyMeta(tillCurrency).symbol}):
                     </label>
                     <NumericInput
                       value={tillBalance}
@@ -4017,32 +4385,32 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">ريال يمني (ر.ي):</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-emerald-500/30">
+                    <label className="block text-[11px] text-emerald-300 font-bold mb-1">🇾🇪 ريال يمني (ر.ي):</label>
                     <NumericInput
                       value={tillBalYER}
                       onValueChange={setTillBalYER}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">ريال سعودي (ر.س):</label>
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-sky-500/30">
+                    <label className="block text-[11px] text-sky-300 font-bold mb-1">🇸🇦 ريال سعودي (ر.س):</label>
                     <NumericInput
                       value={tillBalSAR}
                       onValueChange={setTillBalSAR}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">دولار (USD $):</label>
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-amber-500/30">
+                    <label className="block text-[11px] text-amber-300 font-bold mb-1">🇺🇸 دولار أمريكي ($):</label>
                     <NumericInput
                       value={tillBalUSD}
                       onValueChange={setTillBalUSD}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
                     />
                   </div>
                 </div>
@@ -4069,7 +4437,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 type="submit"
                 className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
-                حفظ الصندوق
+                💾 حفظ الصندوق
               </button>
               <button
                 type="button"
@@ -4136,41 +4504,51 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               />
             </div>
 
-            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-slate-200 font-bold flex items-center gap-1.5">
-                  <Coins className="w-3.5 h-3.5 text-sky-400" />
-                  <span>الرصيد الافتتاحي وعملة الحساب</span>
+                  <span>💱</span>
+                  <span>أرصدة الحساب بالعملات</span>
                 </span>
-                <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={bankUseMultiSplit}
-                    onChange={(e) => setBankUseMultiSplit(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-900 text-sky-500"
-                  />
-                  <span>تقسيم متعدد العملات</span>
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setBankUseMultiSplit((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    bankUseMultiSplit
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {bankUseMultiSplit ? '💱 حساب متعدد العملات (مفعل)' : 'عملة واحدة'}
+                </button>
               </div>
 
               {!bankUseMultiSplit ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-2.5">
                   <div>
-                    <label className="block text-slate-400 mb-1">عملة الحساب:</label>
-                    <select
-                      value={bankCurrency}
-                      onChange={(e) => setBankCurrency(e.target.value as CurrencyCode)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold"
-                    >
-                      <option value="YER">ريال يمني (ر.ي - YER)</option>
-                      <option value="SAR">ريال سعودي (ر.س - SAR)</option>
-                      <option value="USD">دولار أمريكي ($ - USD)</option>
-                    </select>
+                    <label className="block text-slate-400 mb-1.5">اختر العملة:</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {CURRENCY_UI_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setBankCurrency(opt.code)}
+                          className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                            bankCurrency === opt.code
+                              ? opt.activeClass
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <span className="text-sm leading-none">{opt.icon}</span>
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div>
                     <label className="block text-slate-400 mb-1">
-                      الرصيد الدفتري ({getCurrencyMeta(bankCurrency).symbol}):
+                      الرصيد الدفتري ({getCurrencyMeta(bankCurrency).icon} {getCurrencyMeta(bankCurrency).symbol}):
                     </label>
                     <NumericInput
                       value={bankBalance}
@@ -4181,32 +4559,32 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">ريال يمني (ر.ي):</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-emerald-500/30">
+                    <label className="block text-[11px] text-emerald-300 font-bold mb-1">🇾🇪 ريال يمني (ر.ي):</label>
                     <NumericInput
                       value={bankBalYER}
                       onValueChange={setBankBalYER}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-emerald-300 font-mono font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">ريال سعودي (ر.س):</label>
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-sky-500/30">
+                    <label className="block text-[11px] text-sky-300 font-bold mb-1">🇸🇦 ريال سعودي (ر.س):</label>
                     <NumericInput
                       value={bankBalSAR}
                       onValueChange={setBankBalSAR}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-sky-300 font-mono font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">دولار (USD $):</label>
+                  <div className="p-2 rounded-xl bg-slate-900/90 border border-amber-500/30">
+                    <label className="block text-[11px] text-amber-300 font-bold mb-1">🇺🇸 دولار أمريكي ($):</label>
                     <NumericInput
                       value={bankBalUSD}
                       onValueChange={setBankBalUSD}
                       min={0}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-mono font-bold"
                     />
                   </div>
                 </div>
@@ -4233,7 +4611,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 type="submit"
                 className="flex-1 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs cursor-pointer"
               >
-                حفظ الحساب
+                💾 حفظ الحساب
               </button>
               <button
                 type="button"
@@ -4313,15 +4691,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   onChange={(e) => {
                     const nextBrId = e.target.value;
                     setStaffBranchId(nextBrId);
-                    const brObj = branches.find((b) => b.id === nextBrId);
-                    const nextTill =
-                      cashTills.find((t) => t.id === brObj?.cashTillId) ||
-                      cashTills.find((t) => t.branchId === nextBrId);
-                    const nextGrp =
-                      customerGroups.find((g) => g.id === brObj?.customerGroupId) ||
-                      customerGroups.find((g) => g.branchId === nextBrId);
-                    setStaffCashTillId(nextTill?.id || '');
-                    setStaffCustomerGroupId(nextGrp?.id || '');
+                    setStaffCashTillId('');
+                    setStaffCustomerGroupId('');
                   }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
                 >
@@ -4345,32 +4716,39 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
             </div>
 
-            {/* Branch Cash Till, Customer Group, Employee PIN & Active Status */}
+            {/* Optional Disbursement-Only Cash Till & Optional Customer Group */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">الصندوق المخصص للموظف:</label>
+                <label className="block text-amber-300 font-semibold mb-1">
+                  💸 صندوق الصرف فقط — نثريات وسلف (اختياري):
+                </label>
                 <select
                   value={staffCashTillId}
                   onChange={(e) => setStaffCashTillId(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
                 >
+                  <option value="">— بدون ربط بصندوق صرف (اختياري) —</option>
                   {cashTills
                     .filter((t) => t.branchId === staffBranchId)
                     .map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.name}
+                        {t.name} (للصرف فقط)
                       </option>
                     ))}
                 </select>
+                <p className="text-[10px] text-slate-500 mt-0.5">يُستخدم لصرف النثريات والسلف فقط عند اختياره</p>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-semibold mb-1">مجموعة العملاء المخصصة:</label>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  👥 مجموعة العملاء المخصصة (اختياري):
+                </label>
                 <select
                   value={staffCustomerGroupId}
                   onChange={(e) => setStaffCustomerGroupId(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
                 >
+                  <option value="">— بدون تخصيص مجموعة (اختياري) —</option>
                   {customerGroups
                     .filter((g) => g.branchId === staffBranchId || g.branchId === 'all' || !g.branchId)
                     .map((g) => (

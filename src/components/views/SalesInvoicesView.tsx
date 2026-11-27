@@ -190,11 +190,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   preferredCashTillId,
   preferredCustomerGroupId
 }) => {
-  // Filters (نقداً / أجل / تأمين / مردودات)
+  // Filters (نقداً / أجل / تأمين / مردودات + قائمة الأصناف)
   const [searchTerm, setSearchTerm] = useState('');
   const [paymentTermFilter, setPaymentTermFilter] = useState<'all' | 'نقداً' | 'أجل' | 'دفعات مجدولة'>('all');
   const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance' | 'returns'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceRecord['status']>('all');
+  const [salesItemCategoryFilter, setSalesItemCategoryFilter] = useState<'all' | ProductCategory>('all');
+  const [invoiceCategoryChoice, setInvoiceCategoryChoice] = useState<ProductCategory>('optics');
 
   // Role Permissions Helpers (Strictly 2 Roles: admin | sales)
   const isAdmin = currentUserRole === 'admin';
@@ -397,8 +399,39 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(true);
   const [showExportAccountingModal, setShowExportAccountingModal] = useState(false);
 
+  // Category switcher for New Invoice Modal (renders ONLY fields/table of selected category)
+  const categoryFilteredProducts = (() => {
+    const matched = products.filter((p) => p.category === invoiceCategoryChoice);
+    return matched.length > 0 ? matched : products;
+  })();
+
+  const handleInvoiceCategoryChange = (nextCat: ProductCategory) => {
+    setInvoiceCategoryChoice(nextCat);
+    setShowWarrantyFields(nextCat === 'audiology');
+    const matched = products.filter((p) => p.category === nextCat);
+    const firstMatch = matched[0] || products[0];
+    if (firstMatch) {
+      setSelectedProdId(firstMatch.id);
+      const price = firstMatch.sellingPriceYER || 0;
+      const newTot =
+        invoiceCurrency === 'YER'
+          ? price * quantity
+          : Number(((price * quantity) / currentExchangeRate).toFixed(2));
+      setManualTotalAmount(newTot);
+      setIsTotalManuallyEdited(false);
+      if (paymentTerm === 'نقداً') {
+        setPaidAmount(newTot);
+      } else if (paymentTerm === 'أقساط / دفعات') {
+        setPaidAmount(Number((newTot * 0.5).toFixed(invoiceCurrency === 'YER' ? 0 : 2)));
+      }
+    }
+  };
+
   // Handle barcode scanned product selection
   const handleBarcodeProductScanned = (product: ProductItem, scannedCode: string) => {
+    const prodCat = product.category || 'optics';
+    setInvoiceCategoryChoice(prodCat);
+    setShowWarrantyFields(prodCat === 'audiology');
     setSelectedProdId(product.id);
     const price = product.sellingPriceYER || 0;
     const currentQ = quantity || 1;
@@ -417,6 +450,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       if (!salesStaffId && allowedBranchStaff.length > 0) {
         setSalesStaffId(allowedBranchStaff[0].id);
       }
+      setInvoiceCategoryChoice(prodCat);
+      setShowWarrantyFields(prodCat === 'audiology');
       setSelectedProdId(product.id);
       setManualTotalAmount(price);
       setPaidAmount(price);
@@ -445,6 +480,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const resetForm = () => {
     setCustomerName('');
     setCustomerPhone('');
+    setInvoiceCategoryChoice('optics');
+    const firstOpticProd = products.find((p) => p.category === 'optics') || products[0];
+    if (firstOpticProd) setSelectedProdId(firstOpticProd.id);
     setQuantity(1);
     setManualTotalAmount(null);
     setIsTotalManuallyEdited(false);
@@ -667,7 +705,21 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     }
 
     const matchStatus = statusFilter === 'all' || inv.status === statusFilter;
-    return matchBranch && matchSearch && matchQuick && matchTerm && matchStatus;
+
+    let matchItemCategory = true;
+    if (salesItemCategoryFilter !== 'all') {
+      if (salesItemCategoryFilter === 'optics') {
+        matchItemCategory = Boolean(inv.isOpticsOrder || inv.items.some((it) => it.category === 'optics'));
+      } else if (salesItemCategoryFilter === 'audiology') {
+        matchItemCategory = Boolean(
+          inv.isAudiologyOrder || inv.hearingAidWarranty || inv.items.some((it) => it.category === 'audiology')
+        );
+      } else {
+        matchItemCategory = inv.items.some((it) => it.category === salesItemCategoryFilter);
+      }
+    }
+
+    return matchBranch && matchSearch && matchQuick && matchTerm && matchStatus && matchItemCategory;
   });
 
   // Calculate upcoming / overdue installments count for WhatsApp alerts (strictly filtered by branch)
@@ -709,6 +761,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
         (data.detectedCategory === 'optics' && p.category === 'optics')
     );
     if (matched) {
+      setInvoiceCategoryChoice(matched.category || 'optics');
+      setShowWarrantyFields(matched.category === 'audiology');
       setSelectedProdId(matched.id);
     }
     if (data.paidAmountYER) {
@@ -836,8 +890,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       notes: isSelectedGroupInsurance
         ? `فاتورة تأمين صحي (${finalGroupName}) - موافقة: ${approvalNumber} - كود: ${insuranceCode}${notes ? ' - ' + notes : ''}`
         : bankReferenceNumber ? `مرجع الإشعار البنكي: ${bankReferenceNumber}. ${notes}` : notes,
-      isOpticsOrder: isSelectedGroupInsurance || finalProdCategory !== 'audiology',
-      isAudiologyOrder: !isSelectedGroupInsurance && finalProdCategory === 'audiology',
+      isOpticsOrder: isSelectedGroupInsurance || invoiceCategoryChoice === 'optics',
+      isAudiologyOrder: !isSelectedGroupInsurance && invoiceCategoryChoice === 'audiology',
 
       // Flexible Staff Commission Tracking
       salesStaffId: selectedStaffMember?.id,
@@ -855,25 +909,26 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       invoiceImageUrl: attachedInvoiceImage || undefined,
       ocrExtractedData: ocrDataInfo || undefined,
 
-      // Standard Optical Order Spec & Rx (strictly for non-insurance orders)
-      opticalOrderDetails: !isSelectedGroupInsurance
-        ? {
-            itemCategory: optItemCategory,
-            itemType: optItemType,
-            color: optColor,
-            rx: {
-              odSph: hasRxValues ? odSph.trim() : '',
-              odCyl: hasRxValues ? odCyl.trim() : '',
-              odAxis: hasRxValues ? odAxis.trim() : '',
-              odAdd: hasRxValues ? odAdd.trim() : '',
-              osSph: hasRxValues ? osSph.trim() : '',
-              osCyl: hasRxValues ? osCyl.trim() : '',
-              osAxis: hasRxValues ? osAxis.trim() : '',
-              osAdd: hasRxValues ? osAdd.trim() : '',
-              ipd: hasRxValues ? optIpd.trim() : ''
+      // Standard Optical Order Spec & Rx (strictly for non-insurance optics orders)
+      opticalOrderDetails:
+        !isSelectedGroupInsurance && invoiceCategoryChoice === 'optics'
+          ? {
+              itemCategory: optItemCategory,
+              itemType: optItemType,
+              color: optColor,
+              rx: {
+                odSph: hasRxValues ? odSph.trim() : '',
+                odCyl: hasRxValues ? odCyl.trim() : '',
+                odAxis: hasRxValues ? odAxis.trim() : '',
+                odAdd: hasRxValues ? odAdd.trim() : '',
+                osSph: hasRxValues ? osSph.trim() : '',
+                osCyl: hasRxValues ? osCyl.trim() : '',
+                osAxis: hasRxValues ? osAxis.trim() : '',
+                osAdd: hasRxValues ? osAdd.trim() : '',
+                ipd: hasRxValues ? optIpd.trim() : ''
+              }
             }
-          }
-        : undefined,
+          : undefined,
 
       // Medical Insurance Claim Details
       isInsuranceOrder: isInsuranceOrder || isSelectedGroupInsurance,
@@ -898,10 +953,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
           }
         : undefined,
 
-      // Hearing Aid Warranty & Replacement Tracking
+      // Hearing Aid Warranty & Replacement Tracking (strictly for audiology category)
       hearingAidWarranty:
         !isSelectedGroupInsurance &&
-        (showWarrantyFields || finalProdCategory === 'audiology') &&
+        invoiceCategoryChoice === 'audiology' &&
         (haDeviceModel.trim() || haSerialNumber.trim())
           ? {
               deviceModel: haDeviceModel.trim() || finalProdName,
@@ -1282,18 +1337,36 @@ ${itemsText}
           )}
 
           {quickSalesFilter !== 'returns' && (
-            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-              <span className="text-[11px] text-slate-400 font-mono">الحالة:</span>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer"
-              >
-                <option value="all">كافة الحالات</option>
-                <option value="قيد التجهيز في الورشة">قيد التجهيز بالورشة</option>
-                <option value="جاهز للتسليم">جاهز للتسليم</option>
-                <option value="تم الاستلام بالكامل">مستلم بالكامل</option>
-              </select>
+            <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-sky-300 font-bold">📦 الصنف:</span>
+                <select
+                  value={salesItemCategoryFilter}
+                  onChange={(e) => setSalesItemCategoryFilter(e.target.value as 'all' | ProductCategory)}
+                  className="bg-slate-900 border border-sky-500/40 rounded-lg px-2.5 py-1.5 text-xs text-white font-bold focus:outline-none focus:border-sky-400 cursor-pointer"
+                  title="تصفية وعرض جدول الصنف المختار فقط"
+                >
+                  <option value="all">📦 كافة الأصناف</option>
+                  <option value="optics">👓 نظارات وعدسات (بصريات)</option>
+                  <option value="audiology">🦻 سماعات طبية (سمعيات)</option>
+                  <option value="accessories">🧴 ملحقات وبطاريات</option>
+                  <option value="services">🛠️ خدمات وفحص</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-400 font-mono">الحالة:</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="all">كافة الحالات</option>
+                  <option value="قيد التجهيز في الورشة">قيد التجهيز بالورشة</option>
+                  <option value="جاهز للتسليم">جاهز للتسليم</option>
+                  <option value="تم الاستلام بالكامل">مستلم بالكامل</option>
+                </select>
+              </div>
             </div>
           )}
         </div>
@@ -1462,6 +1535,211 @@ ${itemsText}
             <Plus className="w-4 h-4" />
             <span>إصدار فاتورة الآن</span>
           </button>
+        </div>
+      ) : salesItemCategoryFilter !== 'all' ? (
+        /* Category-Driven Fast Table View: Renders ONLY the table & fields relevant to selected item category */
+        <div className="bg-slate-900/90 border border-sky-500/35 rounded-3xl overflow-hidden shadow-lg">
+          <div className="p-3 sm:p-4 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-white">
+              <span>
+                {salesItemCategoryFilter === 'optics'
+                  ? '👓 جدول مبيعات النظارات والعدسات'
+                  : salesItemCategoryFilter === 'audiology'
+                  ? '🦻 جدول مبيعات وضمان السماعات الطبية'
+                  : salesItemCategoryFilter === 'accessories'
+                  ? '🧴 جدول مبيعات الملحقات والبطاريات'
+                  : '🛠️ جدول خدمات الفحص والصيانة'}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-mono">
+                {filteredInvoices.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSalesItemCategoryFilter('all')}
+              className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold cursor-pointer"
+            >
+              عرض كافة الأصناف ↩️
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-950 text-slate-400 border-b border-slate-800 font-bold">
+                  <th className="py-2.5 px-3 whitespace-nowrap">الفاتورة والعميل</th>
+                  {salesItemCategoryFilter === 'optics' && (
+                    <>
+                      <th className="py-2.5 px-3 whitespace-nowrap">الصنف والنوع واللون</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">قياسات الفحص (OD / OS / IPD)</th>
+                    </>
+                  )}
+                  {salesItemCategoryFilter === 'audiology' && (
+                    <>
+                      <th className="py-2.5 px-3 whitespace-nowrap">موديل السماعة والسيريال</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">العملية والضمان</th>
+                    </>
+                  )}
+                  {(salesItemCategoryFilter === 'accessories' || salesItemCategoryFilter === 'services') && (
+                    <th className="py-2.5 px-3 whitespace-nowrap">الصنف والكمية</th>
+                  )}
+                  <th className="py-2.5 px-3 whitespace-nowrap">الكلي / الواصل / المتبقي</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">الحالة والإجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {filteredInvoices.map((inv) => {
+                  const warrantyInfo = inv.hearingAidWarranty
+                    ? getWarrantyStatusInfo(inv.hearingAidWarranty)
+                    : null;
+                  return (
+                    <tr key={inv.id} className="hover:bg-slate-950/60 transition">
+                      <td className="py-2.5 px-3 align-top">
+                        <div className="font-bold text-white">{inv.customerName}</div>
+                        <div className="font-mono text-[10px] text-sky-400">
+                          {inv.invoiceNumber} • {inv.customerPhone}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{inv.branchName}</div>
+                      </td>
+
+                      {salesItemCategoryFilter === 'optics' && (
+                        <>
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="text-slate-200 font-semibold">
+                              {inv.opticalOrderDetails?.itemCategory || inv.items[0]?.productName || 'طلب بصري'}
+                            </div>
+                            {inv.opticalOrderDetails && (
+                              <div className="text-[10px] text-teal-300">
+                                {inv.opticalOrderDetails.itemType} • {inv.opticalOrderDetails.color}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 align-top font-mono text-[10px] text-slate-300" dir="ltr">
+                            {inv.opticalOrderDetails?.rx &&
+                            (inv.opticalOrderDetails.rx.odSph ||
+                              inv.opticalOrderDetails.rx.osSph ||
+                              inv.opticalOrderDetails.rx.ipd) ? (
+                              <div className="space-y-0.5">
+                                <div>
+                                  <span className="text-sky-400">OD:</span> {inv.opticalOrderDetails.rx.odSph || '-'} /{' '}
+                                  {inv.opticalOrderDetails.rx.odCyl || '-'} × {inv.opticalOrderDetails.rx.odAxis || '-'}
+                                </div>
+                                <div>
+                                  <span className="text-teal-400">OS:</span> {inv.opticalOrderDetails.rx.osSph || '-'} /{' '}
+                                  {inv.opticalOrderDetails.rx.osCyl || '-'} × {inv.opticalOrderDetails.rx.osAxis || '-'}
+                                  {inv.opticalOrderDetails.rx.ipd ? ` | IPD ${inv.opticalOrderDetails.rx.ipd}` : ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500 font-sans">بدون قياسات Rx</span>
+                            )}
+                          </td>
+                        </>
+                      )}
+
+                      {salesItemCategoryFilter === 'audiology' && (
+                        <>
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="font-bold text-purple-300">
+                              {inv.hearingAidWarranty?.deviceModel || inv.items[0]?.productName}
+                            </div>
+                            <div className="font-mono text-[10px] text-sky-300">
+                              {inv.hearingAidWarranty?.serialNumber
+                                ? `SN: ${inv.hearingAidWarranty.serialNumber}`
+                                : 'بدون سيريال'}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 align-top">
+                            {inv.hearingAidWarranty && warrantyInfo ? (
+                              <div className="space-y-0.5">
+                                <span className="text-[10px] text-indigo-200 block">
+                                  {inv.hearingAidWarranty.operationType}
+                                </span>
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    warrantyInfo.isActive
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-rose-500/20 text-rose-300'
+                                  }`}
+                                >
+                                  {warrantyInfo.isActive
+                                    ? `🛡️ ساري (${warrantyInfo.diffDays} يوم)`
+                                    : '⚠️ منتهي'}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">خدمة / بيع مباشر</span>
+                            )}
+                          </td>
+                        </>
+                      )}
+
+                      {(salesItemCategoryFilter === 'accessories' || salesItemCategoryFilter === 'services') && (
+                        <td className="py-2.5 px-3 align-top">
+                          {inv.items.map((it, idx) => (
+                            <div key={idx} className="text-slate-200">
+                              {it.productName} <span className="font-mono text-sky-300">× {it.quantity}</span>
+                            </div>
+                          ))}
+                        </td>
+                      )}
+
+                      <td className="py-2.5 px-3 align-top font-mono whitespace-nowrap">
+                        <div className="text-white font-bold">{inv.totalYER.toLocaleString()} ر.ي</div>
+                        <div className="text-[10px] text-emerald-400">واصل: {inv.paidYER.toLocaleString()}</div>
+                        {inv.remainingYER > 0 && (
+                          <div className="text-[10px] text-amber-400">متبقي: {inv.remainingYER.toLocaleString()}</div>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenReceipt(inv)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-bold cursor-pointer"
+                          >
+                            🖨️ سند
+                          </button>
+                          {inv.remainingYER > 0 && onPayInstallment && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedInvoiceForInstallment(inv);
+                                setInstallmentPayAmount(inv.remainingYER);
+                                setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${inv.invoiceNumber})`);
+                                setInstallmentTillId(
+                                  isBranchRestricted
+                                    ? (availableBranchTills[0]?.id || '')
+                                    : (inv.cashTillId || availableBranchTills[0]?.id || cashTills[0]?.id || '')
+                                );
+                                setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 text-emerald-300 text-[11px] font-bold cursor-pointer"
+                            >
+                              💵 قسط
+                            </button>
+                          )}
+                          {canSendWhatsApp && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWhatsAppModalInvoice(inv);
+                                setWhatsAppInitialTemplate('new_invoice');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[11px] font-bold cursor-pointer"
+                            >
+                              📲 واتساب
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
@@ -2355,13 +2633,13 @@ ${itemsText}
             </div>
           )}
 
-          {/* Simplified Financial & Retail Inputs + Optical Rx Specs (نقداً / أقساط / أجل) - Non-Insurance */}
+          {/* Category-Driven Retail Order Section (نقداً / أقساط / أجل) - Renders ONLY selected item category fields */}
           {!isSelectedGroupInsurance && (
             <div className="p-3.5 bg-slate-950/80 border border-sky-500/40 rounded-2xl space-y-3.5 text-xs shadow-lg">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2 flex-wrap gap-1.5">
                 <span className="font-bold text-sky-400 flex items-center gap-1.5 text-xs">
-                  <Calculator className="w-4 h-4 text-sky-400" />
-                  <span>طلبية البصريات والبيانات المالية (نقداً / أقساط / أجل)</span>
+                  <span>🧾</span>
+                  <span>نوع الصنف والبيانات المالية (نقداً / أقساط / أجل)</span>
                 </span>
                 <div className="flex items-center gap-1.5">
                   {isAdmin && onNavigateToSettings && (
@@ -2376,148 +2654,245 @@ ${itemsText}
                       ⚙️ تعديل القوائم من الإعدادات
                     </button>
                   )}
-                  <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                    إدخال مباشر وسريع
-                  </span>
                 </div>
               </div>
 
-              {/* Optical Catalog Classification: الصنف / النوع / اللون (linked strictly to centralized Settings) */}
-              <div className="p-3 bg-slate-900/75 border border-slate-800 rounded-2xl space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-teal-300">👓 تصنيف الطلبية البصرية والمواصفات:</span>
-                  <span className="text-[10px] text-slate-400">مربوط مركزياً بالإعدادات</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">الصنف:</label>
-                    <select
-                      value={optItemCategory}
-                      onChange={(e) => setOptItemCategory(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
-                    >
-                      {(opticalCatalog?.items?.length ? opticalCatalog.items : DEFAULT_OPTICAL_CATALOG.items).map((it) => (
-                        <option key={it} value={it}>{it}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">النوع:</label>
-                    <select
-                      value={optItemType}
-                      onChange={(e) => setOptItemType(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
-                    >
-                      {(opticalCatalog?.types?.length ? opticalCatalog.types : DEFAULT_OPTICAL_CATALOG.types).map((t) => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-slate-300 font-bold mb-1 text-[11px]">اللون:</label>
-                    <select
-                      value={optColor}
-                      onChange={(e) => setOptColor(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
-                    >
-                      {(opticalCatalog?.colors?.length ? opticalCatalog.colors : DEFAULT_OPTICAL_CATALOG.colors).map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
+              {/* Primary Item Category Dropdown + Filtered Product Dropdown */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-slate-900/80 border border-sky-500/30 rounded-2xl">
+                <div>
+                  <label className="block text-sky-300 font-bold mb-1 text-xs">
+                    📦 اختر نوع / قسم الصنف (لعرض حقوله فقط): *
+                  </label>
+                  <select
+                    value={invoiceCategoryChoice}
+                    onChange={(e) => handleInvoiceCategoryChange(e.target.value as ProductCategory)}
+                    className="w-full bg-slate-950 border border-sky-500/50 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-400"
+                  >
+                    <option value="optics">👓 نظارات وعدسات وإطارات (بصريات)</option>
+                    <option value="audiology">🦻 سماعات طبية وبرمجة (سمعيات)</option>
+                    <option value="accessories">🧴 ملحقات وبطاريات ومحاليل</option>
+                    <option value="services">🛠️ خدمات الفحص والصيانة</option>
+                  </select>
                 </div>
 
-                {/* Optical Rx Measurements Table: SPH, CYL, AXIS, ADD, IPD */}
-                <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-sky-300">🔬 قياسات الفحص الطبي للعدسات (Optical Rx):</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OD / OS + IPD</span>
-                  </div>
-                  <div className="overflow-x-auto" dir="ltr">
-                    <table className="w-full text-center text-[11px] border-collapse">
-                      <thead>
-                        <tr className="text-slate-400 font-mono border-b border-slate-800">
-                          <th className="py-1 px-1 text-left">Eye</th>
-                          <th className="py-1 px-1">SPH</th>
-                          <th className="py-1 px-1">CYL</th>
-                          <th className="py-1 px-1">AXIS</th>
-                          <th className="py-1 px-1">ADD</th>
-                        </tr>
-                      </thead>
-                      <tbody className="font-mono">
-                        <tr>
-                          <td className="py-1 px-1 text-left font-bold text-sky-400 whitespace-nowrap">OD (R)</td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odSph} onChange={(e) => setOdSph(e.target.value)} placeholder="-1.25" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odCyl} onChange={(e) => setOdCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="numeric" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} placeholder="90" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={odAdd} onChange={(e) => setOdAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                        </tr>
-                        <tr>
-                          <td className="py-1 px-1 text-left font-bold text-teal-400 whitespace-nowrap">OS (L)</td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osSph} onChange={(e) => setOsSph(e.target.value)} placeholder="-1.00" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osCyl} onChange={(e) => setOsCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="numeric" value={osAxis} onChange={(e) => setOsAxis(e.target.value)} placeholder="85" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                          <td className="p-0.5"><input type="text" inputMode="decimal" value={osAdd} onChange={(e) => setOsAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <label className="text-[11px] text-amber-300 font-bold whitespace-nowrap">
-                      المسافة البؤرية بين الحدقتين (IPD mm):
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      dir="ltr"
-                      value={optIpd}
-                      onChange={(e) => setOptIpd(e.target.value)}
-                      placeholder="63 mm"
-                      className="w-32 bg-slate-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-amber-200 font-mono font-bold text-center text-xs focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Product selection (Strictly bound to Settings catalog) */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300 font-bold text-xs">المنتج / الباقة التسعيرية (معتمد من الإعدادات):</label>
-                  <div className="flex items-center gap-1.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-slate-300 font-bold text-xs">المنتج / الباقة التسعيرية:</label>
                     <button
                       type="button"
                       onClick={() => setShowBarcodeScannerModal(true)}
-                      className="text-[11px] bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-lg font-bold flex items-center gap-1 cursor-pointer transition active:scale-95"
-                      title="مسح باركود المنتج بكاميرا الجوال وجلب بياناته وسعره تلقائياً"
+                      className="text-[11px] bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-lg font-bold cursor-pointer transition active:scale-95"
+                      title="مسح باركود المنتج بكاميرا الجوال"
                     >
-                      <Camera className="w-3 h-3 text-emerald-300" />
-                      <span>📷 مسح باركود</span>
+                      <span>📷 باركود</span>
                     </button>
                   </div>
+                  <select
+                    value={selectedProdId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedProdId(id);
+                      const pr = products.find((p) => p.id === id);
+                      const price = pr?.sellingPriceYER || 0;
+                      const newTot = invoiceCurrency === 'YER' ? price * quantity : Number(((price * quantity) / currentExchangeRate).toFixed(2));
+                      setManualTotalAmount(newTot);
+                      setIsTotalManuallyEdited(false);
+                      if (paymentTerm === 'نقداً') setPaidAmount(newTot);
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-semibold focus:border-sky-500"
+                  >
+                    {categoryFilteredProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — {p.sellingPriceYER.toLocaleString()} ر.ي
+                      </option>
+                    ))}
+                  </select>
                 </div>
-
-                <select
-                  value={selectedProdId}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    setSelectedProdId(id);
-                    const pr = products.find((p) => p.id === id);
-                    const price = pr?.sellingPriceYER || 0;
-                    const newTot = invoiceCurrency === 'YER' ? price * quantity : Number(((price * quantity) / currentExchangeRate).toFixed(2));
-                    setManualTotalAmount(newTot);
-                    setIsTotalManuallyEdited(false);
-                    if (paymentTerm === 'نقداً') setPaidAmount(newTot);
-                  }}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-semibold focus:border-sky-500"
-                >
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      [{p.category === 'optics' ? 'بصريات' : p.category === 'audiology' ? 'سمعيات' : 'خدمات'}]{' '}
-                      {p.name} - {p.sellingPriceYER.toLocaleString()} ر.ي
-                    </option>
-                  ))}
-                </select>
               </div>
+
+              {/* Optical Catalog + Optical Rx Table: Shown ONLY when 'optics' is selected */}
+              {invoiceCategoryChoice === 'optics' && (
+                <div className="p-3 bg-slate-900/75 border border-slate-800 rounded-2xl space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-teal-300">👓 جدول ومواصفات البصريات:</span>
+                    <span className="text-[10px] text-slate-400 font-mono">OD / OS + IPD</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-bold mb-1 text-[11px]">الصنف:</label>
+                      <select
+                        value={optItemCategory}
+                        onChange={(e) => setOptItemCategory(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                      >
+                        {(opticalCatalog?.items?.length ? opticalCatalog.items : DEFAULT_OPTICAL_CATALOG.items).map((it) => (
+                          <option key={it} value={it}>{it}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-bold mb-1 text-[11px]">النوع:</label>
+                      <select
+                        value={optItemType}
+                        onChange={(e) => setOptItemType(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                      >
+                        {(opticalCatalog?.types?.length ? opticalCatalog.types : DEFAULT_OPTICAL_CATALOG.types).map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-bold mb-1 text-[11px]">اللون:</label>
+                      <select
+                        value={optColor}
+                        onChange={(e) => setOptColor(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                      >
+                        {(opticalCatalog?.colors?.length ? opticalCatalog.colors : DEFAULT_OPTICAL_CATALOG.colors).map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Optical Rx Measurements Table: SPH, CYL, AXIS, ADD, IPD */}
+                  <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                    <div className="overflow-x-auto" dir="ltr">
+                      <table className="w-full text-center text-[11px] border-collapse">
+                        <thead>
+                          <tr className="text-slate-400 font-mono border-b border-slate-800">
+                            <th className="py-1 px-1 text-left">Eye</th>
+                            <th className="py-1 px-1">SPH</th>
+                            <th className="py-1 px-1">CYL</th>
+                            <th className="py-1 px-1">AXIS</th>
+                            <th className="py-1 px-1">ADD</th>
+                          </tr>
+                        </thead>
+                        <tbody className="font-mono">
+                          <tr>
+                            <td className="py-1 px-1 text-left font-bold text-sky-400 whitespace-nowrap">OD (R)</td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odSph} onChange={(e) => setOdSph(e.target.value)} placeholder="-1.25" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odCyl} onChange={(e) => setOdCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="numeric" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} placeholder="90" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odAdd} onChange={(e) => setOdAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                          </tr>
+                          <tr>
+                            <td className="py-1 px-1 text-left font-bold text-teal-400 whitespace-nowrap">OS (L)</td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osSph} onChange={(e) => setOsSph(e.target.value)} placeholder="-1.00" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osCyl} onChange={(e) => setOsCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="numeric" value={osAxis} onChange={(e) => setOsAxis(e.target.value)} placeholder="85" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osAdd} onChange={(e) => setOsAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <label className="text-[11px] text-amber-300 font-bold whitespace-nowrap">
+                        المسافة البؤرية بين الحدقتين (IPD mm):
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={optIpd}
+                        onChange={(e) => setOptIpd(e.target.value)}
+                        placeholder="63 mm"
+                        className="w-32 bg-slate-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-amber-200 font-mono font-bold text-center text-xs focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Hearing Aid Serial & Warranty Panel: Shown ONLY when 'audiology' is selected */}
+              {invoiceCategoryChoice === 'audiology' && (
+                <div className="p-3 bg-purple-950/20 border border-purple-500/35 rounded-2xl space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 border-b border-purple-500/20 pb-1.5">
+                    <span className="font-bold text-purple-300 flex items-center gap-1.5">
+                      <span>🦻</span>
+                      <span>بيانات السماعة الطبية والضمان (السيريال والمدة):</span>
+                    </span>
+                    <span className="text-[10px] bg-purple-500/20 text-purple-200 px-2 py-0.5 rounded-full font-bold">
+                      تتبع ضمان السمعيات
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">نوع / موديل السماعة:</label>
+                      <input
+                        type="text"
+                        value={haDeviceModel}
+                        onChange={(e) => setHaDeviceModel(e.target.value)}
+                        placeholder={selectedProduct?.name || 'مثال: Phonak Audeo P50 / Starkey'}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-purple-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">الرقم التسلسلي (Serial Number):</label>
+                      <input
+                        type="text"
+                        value={haSerialNumber}
+                        onChange={(e) => setHaSerialNumber(e.target.value)}
+                        placeholder="مثال: SN-HA-2026-8841"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-mono font-bold text-xs focus:outline-none focus:border-purple-400"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">نوع العملية:</label>
+                      <select
+                        value={haOperationType}
+                        onChange={(e) => setHaOperationType(e.target.value as HearingAidOperationType)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <option value="بيع جديد">بيع جديد</option>
+                        <option value="صيانة تحت الضمان">صيانة تحت الضمان</option>
+                        <option value="تبديل ضمن الضمان">تبديل ضمن الضمان</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">مدة الضمان:</label>
+                      <div className="flex gap-1.5">
+                        <NumericInput
+                          min={1}
+                          value={haDurationVal}
+                          onValueChange={(v) => setHaDurationVal(Math.max(1, v || 1))}
+                          className="w-16 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white font-mono text-center text-xs font-bold"
+                        />
+                        <select
+                          value={haDurationUnit}
+                          onChange={(e) => setHaDurationUnit(e.target.value as 'أشهر' | 'سنوات')}
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white text-xs font-bold cursor-pointer"
+                        >
+                          <option value="أشهر">أشهر</option>
+                          <option value="سنوات">سنوات</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 font-semibold mb-1">تاريخ بدء الضمان:</label>
+                      <input
+                        type="date"
+                        value={haWarrantyStart}
+                        onChange={(e) => setHaWarrantyStart(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-2 bg-slate-900/90 border border-purple-500/25 rounded-xl flex items-center justify-between text-[11px]">
+                    <span className="text-purple-200 font-semibold">تاريخ انتهاء الضمان المحسوب آلياً:</span>
+                    <span className="font-mono font-black text-emerald-300">
+                      🛡️ {calcWarrantyEndDate(haWarrantyStart, haDurationVal, haDurationUnit)}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* 1. نوع الفاتورة + العملة (ري / رس / دولار) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2821,104 +3196,7 @@ ${itemsText}
             </div>
           )}
 
-          {/* Hearing Aid Warranty & Replacement Section (Auto-visible for audiology or manual toggle) */}
-          {!isSelectedGroupInsurance && (
-            <div className="p-3 bg-purple-950/20 border border-purple-500/35 rounded-2xl space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-purple-300 flex items-center gap-1.5">
-                  <span>🦻</span>
-                  <span>ضمان وتبديل السماعات الطبية (السيريال والمدة):</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowWarrantyFields(!showWarrantyFields)}
-                  className="px-2.5 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/30 font-bold text-[11px] cursor-pointer"
-                >
-                  {showWarrantyFields || selectedProduct?.category === 'audiology'
-                    ? '🔽 مفعّل'
-                    : '➕ تفعيل ضمان السماعة'}
-                </button>
-              </div>
-
-              {(showWarrantyFields || selectedProduct?.category === 'audiology') && (
-                <div className="space-y-2.5 pt-1 border-t border-purple-500/20">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-slate-300 font-semibold mb-1">نوع / موديل السماعة:</label>
-                      <input
-                        type="text"
-                        value={haDeviceModel}
-                        onChange={(e) => setHaDeviceModel(e.target.value)}
-                        placeholder={selectedProduct?.name || 'مثال: Phonak Audeo P50 / Starkey'}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-purple-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-slate-300 font-semibold mb-1">الرقم التسلسلي (Serial Number):</label>
-                      <input
-                        type="text"
-                        value={haSerialNumber}
-                        onChange={(e) => setHaSerialNumber(e.target.value)}
-                        placeholder="مثال: SN-HA-2026-8841"
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-mono font-bold text-xs focus:outline-none focus:border-purple-400"
-                        dir="ltr"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-slate-300 font-semibold mb-1">نوع العملية:</label>
-                      <select
-                        value={haOperationType}
-                        onChange={(e) => setHaOperationType(e.target.value as HearingAidOperationType)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <option value="بيع جديد">بيع جديد</option>
-                        <option value="صيانة تحت الضمان">صيانة تحت الضمان</option>
-                        <option value="تبديل ضمن الضمان">تبديل ضمن الضمان</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-slate-300 font-semibold mb-1">مدة الضمان:</label>
-                      <div className="flex gap-1.5">
-                        <NumericInput
-                          min={1}
-                          value={haDurationVal}
-                          onValueChange={(v) => setHaDurationVal(Math.max(1, v || 1))}
-                          className="w-16 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white font-mono text-center text-xs font-bold"
-                        />
-                        <select
-                          value={haDurationUnit}
-                          onChange={(e) => setHaDurationUnit(e.target.value as 'أشهر' | 'سنوات')}
-                          className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-white text-xs font-bold cursor-pointer"
-                        >
-                          <option value="أشهر">أشهر</option>
-                          <option value="سنوات">سنوات</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-slate-300 font-semibold mb-1">تاريخ بدء الضمان:</label>
-                      <input
-                        type="date"
-                        value={haWarrantyStart}
-                        onChange={(e) => setHaWarrantyStart(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-mono text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-2 bg-slate-900/90 border border-purple-500/25 rounded-xl flex items-center justify-between text-[11px]">
-                    <span className="text-purple-200 font-semibold">تاريخ انتهاء الضمان المحسوب آلياً:</span>
-                    <span className="font-mono font-black text-emerald-300">
-                      🛡️ {calcWarrantyEndDate(haWarrantyStart, haDurationVal, haDurationUnit)}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          {/* Hearing Aid Warranty moved inline above (renders strictly when category === 'audiology') */}
 
           {/* Instant Camera Photo Capture for Manual Sales Invoice */}
           <DocumentCaptureField

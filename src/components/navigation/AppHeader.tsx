@@ -1,18 +1,4 @@
 import React, { useRef, useEffect } from 'react';
-import {
-  Menu,
-  Building2,
-  Wifi,
-  WifiOff,
-  Download,
-  Plus,
-  Search,
-  Bell,
-  Coins,
-  FileSpreadsheet,
-  ChevronRight,
-  ChevronLeft
-} from 'lucide-react';
 import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode, AuthUserSession } from '../../types';
 import { CloudSyncState } from '../../services/firestoreSyncService';
 import { normalizeRole } from '../../services/securityService';
@@ -203,10 +189,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenMobileMenu}
-            className="lg:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0 active:scale-95"
+            className="lg:hidden h-9 w-9 rounded-xl bg-slate-800 text-slate-200 hover:text-white hover:bg-slate-700 transition cursor-pointer shrink-0 active:scale-95 flex items-center justify-center text-base font-bold"
             aria-label="فتح القائمة الرئيسية"
           >
-            <Menu className="w-5 h-5" />
+            <span>☰</span>
           </button>
 
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-md shadow-sky-900/30 overflow-hidden">
@@ -236,7 +222,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         {/* Center / Search Input (Desktop) */}
         <div className="hidden md:flex items-center flex-1 max-w-xs relative mx-2">
-          <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <span className="text-xs text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">🔍</span>
           <input
             type="text"
             value={searchQuery}
@@ -246,7 +232,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           />
         </div>
 
-        {/* Always-visible end-edge quick status & action icons (uniform across all tabs) */}
+        {/* Always-visible end-edge quick status & single notification action (zero duplicates) */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-1">
           {isAdmin && onOpenBackupModal && (
             <button
@@ -287,39 +273,26 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </button>
           )}
 
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={onOpenDailyExportHub}
-              title={
-                cloudSyncState === 'synced'
-                  ? 'قاعدة البيانات السحابية متصلة ومتزامنة لحظياً'
-                  : 'انقر لإدارة التصدير والمزامنة السحابية'
-              }
-              className={`hidden sm:flex h-9 px-2.5 rounded-xl border text-[10px] font-bold items-center justify-center gap-1 transition shrink-0 cursor-pointer ${
-                cloudSyncState === 'synced'
-                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                  : cloudSyncState === 'syncing' || cloudSyncState === 'connecting'
-                  ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                  : 'bg-slate-950 border-slate-800 text-slate-300'
-              }`}
-            >
-              <span className="leading-none">{cloudSyncState === 'synced' ? '☁️' : cloudSyncState === 'syncing' ? '🔄' : '🖥️'}</span>
-              <span className="hidden sm:inline">
-                {cloudSyncState === 'synced' ? 'متزامن' : cloudSyncState === 'syncing' ? 'يزامن' : 'محلي'}
-              </span>
-            </button>
-          )}
-
           <div
-            title={isOnline ? 'النظام متصل بالإنترنت' : 'وضع غير متصل (أوفلاين)'}
-            className={`h-9 min-w-[36px] px-2 rounded-xl border text-[11px] flex items-center justify-center gap-1 transition shrink-0 ${
-              isOnline
-                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+            title={
+              !isOnline
+                ? 'وضع غير متصل (أوفلاين)'
+                : cloudSyncState === 'synced'
+                ? 'متصل ومتزامن سحابياً'
+                : 'متصل بالإنترنت (حفظ محلي)'
+            }
+            className={`h-9 min-w-[36px] px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 ${
+              !isOnline
+                ? 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                : cloudSyncState === 'synced'
+                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                : 'bg-sky-500/10 border-sky-500/25 text-sky-300'
             }`}
           >
-            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 animate-pulse" />}
+            <span>{!isOnline ? '📵' : cloudSyncState === 'synced' ? '☁️' : '📶'}</span>
+            <span className="hidden sm:inline text-[10px]">
+              {!isOnline ? 'أوفلاين' : cloudSyncState === 'synced' ? 'متزامن' : 'متصل'}
+            </span>
           </div>
 
           {onPrimaryAction && primaryActionLabel && (
@@ -328,7 +301,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               onClick={onPrimaryAction}
               className="hidden md:flex h-9 px-3 bg-gradient-to-r from-sky-600 to-teal-500 hover:from-sky-500 hover:to-teal-400 text-white font-bold rounded-xl text-xs items-center justify-center gap-1 shadow-md shadow-sky-600/20 transition cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>➕</span>
               <span>{primaryActionLabel}</span>
             </button>
           )}
@@ -341,11 +314,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           type="button"
           onClick={() => handleStepCoreTab(-1)}
           disabled={activeCoreIndex <= 0}
-          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95 text-base font-bold"
           aria-label="التبويب السابق (يمين)"
           title="السابق"
         >
-          <ChevronRight className="w-4 h-4" />
+          <span>›</span>
         </button>
 
         <div
@@ -381,11 +354,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           type="button"
           onClick={() => handleStepCoreTab(1)}
           disabled={activeCoreIndex >= visibleCoreTabs.length - 1}
-          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95"
+          className="hidden sm:flex h-10 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-35 text-sky-300 border border-slate-800 transition cursor-pointer active:scale-95 text-base font-bold"
           aria-label="التبويب التالي (يسار)"
           title="التالي"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <span>‹</span>
         </button>
       </div>
 
@@ -406,14 +379,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </div>
           ) : (
             <>
-              <Building2 className="w-3.5 h-3.5 text-sky-400 absolute right-2.5 pointer-events-none" />
+              <span className="text-xs absolute right-2.5 pointer-events-none">🏢</span>
               <select
                 value={selectedBranchId}
                 onChange={(e) => onSelectBranch(e.target.value)}
                 className="w-full h-9 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl pr-8 pl-3 text-xs text-slate-200 font-semibold focus:outline-none focus:border-sky-500 transition cursor-pointer appearance-none text-right truncate"
                 title="تصفية حسب فرع المركز"
               >
-                <option value="all">🏢 جميع فروع {center.shortName || center.city || 'المركز'}</option>
+                <option value="all">🌐 جميع فروع {center.shortName || center.city || 'المركز'}</option>
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -428,11 +401,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             onClick={() => scrollToolsStrip('right')}
-            className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
+            className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95 font-bold"
             aria-label="تمرير الأدوات لليمين"
             title="تمرير لليمين"
           >
-            <ChevronRight className="w-3.5 h-3.5" />
+            <span>›</span>
           </button>
 
           <div
@@ -461,10 +434,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             className="h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-emerald-400 shrink-0 whitespace-nowrap active:scale-95"
             title="مزامنة جدول بيانات جوجل المركزي (Offline-First Sync)"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+            <span>📊</span>
             <span>جدول جوجل</span>
             {pendingSyncCount > 0 && (
-              <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-mono font-bold animate-pulse">
+              <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-full font-mono font-bold">
                 {pendingSyncCount}
               </span>
             )}
@@ -526,9 +499,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             type="button"
             onClick={onOpenCurrencyModal}
             className="h-9 px-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-amber-400 shrink-0 whitespace-nowrap active:scale-95"
-            title="إدارة العملات (ر.ي / ر.س / $) وتعديل أسعار الصرف يدوياً"
+            title="إدارة العملات (🇾🇪 ر.ي / 🇸🇦 ر.س / 🇺🇸 $) وتعديل أسعار الصرف يدوياً"
           >
-            <Coins className="w-3.5 h-3.5" />
+            <span>{activeCurrency === 'YER' ? '🇾🇪' : activeCurrency === 'SAR' ? '🇸🇦' : '🇺🇸'}</span>
             <span className="font-mono">{activeCurrency === 'YER' ? 'ر.ي' : activeCurrency === 'SAR' ? 'ر.س' : '$'}</span>
           </button>
         )}
@@ -543,34 +516,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           >
             <span>🌙</span>
             <span>إغلاق الدوام</span>
-          </button>
-        )}
-
-        {/* Smart Branch & Audit Alerts Bell */}
-        {onOpenAuditModal && (
-          <button
-            type="button"
-            onClick={onOpenAuditModal}
-            className={`h-9 relative px-2.5 rounded-xl border text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 active:scale-95 ${
-              alertsCount > 0
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-200 hover:bg-amber-500/20'
-                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
-            }`}
-            title={
-              labOrdersOverdueCount > 0
-                ? `إشعارات الفرع والتنبيهات (${labOrdersOverdueCount} طلبيات معامل متأخرة)`
-                : isAdmin
-                ? 'الآلية الرقابية الذكية وقائمة الإشعارات'
-                : 'إشعارات طلبيات الفرع والتذكيرات المهمة'
-            }
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>{isAdmin ? 'التنبيهات' : 'إشعارات الفرع'}</span>
-            {alertsCount > 0 && (
-              <span className="bg-amber-500/25 text-amber-200 border border-amber-400/40 font-mono text-[10px] px-1.5 rounded-full font-bold">
-                {alertsCount}
-              </span>
-            )}
           </button>
         )}
 
@@ -625,8 +570,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             }`}
             title="تثبيت النظام كتطبيق مستقل على شاشة الهاتف (PWA)"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>تثبيت 📲</span>
+            <span>📲</span>
+            <span>تثبيت</span>
           </button>
         )}
         </div>
@@ -634,19 +579,18 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           type="button"
           onClick={() => scrollToolsStrip('left')}
-          className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95"
+          className="h-9 w-7 shrink-0 flex items-center justify-center rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition cursor-pointer active:scale-95 font-bold"
           aria-label="تمرير الأدوات لليسار"
           title="تمرير لليسار"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <span>‹</span>
         </button>
         </div>
       </div>
 
-
       {/* Mobile Search Bar Row */}
       <div className="md:hidden relative">
-        <Search className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <span className="text-xs text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">🔍</span>
         <input
           type="text"
           value={searchQuery}
