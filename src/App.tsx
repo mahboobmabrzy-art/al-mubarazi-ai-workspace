@@ -113,6 +113,7 @@ import {
   resolveBranchInsuranceClaims,
   isAlertInBranch,
   validateAndSyncStaffSession,
+  ensureOwnerStaffRecord,
   REVOCATION_ALERT_MESSAGE
 } from './utils/branchIsolation';
 import {
@@ -390,11 +391,19 @@ export default function App() {
         ? normalizedSession.branchId || resolveEffectiveBranchId(true, normalizedSession.branchId, storedBranch, branches, staff, 'sales')
         : storedBranch || 'all';
 
+    const savedTab = storageService.getActiveTab() as AppNavTab | null;
+    const defaultTab: AppNavTab = normalizedRole === 'admin' ? 'dashboard' : 'sales';
+    const validTabIds = new Set<AppNavTab>(['sales', 'suppliers', 'expenses', 'dashboard', 'settings']);
+    const restoredTab: AppNavTab =
+      savedTab && validTabIds.has(savedTab) && securityService.canAccessTab(normalizedRole, savedTab)
+        ? savedTab
+        : defaultTab;
+
     return {
       authenticated: true,
       session: normalizedSession,
       role: normalizedRole,
-      tab: (normalizedRole === 'admin' ? 'dashboard' : 'sales') as AppNavTab,
+      tab: restoredTab,
       branchId: initialBranchId,
       revokedReason: null as string | null,
       forcedGate: false
@@ -937,10 +946,12 @@ export default function App() {
             setProducts(items);
             storageService.saveProducts(items);
             break;
-          case 'staff':
-            setStaff(items);
-            storageService.saveStaff(items);
+          case 'staff': {
+            const protectedStaff = ensureOwnerStaffRecord(items, centerInfo);
+            setStaff(protectedStaff);
+            storageService.saveStaff(protectedStaff);
             break;
+          }
           case 'attendance':
             setAttendance(items);
             storageService.saveAttendance(items);
@@ -1241,6 +1252,7 @@ export default function App() {
       setShowReceiptModal(true);
     } else {
       setCurrentTab(tabId as AppNavTab);
+      storageService.saveActiveTab(tabId);
       setShowReceiptModal(false);
     }
     setShowAddTabDropdown(false);
@@ -1477,6 +1489,7 @@ export default function App() {
     storageService.saveUserRole('sales');
     setSelectedBranchId('');
     storageService.saveBranchFilter('');
+    storageService.saveActiveTab('');
     openTabDirectly('sales');
     showToast('تم تسجيل الخروج بنجاح — يرجى تسجيل الدخول برقم الجوال وPIN للمتابعة 🔒', 'info');
   };
@@ -2922,32 +2935,41 @@ export default function App() {
       return;
     }
     const previousStaff = staff.find((s) => s.id === updatedStaff.id);
-    const updated = staff.map((s) => (s.id === updatedStaff.id ? updatedStaff : s));
+    const isOwnerAccount =
+      updatedStaff.id === 'staff-01' ||
+      (updatedStaff.email || '').trim().toLowerCase() === 'admin@mabarzi-optics.ye';
+    const safeUpdated = isOwnerAccount
+      ? { ...updatedStaff, role: 'admin' as const, active: true }
+      : updatedStaff;
+    const updated = ensureOwnerStaffRecord(
+      staff.map((s) => (s.id === safeUpdated.id ? safeUpdated : s)),
+      centerInfo
+    );
     setStaff(updated);
     storageService.saveStaff(updated);
-    syncRelationalDoc('staff', updatedStaff).catch(() => {});
+    syncRelationalDoc('staff', safeUpdated).catch(() => {});
 
-    if (previousStaff && previousStaff.active !== false && updatedStaff.active === false) {
+    if (previousStaff && previousStaff.active !== false && safeUpdated.active === false) {
       recordAuditLog({
         type: 'security_event',
         actionCategory: 'security',
-        title: `إيقاف صلاحية موظف (${updatedStaff.name})`,
+        title: `إيقاف صلاحية موظف (${safeUpdated.name})`,
         description: `تم إيقاف حساب الموظف وإنهاء أي جلسة دخول نشطة له فوراً`,
         severity: 'critical',
-        referenceId: updatedStaff.id,
-        branchName: updatedStaff.branchName
+        referenceId: safeUpdated.id,
+        branchName: safeUpdated.branchName
       });
-    } else if (previousStaff && previousStaff.branchId !== updatedStaff.branchId) {
+    } else if (previousStaff && previousStaff.branchId !== safeUpdated.branchId) {
       recordAuditLog({
         type: 'security_event',
         actionCategory: 'security',
-        title: `نقل موظف بين الفروع (${updatedStaff.name})`,
-        description: `تم نقل الموظف من "${previousStaff.branchName}" إلى "${updatedStaff.branchName}" ومزامنة الصندوق والعملاء تلقائياً`,
+        title: `نقل موظف بين الفروع (${safeUpdated.name})`,
+        description: `تم نقل الموظف من "${previousStaff.branchName}" إلى "${safeUpdated.branchName}" ومزامنة الصندوق والعملاء تلقائياً`,
         severity: 'info',
-        referenceId: updatedStaff.id,
-        branchName: updatedStaff.branchName,
+        referenceId: safeUpdated.id,
+        branchName: safeUpdated.branchName,
         previousValue: previousStaff.branchName,
-        newValue: updatedStaff.branchName
+        newValue: safeUpdated.branchName
       });
     }
   };
@@ -2958,7 +2980,17 @@ export default function App() {
       return;
     }
     const target = staff.find((s) => s.id === id);
-    const updated = staff.filter((s) => s.id !== id);
+    if (
+      id === 'staff-01' ||
+      (target?.email || '').trim().toLowerCase() === 'admin@mabarzi-optics.ye'
+    ) {
+      showToast('🛡️ لا يمكن حذف حساب المالك والمدير العام الرئيسي لضمان عدم فقدان صلاحية الدخول', 'error');
+      return;
+    }
+    const updated = ensureOwnerStaffRecord(
+      staff.filter((s) => s.id !== id),
+      centerInfo
+    );
     setStaff(updated);
     storageService.saveStaff(updated);
     deleteCloudDoc('staff', id).catch(() => {});
@@ -3972,6 +4004,23 @@ export default function App() {
                   onUpdatePurchaseRefItem={handleUpdatePurchaseRefItem}
                   onDeletePurchaseRefItem={handleDeletePurchaseRefItem}
                   onAdminPinChanged={(action) => {
+                    const updatedSupervisorPin = securityService.getSupervisorPin();
+                    setStaff((prev) => {
+                      const nextStaff = ensureOwnerStaffRecord(
+                        prev.map((member) =>
+                          member.id === 'staff-01' || normalizeRole(member.role) === 'admin'
+                            ? { ...member, pin: updatedSupervisorPin, active: true }
+                            : member
+                        ),
+                        centerInfo
+                      );
+                      storageService.saveStaff(nextStaff);
+                      const ownerEntry = nextStaff.find((m) => m.id === 'staff-01' || normalizeRole(m.role) === 'admin');
+                      if (ownerEntry) {
+                        syncRelationalDoc('staff', ownerEntry).catch(() => {});
+                      }
+                      return nextStaff;
+                    });
                     recordAuditLog({
                       type: 'security_event',
                       actionCategory: 'security',

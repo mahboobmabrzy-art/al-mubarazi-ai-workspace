@@ -66,6 +66,7 @@ import {
   INITIAL_STAFF_CHAT_MESSAGES,
   INITIAL_PURCHASE_REFERENCE_ITEMS
 } from '../data/mockData';
+import { ensureOwnerStaffRecord, sanitizePinInput } from '../utils/branchIsolation';
 
 export const STORAGE_KEYS = {
   CENTER_INFO: 'mabarzi_center_info_v3',
@@ -105,7 +106,8 @@ export const STORAGE_KEYS = {
   PURCHASE_REF_ITEMS: 'mabarzi_purchase_ref_items_v2',
   SALES_RETURNS: 'mabarzi_sales_returns_v2',
   DOCUMENT_ARCHIVES: 'mabarzi_doc_archives_v2',
-  OWNER_BOOT_UNLOCK: 'mabarzi_owner_boot_unlock_v2'
+  OWNER_BOOT_UNLOCK: 'mabarzi_owner_boot_unlock_v2',
+  ACTIVE_TAB: 'mabarzi_active_tab_v1'
 };
 
 // IndexedDB Dual Storage Engine
@@ -489,18 +491,21 @@ export const storageService = {
 
   getStaff(): StaffMember[] {
     const raw = safeGet<StaffMember[]>(STORAGE_KEYS.STAFF, INITIAL_STAFF);
-    return raw.map((member, idx) => {
+    const normalized = raw.map((member, idx) => {
       const seed = INITIAL_STAFF.find((s) => s.id === member.id);
       const fallbackPin = seed?.pin || String(2100 + idx);
+      const cleanedPin = sanitizePinInput(member.pin || '');
       return {
         ...member,
-        pin: member.pin && String(member.pin).trim().length > 0 ? String(member.pin).trim() : fallbackPin,
+        pin: cleanedPin.length > 0 ? cleanedPin : fallbackPin,
         active: member.active !== false
       };
     });
+    return ensureOwnerStaffRecord(normalized);
   },
   saveStaff(staff: StaffMember[]): boolean {
-    return safeSet(STORAGE_KEYS.STAFF, staff);
+    const safeguarded = ensureOwnerStaffRecord(staff);
+    return safeSet(STORAGE_KEYS.STAFF, safeguarded);
   },
 
   getExpenses(): ExpenseItem[] {
@@ -537,6 +542,21 @@ export const storageService = {
   },
   saveBranchFilter(branchId: string): boolean {
     return safeSet(STORAGE_KEYS.BRANCH_FILTER, branchId);
+  },
+
+  getActiveTab(): string | null {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      return localStorage.getItem(STORAGE_KEYS.ACTIVE_TAB);
+    } catch {
+      return null;
+    }
+  },
+  saveActiveTab(tabId: string): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_TAB, tabId);
+    } catch {}
   },
 
   getAttendance(): StaffAttendanceRecord[] {

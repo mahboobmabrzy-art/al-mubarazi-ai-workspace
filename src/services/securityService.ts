@@ -95,6 +95,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissionRule> = {
   technician: SALES_PERMISSIONS
 };
 
+const normalizePinValue = (raw: string): string =>
+  String(raw || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[\s\u200E\u200F\u202A-\u202E]+/g, '');
+
 export const securityService = {
   /**
    * Get configured supervisor PIN
@@ -103,11 +109,12 @@ export const securityService = {
     if (typeof window === 'undefined') return DEFAULT_SUPERVISOR_PIN;
     try {
       const v2 = localStorage.getItem(PIN_STORAGE_KEY);
-      if (v2 && v2.trim().length > 0) return v2;
+      if (v2 && normalizePinValue(v2).length > 0) return normalizePinValue(v2);
       const legacy = localStorage.getItem(LEGACY_PIN_STORAGE_KEY);
-      if (legacy && legacy.trim().length > 0) {
-        localStorage.setItem(PIN_STORAGE_KEY, legacy.trim());
-        return legacy.trim();
+      if (legacy && normalizePinValue(legacy).length > 0) {
+        const normalizedLegacy = normalizePinValue(legacy);
+        localStorage.setItem(PIN_STORAGE_KEY, normalizedLegacy);
+        return normalizedLegacy;
       }
       return DEFAULT_SUPERVISOR_PIN;
     } catch {
@@ -119,15 +126,16 @@ export const securityService = {
    * Check whether default PIN is still active
    */
   isDefaultPinActive(): boolean {
-    return this.getSupervisorPin().trim() === DEFAULT_SUPERVISOR_PIN;
+    return this.getSupervisorPin() === DEFAULT_SUPERVISOR_PIN;
   },
 
   /**
-   * Verify entered PIN
+   * Verify entered PIN (supports Arabic/English numerals and strips whitespace)
    */
   verifyPin(enteredPin: string): boolean {
     const current = this.getSupervisorPin();
-    return String(enteredPin || '').trim() === current.trim();
+    const cleaned = normalizePinValue(enteredPin);
+    return cleaned.length > 0 && cleaned === current;
   },
 
   /**
@@ -137,7 +145,7 @@ export const securityService = {
     if (!this.verifyPin(oldPin)) {
       return { success: false, message: 'رمز الأمان الحالي غير صحيح' };
     }
-    const cleanedNew = String(newPin || '').trim();
+    const cleanedNew = normalizePinValue(newPin);
     if (cleanedNew.length < 4) {
       return { success: false, message: 'يجب ألا يقل رمز الأمان الجديد عن 4 أرقام أو أحرف' };
     }

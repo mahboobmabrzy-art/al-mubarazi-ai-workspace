@@ -16,14 +16,36 @@ import { normalizeRole, securityService } from '../services/securityService';
 
 export const REVOCATION_ALERT_MESSAGE = 'تم إيقاف صلاحية الدخول، يرجى مراجعة الإدارة';
 
+export const OWNER_PRIMARY_PHONE = '733367588';
+
+/**
+ * Converts Arabic-Indic (٠-٩) and Extended Arabic-Indic (۰-۹) digits to English ASCII (0-9).
+ */
+export function normalizeAsciiDigits(raw: string): string {
+  return String(raw || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+/**
+ * Sanitizes phone input by converting Arabic digits to English and removing spaces/separators.
+ */
+export function sanitizePhoneInput(raw: string): string {
+  return normalizeAsciiDigits(raw).replace(/[\s\-\(\)\u200E\u200F\u202A-\u202E]+/g, '');
+}
+
+/**
+ * Sanitizes PIN input by converting Arabic digits to English and removing all spaces/marks.
+ */
+export function sanitizePinInput(raw: string): string {
+  return normalizeAsciiDigits(raw).replace(/[\s\u200E\u200F\u202A-\u202E]+/g, '');
+}
+
 /**
  * Normalizes Yemeni/Arabic/international phone numbers to comparable local digits.
  */
 export function normalizePhoneDigits(rawPhone: string): string {
-  const arabicToLatin = String(rawPhone || '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
-  let digits = arabicToLatin.replace(/\D/g, '');
+  let digits = normalizeAsciiDigits(rawPhone).replace(/\D/g, '');
   if (digits.startsWith('00967') && digits.length > 9) {
     digits = digits.slice(5);
   } else if (digits.startsWith('967') && digits.length > 9) {
@@ -35,9 +57,79 @@ export function normalizePhoneDigits(rawPhone: string): string {
   return digits;
 }
 
+/**
+ * Ensures the trusted Owner / General Manager & Accountant record is never lost, deactivated,
+ * or overwritten across localStorage edits or Firestore staff collection syncs.
+ */
+export function ensureOwnerStaffRecord(
+  staffList: StaffMember[],
+  center?: CenterInfo
+): StaffMember[] {
+  const safeList = Array.isArray(staffList) ? [...staffList] : [];
+  const supervisorPin = sanitizePinInput(securityService.getSupervisorPin()) || '1234';
+  const centerPhoneClean = normalizePhoneDigits(center?.phone || '');
+  const ownerPhone = centerPhoneClean.length >= 6 ? centerPhoneClean : OWNER_PRIMARY_PHONE;
+
+  const ownerIdx = safeList.findIndex(
+    (s) =>
+      s.id === 'staff-01' ||
+      (s.email && s.email.trim().toLowerCase() === 'admin@mabarzi-optics.ye') ||
+      (s.email && s.email.trim().toLowerCase() === 'mahboobmabrzy@gmail.com')
+  );
+
+  if (ownerIdx >= 0) {
+    const existing = safeList[ownerIdx];
+    const existingPhone = normalizePhoneDigits(existing.phone || '');
+    const existingPin = sanitizePinInput(existing.pin || '');
+    safeList[ownerIdx] = {
+      ...existing,
+      id: existing.id || 'staff-01',
+      role: 'admin',
+      active: true,
+      phone: existingPhone.length >= 6 ? existing.phone : ownerPhone,
+      email: existing.email || 'admin@mabarzi-optics.ye',
+      pin: existingPin.length >= 4 ? existingPin : supervisorPin
+    };
+    return safeList;
+  }
+
+  const hasAnyActiveAdmin = safeList.some(
+    (s) => normalizeRole(s.role) === 'admin' && s.active !== false && normalizePhoneDigits(s.phone).length >= 6
+  );
+  if (hasAnyActiveAdmin) {
+    return safeList;
+  }
+
+  const defaultOwner: StaffMember = {
+    id: 'staff-01',
+    name: 'محسن السقاف (المدير والمحاسب المالي)',
+    role: 'admin',
+    roleLabel: 'مدير عام ومحاسب مالي',
+    profession: 'مدير عام ومحاسب مالي معتمد',
+    hireDate: '2023-01-10',
+    branchId: 'br-mabarzi-main',
+    branchName: center?.name || 'المركز الرئيسي - شارع الزبيري',
+    phone: ownerPhone,
+    email: 'admin@mabarzi-optics.ye',
+    salaryYER: 380000,
+    baseSalaryYER: 380000,
+    commissionPercentage: 0,
+    shift: 'دوام كامل',
+    workingHours: '9:00 ص - 9:00 م',
+    maxAdvanceLimitYER: 150000,
+    currentAdvanceBalanceYER: 0,
+    pin: supervisorPin,
+    assignedCashTillId: 'till-mabarzi-main',
+    assignedCustomerGroupId: 'grp-branch-main',
+    active: true
+  };
+
+  return [defaultOwner, ...safeList];
+}
+
 export interface PhonePinAuthResult {
   ok: boolean;
-  errorCode?: 'missing' | 'not_found' | 'suspended' | 'wrong_pin' | 'no_branch';
+  errorCode?: 'missing' | 'missing_phone' | 'missing_pin' | 'not_found' | 'suspended' | 'wrong_pin' | 'no_branch';
   message?: string;
   session?: AuthUserSession;
 }
@@ -56,20 +148,26 @@ export function authenticateStaffByPhoneAndPin(
   center?: CenterInfo
 ): PhonePinAuthResult {
   const cleanPhone = normalizePhoneDigits(rawPhone);
-  const cleanPin = String(rawPin || '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .trim();
+  const cleanPin = sanitizePinInput(rawPin);
 
-  if (cleanPhone.length < 6 || !cleanPin) {
+  if (cleanPhone.length < 6) {
     return {
       ok: false,
-      errorCode: 'missing',
-      message: 'يرجى إدخال رقم الجوال المسجل ورمز الدخول الشخصي (PIN).'
+      errorCode: 'missing_phone',
+      message: 'يرجى إدخال رقم الجوال المسجل كاملاً (لا يقل عن 6 أرقام).'
     };
   }
 
-  const matchedCandidates = staff.filter((s) => normalizePhoneDigits(s.phone) === cleanPhone);
+  if (!cleanPin) {
+    return {
+      ok: false,
+      errorCode: 'missing_pin',
+      message: 'يرجى إدخال رمز الدخول الشخصي (PIN).'
+    };
+  }
+
+  const protectedStaff = ensureOwnerStaffRecord(staff, center);
+  const matchedCandidates = protectedStaff.filter((s) => normalizePhoneDigits(s.phone) === cleanPhone);
 
   if (matchedCandidates.length > 0) {
     // Prefer an active member matching PIN, then any active member, else suspended member
@@ -84,13 +182,13 @@ export function authenticateStaffByPhoneAndPin(
 
     const member =
       activeCandidates.find((s) => {
-        const expected = String(s.pin || '').trim();
+        const expected = sanitizePinInput(s.pin || '');
         const isAdm = normalizeRole(s.role) === 'admin';
         return (expected.length > 0 && cleanPin === expected) || (isAdm && securityService.verifyPin(cleanPin));
       }) || activeCandidates[0];
 
     const normalizedRole = normalizeRole(member.role);
-    const expectedPin = String(member.pin || '').trim();
+    const expectedPin = sanitizePinInput(member.pin || '');
     const isPinValid =
       normalizedRole === 'admin'
         ? (expectedPin.length > 0 && cleanPin === expectedPin) || securityService.verifyPin(cleanPin)
@@ -100,7 +198,10 @@ export function authenticateStaffByPhoneAndPin(
       return {
         ok: false,
         errorCode: 'wrong_pin',
-        message: 'رمز الدخول (PIN) غير صحيح، يرجى التأكد والمحاولة مرة أخرى.'
+        message:
+          normalizedRole === 'admin'
+            ? 'رمز الدخول الإداري (PIN) غير صحيح، يرجى التأكد وإعادة المحاولة.'
+            : 'رمز الدخول الشخصي (PIN) غير صحيح لهذا الرقم، يرجى التأكد وإعادة المحاولة.'
       };
     }
 
@@ -162,10 +263,22 @@ export function authenticateStaffByPhoneAndPin(
     };
   }
 
-  // Fallback check for Center General Manager phone if staff roster admin phone differs
+  // Fallback recovery check for Center General Manager / Accountant primary phone(s)
   const centerPhoneDigits = normalizePhoneDigits(center?.phone || '');
-  if (centerPhoneDigits && cleanPhone === centerPhoneDigits) {
-    if (!securityService.verifyPin(cleanPin)) {
+  const isOwnerRecoveryPhone =
+    cleanPhone === OWNER_PRIMARY_PHONE ||
+    (centerPhoneDigits.length >= 6 && cleanPhone === centerPhoneDigits);
+
+  if (isOwnerRecoveryPhone) {
+    const ownerRecord = protectedStaff.find(
+      (s) => s.id === 'staff-01' || normalizeRole(s.role) === 'admin'
+    );
+    const ownerStoredPin = sanitizePinInput(ownerRecord?.pin || '');
+    const isOwnerPinMatch =
+      securityService.verifyPin(cleanPin) ||
+      (ownerStoredPin.length > 0 && cleanPin === ownerStoredPin);
+
+    if (!isOwnerPinMatch) {
       return {
         ok: false,
         errorCode: 'wrong_pin',
@@ -176,11 +289,13 @@ export function authenticateStaffByPhoneAndPin(
     return {
       ok: true,
       session: {
-        email: 'mahboobmabrzy@gmail.com',
-        name: `المدير العام والمحاسب (${centerShort})`,
+        staffId: ownerRecord?.id || 'staff-01',
+        email: ownerRecord?.email || 'mahboobmabrzy@gmail.com',
+        name: ownerRecord?.name || `المدير العام والمحاسب (${centerShort})`,
         role: 'admin',
         branchId: 'all',
         branchName: 'كافة الفروع والإدارات',
+        permissions: ownerRecord?.permissions,
         token: `master-admin-${Date.now()}`,
         loginTime: new Date().toISOString()
       }
@@ -190,7 +305,7 @@ export function authenticateStaffByPhoneAndPin(
   return {
     ok: false,
     errorCode: 'not_found',
-    message: 'رقم الجوال غير مسجل في سجل الموظفين النشطين، يرجى مراجعة الإدارة.'
+    message: 'رقم الجوال غير مسجل في سجل الموظفين النشطين أو الإدارة، يرجى مراجعة الرقم والمحاولة.'
   };
 }
 
@@ -521,20 +636,28 @@ export function validateAndSyncStaffSession(
   }
 
   const normalizedEmail = (session.email || '').trim().toLowerCase();
-  const isMasterOwnerAdmin = normalizedEmail === 'mahboobmabrzy@gmail.com' && session.role === 'admin' && !session.staffId;
-  if (isMasterOwnerAdmin) {
-    return { status: 'valid' };
-  }
+  const isTrustedMasterOwner =
+    session.role === 'admin' &&
+    (normalizedEmail === 'mahboobmabrzy@gmail.com' ||
+      normalizedEmail === 'admin@mabarzi-optics.ye' ||
+      session.staffId === 'staff-01');
 
   let matchedStaff: StaffMember | undefined;
   if (session.staffId) {
     matchedStaff = staff.find((s) => s.id === session.staffId);
-    // Staff member deleted from roster -> instant session revocation
+    // Staff member deleted from roster -> instant session revocation (except trusted Master Owner / Accountant)
     if (!matchedStaff) {
+      if (isTrustedMasterOwner) {
+        return { status: 'valid' };
+      }
       return { status: 'revoked', reason: REVOCATION_ALERT_MESSAGE };
     }
   } else if (normalizedEmail && normalizedEmail !== 'cashier@center.local') {
     matchedStaff = staff.find((s) => s.email && s.email.trim().toLowerCase() === normalizedEmail);
+  }
+
+  if (isTrustedMasterOwner && (!matchedStaff || matchedStaff.active === false)) {
+    return { status: 'valid' };
   }
 
   if (matchedStaff) {

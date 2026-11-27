@@ -10,8 +10,11 @@ import {
 import { normalizeRole } from '../../services/securityService';
 import {
   authenticateStaffByPhoneAndPin,
+  PhonePinAuthResult,
   resolveBranchCashTill,
-  resolveBranchCustomerGroups
+  resolveBranchCustomerGroups,
+  sanitizePhoneInput,
+  sanitizePinInput
 } from '../../utils/branchIsolation';
 import brandLogoUrl from '../../assets/brandLogo';
 
@@ -51,6 +54,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [showPinChars, setShowPinChars] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginErrorCode, setLoginErrorCode] = useState<PhonePinAuthResult['errorCode'] | null>(null);
 
   const currentRoleNormalized = normalizeRole(currentSession.role);
   const isAlreadyAdmin = !isForcedLogin && currentRoleNormalized === 'admin';
@@ -61,9 +65,11 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       setPinInput('');
       setShowPinChars(false);
       setLoginError(null);
+      setLoginErrorCode(null);
       setAdminTab('phone_pin');
     } else if (revocationMessage) {
       setLoginError(revocationMessage);
+      setLoginErrorCode('suspended');
     }
   }, [isOpen, revocationMessage]);
 
@@ -88,6 +94,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     setPinInput('');
     setShowPinChars(false);
     setLoginError(null);
+    setLoginErrorCode(null);
     onLoginSuccess(session);
     if (!isForcedLogin) {
       onClose();
@@ -97,10 +104,16 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const handlePhonePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setLoginErrorCode(null);
+
+    const sanitizedPhone = sanitizePhoneInput(phoneInput);
+    const sanitizedPin = sanitizePinInput(pinInput);
+    if (sanitizedPhone !== phoneInput) setPhoneInput(sanitizedPhone);
+    if (sanitizedPin !== pinInput) setPinInput(sanitizedPin);
 
     const result = authenticateStaffByPhoneAndPin(
-      phoneInput,
-      pinInput,
+      sanitizedPhone,
+      sanitizedPin,
       staff,
       branches,
       cashTills,
@@ -111,11 +124,29 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     if (!result.ok || !result.session) {
       const msg = result.message || 'تعذر تسجيل الدخول، يرجى التأكد من رقم الجوال ورمز PIN.';
       setLoginError(msg);
+      setLoginErrorCode(result.errorCode || 'wrong_pin');
       onShowToast(msg, 'error');
       return;
     }
 
     completeLogin(result.session);
+  };
+
+  const getDiagnosticHint = (): string => {
+    switch (loginErrorCode) {
+      case 'missing_phone':
+      case 'not_found':
+        return 'تأكد من كتابة رقم الجوال المسجل لدى الإدارة بالأرقام الإنجليزية بدون مسافات (مثال: 73XXXXXXX أو 77XXXXXXX).';
+      case 'missing_pin':
+      case 'wrong_pin':
+        return 'رقم الجوال مسجل، لكن رمز الدخول (PIN) غير مطابق. استخدم زر «👁️ إظهار» لمراجعة الرمز قبل الإرسال.';
+      case 'suspended':
+        return 'تم إيقاف هذا الحساب مؤقتاً. يرجى مراجعة المدير العام أو المحاسب لإعادة التفعيل.';
+      case 'no_branch':
+        return 'الحساب غير مربوط بفرع معتمد حالياً. يرجى مراجعة الإدارة لتخصيص الفرع.';
+      default:
+        return 'يرجى التأكد من رقم الجوال ورمز الدخول الشخصي أو مراجعة الإدارة لتفعيل حسابك.';
+    }
   };
 
   const handleSelectBranchLockPreset = (acc: {
@@ -181,12 +212,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 className="p-3.5 rounded-2xl bg-rose-950/85 border border-rose-500/60 text-rose-100 flex items-start gap-2.5 shadow-md"
               >
                 <span className="text-lg shrink-0">⛔</span>
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   <p className="font-black text-xs sm:text-sm text-rose-200">
                     {loginError || revocationMessage}
                   </p>
                   <p className="text-[11px] text-rose-300/90 leading-relaxed">
-                    يرجى التأكد من رقم الجوال والرمز السري أو مراجعة الإدارة لتفعيل حسابك.
+                    {getDiagnosticHint()}
                   </p>
                 </div>
               </div>
@@ -207,10 +238,11 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   required
                   value={phoneInput}
                   onChange={(e) => {
-                    setPhoneInput(e.target.value);
+                    setPhoneInput(sanitizePhoneInput(e.target.value));
                     setLoginError(null);
+                    setLoginErrorCode(null);
                   }}
-                  placeholder="77XXXXXXX"
+                  placeholder="73XXXXXXX"
                   className="w-full min-h-[48px] bg-slate-950 border border-slate-700 rounded-2xl pr-10 pl-4 py-2.5 text-white font-mono text-sm sm:text-base text-left tracking-wide placeholder:text-slate-600 focus:outline-none focus:border-sky-500 transition"
                 />
               </div>
@@ -232,8 +264,9 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                     required
                     value={pinInput}
                     onChange={(e) => {
-                      setPinInput(e.target.value);
+                      setPinInput(sanitizePinInput(e.target.value));
                       setLoginError(null);
+                      setLoginErrorCode(null);
                     }}
                     placeholder="••••"
                     className="w-full min-h-[48px] bg-slate-950 border border-slate-700 rounded-2xl pr-10 pl-4 py-2.5 text-white font-mono text-base text-left tracking-[0.25em] placeholder:text-slate-600 focus:outline-none focus:border-sky-500 transition"
@@ -242,11 +275,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowPinChars((v) => !v)}
-                  className="min-h-[48px] min-w-[48px] px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-base cursor-pointer touch-manipulation active:scale-95"
+                  className="min-h-[48px] px-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-bold text-xs cursor-pointer touch-manipulation active:scale-95 shrink-0 flex items-center gap-1"
                   title={showPinChars ? 'إخفاء الرمز' : 'إظهار الرمز'}
                   aria-label={showPinChars ? 'إخفاء الرمز' : 'إظهار الرمز'}
                 >
-                  {showPinChars ? '🙈' : '👁️'}
+                  <span>{showPinChars ? '🙈' : '👁️'}</span>
+                  <span>{showPinChars ? 'إخفاء' : 'إظهار'}</span>
                 </button>
               </div>
             </div>
@@ -385,9 +419,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
               </div>
 
               {loginError && (
-                <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs font-bold flex items-center gap-2">
-                  <span>⛔</span>
-                  <span>{loginError}</span>
+                <div role="alert" className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs space-y-1">
+                  <div className="font-bold flex items-center gap-2">
+                    <span>⛔</span>
+                    <span>{loginError}</span>
+                  </div>
+                  <p className="text-[11px] text-rose-300/90 leading-relaxed">{getDiagnosticHint()}</p>
                 </div>
               )}
 
@@ -400,10 +437,11 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   required
                   value={phoneInput}
                   onChange={(e) => {
-                    setPhoneInput(e.target.value);
+                    setPhoneInput(sanitizePhoneInput(e.target.value));
                     setLoginError(null);
+                    setLoginErrorCode(null);
                   }}
-                  placeholder="77XXXXXXX"
+                  placeholder="73XXXXXXX"
                   className="w-full min-h-[44px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm text-left focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -418,8 +456,9 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                     required
                     value={pinInput}
                     onChange={(e) => {
-                      setPinInput(e.target.value);
+                      setPinInput(sanitizePinInput(e.target.value));
                       setLoginError(null);
+                      setLoginErrorCode(null);
                     }}
                     placeholder="••••"
                     className="flex-1 min-h-[44px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono text-sm text-left tracking-widest focus:outline-none focus:border-sky-500"
@@ -427,10 +466,12 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowPinChars((v) => !v)}
-                    className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer touch-manipulation"
+                    className="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-bold text-xs cursor-pointer touch-manipulation shrink-0 flex items-center gap-1"
                     title={showPinChars ? 'إخفاء الرمز' : 'إظهار الرمز'}
+                    aria-label={showPinChars ? 'إخفاء الرمز' : 'إظهار الرمز'}
                   >
-                    {showPinChars ? '🙈' : '👁️'}
+                    <span>{showPinChars ? '🙈' : '👁️'}</span>
+                    <span>{showPinChars ? 'إخفاء' : 'إظهار'}</span>
                   </button>
                 </div>
               </div>
