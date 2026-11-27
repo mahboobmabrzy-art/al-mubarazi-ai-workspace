@@ -17,12 +17,12 @@
     <meta property="og:description" content="النظام المحاسبي المركزي الموحد لمبيعات النظارات والسماعات وإدارة الفروع والصناديق النقدية - 733367588 / 770375650" />
     <meta property="og:type" content="website" />
 
-    <!-- PWA Manifest & Icons -->
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="shortcut icon" href="/favicon.ico" />
-    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <!-- PWA Manifest & Icons (relative paths for portable published hosting) -->
+    <link rel="manifest" href="./manifest.json" crossorigin="use-credentials" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="shortcut icon" href="./favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
 
     <!-- Non-Blocking Arabic Fonts -->
     <link
@@ -134,7 +134,7 @@
             .replace(/>/g, '&gt;');
         }
 
-        window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {
+        async function purgeServiceWorkerAndCaches() {
           try {
             if ('serviceWorker' in navigator) {
               var regs = await navigator.serviceWorker.getRegistrations();
@@ -145,6 +145,27 @@
               await Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
             }
           } catch (e) {}
+        }
+
+        // Proactively purge any stale Service Worker controller before module execution
+        try {
+          if ('serviceWorker' in navigator) {
+            var hadController = Boolean(navigator.serviceWorker.controller);
+            if (hadController && !sessionStorage.getItem('mabarzi_sw_purged_v3')) {
+              sessionStorage.setItem('mabarzi_sw_purged_v3', '1');
+              purgeServiceWorkerAndCaches().then(function () {
+                var u = new URL(window.location.href);
+                u.searchParams.set('_sw_clean', String(Date.now()));
+                window.location.replace(u.toString());
+              });
+            } else {
+              purgeServiceWorkerAndCaches();
+            }
+          }
+        } catch (e) {}
+
+        window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {
+          await purgeServiceWorkerAndCaches();
           var u = new URL(window.location.href);
           u.searchParams.set('_cb', String(Date.now()));
           window.location.replace(u.toString());
@@ -176,6 +197,13 @@
         window.__SADA_SHOW_BOOT_ERROR__ = showBootError;
 
         window.__SADA_REPORT_ENTRY_ERROR__ = function (src) {
+          try {
+            if (!sessionStorage.getItem('mabarzi_entry_retry_v1')) {
+              sessionStorage.setItem('mabarzi_entry_retry_v1', '1');
+              window.__SADA_CLEAR_CACHE_AND_RELOAD__();
+              return;
+            }
+          } catch (e) {}
           showBootError(
             'تعذر تحميل نقطة دخول التطبيق',
             'فشل تحميل الملف الرئيسي لتشغيل واجهة النظام من الخادم:',
@@ -207,6 +235,10 @@
           window.__SADA_BOOTED__ = true;
           window.__SADA_BOOT_STAGE__ = 'app-mounted';
           clearTimeout(bootTimer);
+          try {
+            sessionStorage.removeItem('mabarzi_entry_retry_v1');
+            sessionStorage.removeItem('mabarzi_sw_purged_v3');
+          } catch (e) {}
           var overlay = document.getElementById('sada-boot-overlay');
           if (overlay) {
             overlay.style.display = 'none';
@@ -216,7 +248,23 @@
           }
         };
 
-        // Catch both resource load errors AND pre-mount JavaScript runtime errors so screen is never blank
+        function isIgnorableBackgroundRejection(msg) {
+          var lower = String(msg || '').toLowerCase();
+          return (
+            lower.indexOf('serviceworker') !== -1 ||
+            lower.indexOf('caches') !== -1 ||
+            lower.indexOf('indexeddb') !== -1 ||
+            lower.indexOf('firebase') !== -1 ||
+            lower.indexOf('firestore') !== -1 ||
+            lower.indexOf('network') !== -1 ||
+            lower.indexOf('offline') !== -1 ||
+            lower.indexOf('fetch') !== -1 ||
+            lower.indexOf('aborted') !== -1 ||
+            lower.indexOf('persistence') !== -1
+          );
+        }
+
+        // Catch only critical SCRIPT / stylesheet failures and fatal runtime errors before mount
         window.addEventListener('error', function (ev) {
           if (window.__SADA_BOOTED__) return;
           var target = ev && ev.target;
@@ -224,13 +272,36 @@
           if (src && (src.indexOf('fonts.googleapis.com') !== -1 || src.indexOf('fonts.gstatic.com') !== -1)) {
             return;
           }
-          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
-            var resErr = 'Resource failed (' + target.tagName + '): ' + (src || 'unknown') + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown');
+          if (target && target.tagName === 'LINK') {
+            var rel = (target.rel || '').toLowerCase();
+            if (rel !== 'stylesheet') {
+              return;
+            }
+            var cssErr = 'Stylesheet failed: ' + (src || 'unknown') + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown');
+            showBootError(
+              'تعذر تحميل ملف التنسيق',
+              'فشل تحميل ملف الأنماط من الخادم أو الكاش.',
+              cssErr
+            );
+            return;
+          }
+          if (target && target.tagName === 'SCRIPT') {
+            try {
+              if (!sessionStorage.getItem('mabarzi_entry_retry_v1')) {
+                sessionStorage.setItem('mabarzi_entry_retry_v1', '1');
+                window.__SADA_CLEAR_CACHE_AND_RELOAD__();
+                return;
+              }
+            } catch (e) {}
+            var resErr = 'Resource failed (SCRIPT): ' + (src || 'unknown') + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown');
             showBootError(
               'تعذر تحميل أحد ملفات النظام',
               'فشل تحميل مورد برمجي من الخادم أو الكاش.',
               resErr
             );
+            return;
+          }
+          if (target && target !== window && target.tagName) {
             return;
           }
           var errObj = ev && ev.error;
@@ -247,12 +318,25 @@
         window.addEventListener('unhandledrejection', function (ev) {
           if (window.__SADA_BOOTED__) return;
           var reason = ev && ev.reason;
-          var detail = reason && (reason.stack || reason.message) ? (reason.stack || reason.message) : String(reason || 'Unhandled promise rejection');
-          showBootError(
-            'تعذر إكمال تهيئة النظام',
-            'حدث خطأ غير متوقع أثناء التحميل الأولي:',
-            detail + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown')
-          );
+          var detail = reason && (reason.stack || reason.message) ? (reason.stack || reason.message) : String(reason || '');
+          if (!detail || isIgnorableBackgroundRejection(detail)) {
+            return;
+          }
+          window.__SADA_LAST_ERROR__ = detail;
+          if (detail.toLowerCase().indexOf('dynamically imported module') !== -1 || detail.toLowerCase().indexOf('chunkloaderror') !== -1) {
+            try {
+              if (!sessionStorage.getItem('mabarzi_entry_retry_v1')) {
+                sessionStorage.setItem('mabarzi_entry_retry_v1', '1');
+                window.__SADA_CLEAR_CACHE_AND_RELOAD__();
+                return;
+              }
+            } catch (e) {}
+            showBootError(
+              'تعذر إكمال تهيئة النظام',
+              'فشل تحميل أحد أجزاء التطبيق من الخادم:',
+              detail + '\nStage: ' + (window.__SADA_BOOT_STAGE__ || 'unknown')
+            );
+          }
         });
       })();
     </script>

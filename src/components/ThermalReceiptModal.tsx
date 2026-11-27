@@ -20,6 +20,7 @@ import {
   copyTrackingLinkToClipboard,
   OFFICIAL_STORE_WHATSAPP
 } from '../services/whatsappService';
+import brandLogoUrl from '../assets/brandLogo';
 
 interface ThermalReceiptModalProps {
   isOpen: boolean;
@@ -208,7 +209,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-500 via-sky-500 to-teal-400" />
                 <div className="flex justify-center mb-2">
                   <img
-                    src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                    src={brandLogoUrl}
                     alt={center.name || 'شعار المركز'}
                     className="w-16 h-16 object-cover rounded-2xl border-2 border-sky-400/50 shadow-md bg-slate-950 p-0.5"
                     referrerPolicy="no-referrer"
@@ -466,7 +467,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               {activePrinter.showLogo && (
                 <div className="flex justify-center mb-2">
                   <img
-                    src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                    src={brandLogoUrl}
                     alt={center.name || 'شعار المركز'}
                     className="w-16 h-16 object-cover rounded-2xl border border-slate-300 shadow-sm"
                     referrerPolicy="no-referrer"

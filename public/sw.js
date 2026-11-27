@@ -1,5 +1,5 @@
-// Service Worker disabled: clears any legacy caches and unregisters itself
-// so the browser always loads /src/main.tsx and app bundles directly without cache conflicts.
+// Service Worker self-cleanup: claims active clients, deletes all stale caches,
+// passes fetches directly to network, and unregisters itself immediately.
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -10,6 +10,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
       .then(() => self.registration.unregister())
       .catch(() => undefined)
   );

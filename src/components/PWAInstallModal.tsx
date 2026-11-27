@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Smartphone, Download, CheckCircle2, X, ShieldCheck, Zap, Share2 } from 'lucide-react';
 import { CenterInfo } from '../types';
+import brandLogoUrl from '../assets/brandLogo';
 
 interface PWAInstallModalProps {
   isOpen: boolean;
@@ -56,7 +57,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
             </button>
             <div className="w-8 h-8 rounded-xl overflow-hidden border border-sky-500/40 shrink-0 bg-slate-950">
               <img
-                src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                src={brandLogoUrl}
                 alt={brandFull}
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"

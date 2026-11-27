@@ -16,6 +16,7 @@ import {
   OpticalCatalogSettings,
   CenterInfo
 } from '../../types';
+import brandLogoUrl from '../../assets/brandLogo';
 
 interface StaffChatBotModalProps {
   isOpen: boolean;
@@ -316,7 +317,7 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
             </button>
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl overflow-hidden border border-sky-500/40 shrink-0 bg-slate-950">
               <img
-                src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                src={brandLogoUrl}
                 alt={center.name}
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"

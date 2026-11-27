@@ -16,6 +16,7 @@ import {
 import { AppNavTab, BranchItem, CenterInfo, UserRole, CurrencyCode, AuthUserSession } from '../../types';
 import { CloudSyncState } from '../../services/firestoreSyncService';
 import { normalizeRole } from '../../services/securityService';
+import brandLogoUrl from '../../assets/brandLogo';
 
 const ADMIN_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
   { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
@@ -210,7 +211,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
           <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-md shadow-sky-900/30 overflow-hidden">
             <img
-              src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+              src={brandLogoUrl}
               alt={center.name || 'المبرزي للبصريات والسمعيات'}
               className="w-full h-full object-cover rounded-[14px] bg-slate-950"
               referrerPolicy="no-referrer"

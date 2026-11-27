@@ -20,6 +20,7 @@ import {
 import { StatCard } from '../ui/StatCard';
 import { Badge } from '../ui/Badge';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
+import brandLogoUrl from '../../assets/brandLogo';
 import {
   InvoiceRecord,
   PatientExamRecord,
@@ -559,7 +560,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shrink-0 shadow-lg shadow-sky-900/30 overflow-hidden">
               <img
-                src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                src={brandLogoUrl}
                 alt={center?.name || 'المبرزي للبصريات والسمعيات'}
                 className="w-full h-full object-cover rounded-[14px] bg-slate-950"
                 referrerPolicy="no-referrer"

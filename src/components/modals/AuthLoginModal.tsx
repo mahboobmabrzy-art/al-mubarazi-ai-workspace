@@ -13,6 +13,7 @@ import {
   resolveBranchCashTill,
   resolveBranchCustomerGroups
 } from '../../utils/branchIsolation';
+import brandLogoUrl from '../../assets/brandLogo';
 
 interface AuthLoginModalProps {
   isOpen: boolean;
@@ -152,7 +153,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
           <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/60 border-b border-slate-800 p-5 sm:p-6 text-center space-y-3">
             <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto rounded-2xl bg-gradient-to-tr from-sky-500 via-teal-400 to-emerald-400 p-0.5 shadow-lg shadow-sky-900/40 overflow-hidden">
               <img
-                src="/src/assets/images/sada_optics_logo_1794865816235.jpg"
+                src={brandLogoUrl}
                 alt={center?.name || 'المبرزي للبصريات والسمعيات'}
                 className="w-full h-full object-cover rounded-[14px] bg-slate-950"
                 referrerPolicy="no-referrer"

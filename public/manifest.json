@@ -1,10 +1,10 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "المبرزي للبصريات والسمعيات",
   "short_name": "المبرزي للبصريات",
   "description": "النظام المحاسبي المركزي الموحد - المبرزي للبصريات والسمعيات (صنعاء - الزبيري، حدة، شميلة). مبيعات، سندات قبض وصرف، مشتريات ومصروفات بدون إنترنت.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#020617",
@@ -13,25 +13,25 @@
   "lang": "ar",
   "icons": [
     {
-      "src": "/pwa-192x192.png",
+      "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-512x512.png",
+      "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-maskable-512x512.png",
+      "src": "./pwa-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon.svg",
+      "src": "./icons/icon.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any"
@@ -43,22 +43,22 @@
       "name": "فاتورة جديدة",
       "short_name": "فاتورة",
       "description": "إصدار فاتورة فحص أو مبيعات جديدة",
-      "url": "/?action=new-invoice",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./?action=new-invoice",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "سند قبض وصرف",
       "short_name": "السندات",
       "description": "تحرير سند قبض أو صرف بنكي/نقدي",
-      "url": "/?action=voucher",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./?action=voucher",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "واتساب العملاء",
       "short_name": "واتساب",
       "description": "إرسال إشعارات جاهزية النظارات والسماعات",
-      "url": "/?action=whatsapp",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./?action=whatsapp",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

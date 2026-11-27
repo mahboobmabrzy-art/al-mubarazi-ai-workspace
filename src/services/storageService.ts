@@ -180,9 +180,12 @@ async function getFromIndexedDB<T>(key: string): Promise<T | null> {
 
 function safeGet<T>(key: string, fallback: T): T {
   try {
+    if (typeof localStorage === 'undefined') return fallback;
     const item = localStorage.getItem(key);
     if (!item) return fallback;
     const parsed = JSON.parse(item);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
     return parsed as T;
   } catch (err) {
     console.error(`Storage read error for key "${key}":`, err);
@@ -617,7 +620,7 @@ export const storageService = {
 
   getAuthSession(): AuthUserSession {
     this.ensureOwnerDefaultAdminBoot();
-    const session = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, {
+    const fallbackSession: AuthUserSession = {
       email: 'unauthenticated@center.local',
       name: 'غير مسجل الدخول',
       role: 'sales',
@@ -625,15 +628,17 @@ export const storageService = {
       branchName: '',
       token: '',
       loginTime: ''
-    });
-    const normalizedRole: UserRole = session.role === 'admin' ? 'admin' : 'sales';
-    if (session.role !== normalizedRole) {
-      return {
-        ...session,
-        role: normalizedRole
-      };
+    };
+    const raw = safeGet<AuthUserSession>(STORAGE_KEYS.AUTH_SESSION, fallbackSession);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return fallbackSession;
     }
-    return session;
+    const normalizedRole: UserRole = raw.role === 'admin' ? 'admin' : 'sales';
+    return {
+      ...fallbackSession,
+      ...raw,
+      role: normalizedRole
+    };
   },
   saveAuthSession(session: AuthUserSession): boolean {
     const normalized: AuthUserSession = {

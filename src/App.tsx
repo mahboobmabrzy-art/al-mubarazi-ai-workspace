@@ -65,13 +65,11 @@ const GoogleSheetsSyncModal = lazyWithRetry(() =>
     default: m.GoogleSheetsSyncModal
   }))
 );
+import { AuthLoginModal } from './components/modals/AuthLoginModal';
 const ExternalLabOrdersModal = lazyWithRetry(() =>
   import('./components/modals/ExternalLabOrdersModal').then((m) => ({
     default: m.ExternalLabOrdersModal
   }))
-);
-const AuthLoginModal = lazyWithRetry(() =>
-  import('./components/modals/AuthLoginModal').then((m) => ({ default: m.AuthLoginModal }))
 );
 const EndOfDayReportModal = lazyWithRetry(() =>
   import('./components/modals/EndOfDayReportModal').then((m) => ({
@@ -321,11 +319,93 @@ export default function App() {
     storageService.getDocumentArchives()
   );
 
-  // Navigation & User Role State (strictly locked behind mandatory Phone + PIN Login Gate on startup)
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [currentUserRole, setCurrentUserRole] = useState<UserRole>('sales');
-  const [currentTab, setCurrentTab] = useState<AppNavTab>('sales');
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => storageService.getBranchFilter());
+  // Resolve persisted session safely from localStorage on startup:
+  // - First-time / logged-out / suspended -> Mandatory Phone + PIN Login Gate first
+  // - Valid active session -> Preserved cleanly across browser refresh without data loss
+  const [initialBootAuth] = useState(() => {
+    const storedSession = storageService.getAuthSession();
+    const isMissingOrUnauth =
+      !storedSession ||
+      !storedSession.token ||
+      storedSession.email === 'unauthenticated@center.local' ||
+      storedSession.email === 'revoked@center.local';
+
+    if (isMissingOrUnauth) {
+      return {
+        authenticated: false,
+        session: {
+          email: 'unauthenticated@center.local',
+          name: 'غير مسجل الدخول',
+          role: 'sales' as UserRole,
+          branchId: '',
+          branchName: '',
+          token: '',
+          loginTime: ''
+        } as AuthUserSession,
+        role: 'sales' as UserRole,
+        tab: 'sales' as AppNavTab,
+        branchId: '',
+        revokedReason: null as string | null,
+        forcedGate: false
+      };
+    }
+
+    const check = validateAndSyncStaffSession(
+      storedSession,
+      staff,
+      branches,
+      cashTills,
+      customerGroups
+    );
+    if (check.status === 'revoked') {
+      return {
+        authenticated: false,
+        session: {
+          ...storedSession,
+          email: 'revoked@center.local',
+          token: '',
+          role: 'sales' as UserRole
+        } as AuthUserSession,
+        role: 'sales' as UserRole,
+        tab: 'sales' as AppNavTab,
+        branchId: '',
+        revokedReason: check.reason || REVOCATION_ALERT_MESSAGE,
+        forcedGate: true
+      };
+    }
+
+    const resolvedSession = check.status === 'synced' && check.updatedSession ? check.updatedSession : storedSession;
+    const normalizedRole = normalizeRole(resolvedSession.role);
+    const normalizedSession: AuthUserSession = {
+      ...resolvedSession,
+      role: normalizedRole
+    };
+    if (check.status === 'synced') {
+      storageService.saveAuthSession(normalizedSession);
+    }
+
+    const storedBranch = storageService.getBranchFilter();
+    const initialBranchId =
+      normalizedRole === 'sales'
+        ? normalizedSession.branchId || resolveEffectiveBranchId(true, normalizedSession.branchId, storedBranch, branches, staff, 'sales')
+        : storedBranch || 'all';
+
+    return {
+      authenticated: true,
+      session: normalizedSession,
+      role: normalizedRole,
+      tab: (normalizedRole === 'admin' ? 'dashboard' : 'sales') as AppNavTab,
+      branchId: initialBranchId,
+      revokedReason: null as string | null,
+      forcedGate: false
+    };
+  });
+
+  // Navigation & User Role State
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialBootAuth.authenticated);
+  const [currentUserRole, setCurrentUserRole] = useState<UserRole>(initialBootAuth.role);
+  const [currentTab, setCurrentTab] = useState<AppNavTab>(initialBootAuth.tab);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(initialBootAuth.branchId);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -357,12 +437,9 @@ export default function App() {
   const [staffChatMessages, setStaffChatMessages] = useState<StaffChatMessage[]>(() =>
     storageService.getStaffChatMessages()
   );
-  const [authSession, setAuthSession] = useState<AuthUserSession>(() => {
-    const s = storageService.getAuthSession();
-    return { ...s, role: normalizeRole(s.role) };
-  });
-  const [sessionRevokedMessage, setSessionRevokedMessage] = useState<string | null>(null);
-  const [isForcedLoginGate, setIsForcedLoginGate] = useState<boolean>(false);
+  const [authSession, setAuthSession] = useState<AuthUserSession>(initialBootAuth.session);
+  const [sessionRevokedMessage, setSessionRevokedMessage] = useState<string | null>(initialBootAuth.revokedReason);
+  const [isForcedLoginGate, setIsForcedLoginGate] = useState<boolean>(initialBootAuth.forcedGate);
   const [shiftCutoffAt, setShiftCutoffAt] = useState<string | null>(() =>
     storageService.getShiftCutoffAt()
   );
@@ -3469,32 +3546,21 @@ export default function App() {
   ) {
     return (
       <>
-        <Suspense
-          fallback={
-            <div
-              className="min-h-screen w-full bg-slate-950 flex items-center justify-center p-6 text-sky-300 font-bold text-sm"
-              dir="rtl"
-            >
-              ⏳ جاري تجهيز بوابة تسجيل الدخول...
-            </div>
-          }
-        >
-          <AuthLoginModal
-            isOpen={true}
-            onClose={() => {}}
-            currentSession={authSession}
-            branches={branches}
-            staff={staff}
-            cashTills={cashTills}
-            customerGroups={customerGroups}
-            center={centerInfo}
-            revocationMessage={sessionRevokedMessage}
-            isForcedLogin={true}
-            onLoginSuccess={handleLoginSuccess}
-            onLogout={handleLogout}
-            onShowToast={showToast}
-          />
-        </Suspense>
+        <AuthLoginModal
+          isOpen={true}
+          onClose={() => {}}
+          currentSession={authSession}
+          branches={branches}
+          staff={staff}
+          cashTills={cashTills}
+          customerGroups={customerGroups}
+          center={centerInfo}
+          revocationMessage={sessionRevokedMessage}
+          isForcedLogin={true}
+          onLoginSuccess={handleLoginSuccess}
+          onLogout={handleLogout}
+          onShowToast={showToast}
+        />
         <Toast toast={toast} onClose={() => setToast(null)} />
       </>
     );
