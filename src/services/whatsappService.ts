@@ -62,8 +62,6 @@ export async function copyTrackingLinkToClipboard(
 
 export const whatsappTemplates = {
   electronicInvoiceShare(invoice: InvoiceRecord, center: CenterInfo): string {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://mabarzi-optics.ye';
-    const invoiceUrl = `${origin}/?invoice=${encodeURIComponent(invoice.invoiceNumber)}`;
     const itemsList = invoice.items
       .map((it) => `▫️ *${it.productName}* (${it.quantity} × ${it.unitPriceYER.toLocaleString()} ر.ي)`)
       .join('\n');
@@ -96,9 +94,6 @@ ${itemsList}
 • المبلغ الواصل: ${invoice.paidYER.toLocaleString()} ر.ي
 ${remainingText}${installmentDetailsText}
 ⚙️ حالة التجهيز: *${invoice.status}*
-
-🌐 للاطلاع على تفاصيل الفاتورة الإلكترونية الأصلية والضمان الرسمي عبر الرابط:
-${invoiceUrl}
 
 📞 للاستفسار: ${center.phone}
 📲 واتساب المتابعة وخدمة العملاء: ${waDisplay}
@@ -137,9 +132,6 @@ ${itemsList}
 
 ⚙️ حالة الطلب: *${invoice.status}*
 
-🔗 رابط المتابعة المباشرة لطلبكم عبر واتساب:
-${buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName, invoice.remainingYER)}
-
 📞 هاتف المحل: ${center.phone}
 📲 واتساب خدمة العملاء والمتابعة: ${waDisplay}`;
   },
@@ -147,7 +139,6 @@ ${buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName, invoice
   orderInWorkshop(invoice: InvoiceRecord, center: CenterInfo): string {
     const centerLabel = center.name || center.shortName || 'المركز';
     const waDisplay = formatYemenPhone(center.whatsapp || center.phone);
-    const trackingLink = buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName);
     const termLabel =
       invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة'
         ? 'أقساط ودفعات مجدولة'
@@ -168,9 +159,6 @@ ${buildWorkshopTrackingLink(invoice.invoiceNumber, invoice.customerName, invoice
 - المبلغ الواصل: ${invoice.paidYER.toLocaleString()} ر.ي
 - المبلغ المتبقي عند الاستلام: *${invoice.remainingYER.toLocaleString()} ر.ي*
 ${(invoice.paymentTerm === 'أقساط' || invoice.paymentTerm === 'دفعات مجدولة') && invoice.installmentDetails ? `- أقساط مجدولة: ${invoice.installmentDetails.installmentsCount} أقساط (${invoice.installmentDetails.installmentAmountYER.toLocaleString()} ر.ي للقسط)\n` : ''}${invoice.dueDate ? `- موعد الاستحقاق: ${invoice.dueDate}\n` : ''}
-🔗 رابط المتابعة المباشرة لطلبك عبر واتساب المركز:
-${trackingLink}
-
 📍 الفرع: ${invoice.branchName || center.address}
 📞 هاتف المحل: ${center.phone}
 📲 واتساب المتابعة الفورية: ${waDisplay}

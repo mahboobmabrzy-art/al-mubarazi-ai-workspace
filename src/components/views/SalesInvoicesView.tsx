@@ -31,6 +31,7 @@ import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { DocumentCaptureField } from '../ui/DocumentCaptureField';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import type { ExtractedInvoiceData } from '../modals/InvoiceOCRModal';
 import type { WhatsAppTemplateType } from '../modals/WhatsAppShareModal';
@@ -1030,8 +1031,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       }
     }
 
-    // Keep invoice modal open and reset form for the next customer until user presses ← رجوع or ×
+    // Reset form and close modal cleanly after saving
     resetForm();
+    setShowNewInvoiceModal(false);
   };
 
   // WhatsApp formatted notification generator
@@ -2204,7 +2206,7 @@ ${itemsText}
                   <option value="">-- كاشير المبيعات العام --</option>
                   {allowedBranchStaff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {isAdmin ? `${s.name} (${s.branchName})` : s.name}
+                      {s.name}
                     </option>
                   ))}
                 </select>
@@ -2254,7 +2256,7 @@ ${itemsText}
                 >
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b.city}) {b.isMain ? '★ الفرع الرئيسي' : ''}
+                      {b.name}
                     </option>
                   ))}
                 </select>
@@ -2282,9 +2284,7 @@ ${itemsText}
                     ) : (
                       availableBranchTills.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {isAdmin
-                            ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي) - ${t.custodianName}`
-                            : `${t.name} - ${t.custodianName}`}
+                          {t.name}
                         </option>
                       ))
                     )}
@@ -2383,13 +2383,19 @@ ${itemsText}
                   <label className="block text-slate-300 font-bold mb-1">
                     2. رقم الجوال / الواتساب: <span className="text-rose-400">*</span>
                   </label>
-                  <input
-                    type="tel"
+                  <PhoneContactInput
                     required
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    onChange={(val) => setCustomerPhone(val)}
+                    onSelectContact={(c) => {
+                      setCustomerPhone(c.phone);
+                      if (!customerName.trim() && c.name) {
+                        setCustomerName(c.name);
+                      }
+                    }}
+                    onToast={onShowToast}
                     placeholder="770000000"
-                    className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-teal-400 font-bold text-xs"
+                    className="bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-teal-400 font-bold text-xs"
                   />
                 </div>
               </div>
@@ -2600,14 +2606,10 @@ ${itemsText}
                       <span>لصق</span>
                     </button>
                   </div>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
+                  <PhoneContactInput
                     required
                     value={customerPhone}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       setCustomerPhone(val);
                       const clean = val.replace(/[^0-9]/g, '');
                       if (isAdmin && clean.length >= 7) {
@@ -2625,8 +2627,15 @@ ${itemsText}
                         }
                       }
                     }}
+                    onSelectContact={(c) => {
+                      setCustomerPhone(c.phone);
+                      if (!customerName.trim() && c.name) {
+                        setCustomerName(c.name);
+                      }
+                    }}
+                    onToast={onShowToast}
                     placeholder="770000000"
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 font-bold text-xs"
+                    className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500 font-bold text-xs"
                   />
                 </div>
               </div>
@@ -2703,7 +2712,7 @@ ${itemsText}
                   >
                     {categoryFilteredProducts.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} — {p.sellingPriceYER.toLocaleString()} ر.ي
+                        {p.name}
                       </option>
                     ))}
                   </select>
@@ -3142,9 +3151,7 @@ ${itemsText}
                     ) : (
                       availableBranchTills.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {isAdmin
-                            ? `${t.name} - رصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي (${t.custodianName})`
-                            : `${t.name} (${t.custodianName}) 🔒`}
+                          {t.name}
                         </option>
                       ))
                     )}
@@ -3175,7 +3182,7 @@ ${itemsText}
                     >
                       {bankAccounts.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.bankName} - رقم: {b.accountNumber} ({b.accountHolder})
+                          {b.bankName}
                         </option>
                       ))}
                     </select>
@@ -3493,9 +3500,7 @@ ${itemsText}
                 >
                   {(isBranchRestricted ? availableBranchTills : cashTills).map((t) => (
                     <option key={t.id} value={t.id}>
-                      {isAdmin
-                        ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)`
-                        : `${t.name} 🔒`}
+                      {t.name}
                     </option>
                   ))}
                 </select>
@@ -3507,7 +3512,7 @@ ${itemsText}
                 >
                   {bankAccounts.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.bankName} - {b.accountNumber} ({b.accountHolder})
+                      {b.bankName}
                     </option>
                   ))}
                 </select>
@@ -3677,7 +3682,7 @@ ${itemsText}
                   ) : (
                     branchInvoices.map((inv) => (
                       <option key={inv.id} value={inv.id}>
-                        {inv.invoiceNumber} — {inv.customerName} ({inv.totalYER.toLocaleString()} ر.ي)
+                        {inv.invoiceNumber}
                       </option>
                     ))
                   )}
@@ -3770,7 +3775,7 @@ ${itemsText}
                   >
                     {(isBranchRestricted ? availableBranchTills : cashTills).map((t) => (
                       <option key={t.id} value={t.id}>
-                        {isAdmin ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي)` : `${t.name} 🔒`}
+                        {t.name}
                       </option>
                     ))}
                   </select>
@@ -3783,7 +3788,7 @@ ${itemsText}
                     >
                       {bankAccounts.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.bankName} — {b.accountNumber}
+                          {b.bankName}
                         </option>
                       ))}
                     </select>

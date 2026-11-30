@@ -24,6 +24,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { SalesPermissionsModal, DEFAULT_SALES_PERMISSIONS, SalesStaffPermissions } from '../modals/SalesPermissionsModal';
 import {
   StaffMember,
@@ -139,6 +140,8 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [sCommissionPercentage, setSCommissionPercentage] = useState<number>(5);
   const [sRole, setSRole] = useState<UserRole>('sales');
   const [sBranchId, setSBranchId] = useState(branches[0]?.id || '');
+  const [sScope, setSScope] = useState<'branch' | 'general_admin'>('branch');
+  const [sGeneralAdminRole, setSGeneralAdminRole] = useState<string>('المدير العام');
   const [sPhone, setSPhone] = useState('');
   const [sEmail, setSEmail] = useState('');
   const [sSalary, setSSalary] = useState<number>(200000);
@@ -228,29 +231,34 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     e.preventDefault();
     if (!sName.trim() || !editingStaff) return;
 
-    const b = branches.find((item) => item.id === sBranchId) || branches[0];
+    const isGenAdmin = sScope === 'general_admin' || sBranchId === 'all';
+    const b = isGenAdmin ? undefined : branches.find((item) => item.id === sBranchId) || branches[0];
     const totalCalculatedSalary = (sBaseSalary || 0) + (sAllowances || 0) - (sDeductions || 0);
     const finalSalary = totalCalculatedSalary > 0 ? totalCalculatedSalary : sSalary;
     const managerNameVal = sManagerName.trim() || center.name || 'الإدارة العامة';
 
-    const normalizedRole = sRole === 'admin' ? 'admin' : 'sales';
-    const branchChanged = b.id !== editingStaff.branchId;
+    const normalizedRole = isGenAdmin ? 'admin' : sRole === 'admin' ? 'admin' : 'sales';
+    const nextBranchId = isGenAdmin ? 'all' : b ? b.id : editingStaff.branchId;
+    const nextBranchName = isGenAdmin ? 'عام لجميع الفروع' : b ? b.name : editingStaff.branchName;
+    const branchChanged = nextBranchId !== editingStaff.branchId;
     const updated: StaffMember = {
       ...editingStaff,
       name: sName.trim(),
       role: normalizedRole,
-      roleLabel: roleTitles[normalizedRole].label,
+      roleLabel: isGenAdmin ? (sGeneralAdminRole || 'طاقم إداري عام') : roleTitles[normalizedRole].label,
       profession: sProfession.trim() || 'أخصائي بصريات وفاحص نظر',
       hireDate: sHireDate || new Date().toISOString().slice(0, 10),
-      branchId: b.id,
-      branchName: b.name,
-      assignedCashTillId: branchChanged ? undefined : editingStaff.assignedCashTillId,
-      assignedCustomerGroupId: branchChanged ? undefined : editingStaff.assignedCustomerGroupId,
+      branchId: nextBranchId,
+      branchName: nextBranchName,
+      staffScope: isGenAdmin ? 'general_admin' : 'branch',
+      generalAdminRole: isGenAdmin ? (sGeneralAdminRole || 'طاقم إداري عام') : undefined,
+      assignedCashTillId: isGenAdmin || branchChanged ? undefined : editingStaff.assignedCashTillId,
+      assignedCustomerGroupId: isGenAdmin || branchChanged ? undefined : editingStaff.assignedCustomerGroupId,
       phone: sPhone.trim() || center.phone,
       email: sEmail.trim() || undefined,
       salaryYER: finalSalary,
       baseSalaryYER: sBaseSalary,
-      commissionPercentage: sCommissionPercentage,
+      commissionPercentage: isGenAdmin ? 0 : sCommissionPercentage,
       allowancesYER: sAllowances,
       deductionsYER: sDeductions,
       supervisorManagerName: managerNameVal,
@@ -258,14 +266,14 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       workingHours: sHours.trim(),
       maxAdvanceLimitYER: sMaxLimit,
       commissionType: 'percentage',
-      commissionValue: sCommissionPercentage
+      commissionValue: isGenAdmin ? 0 : sCommissionPercentage
     };
     onUpdateStaff(updated);
-    setEditingStaff(updated);
-    onShowToast(`تم تحديث بيانات الموظف والراتب: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setEditingStaff(null);
+    onShowToast(`تم حفظ بيانات الموظف والراتب: ${updated.name}`, 'success');
   };
 
-  // Handle Save Staff Permissions (keep modal open until user closes explicitly)
+  // Handle Save Staff Permissions
   const handleSaveStaffPermissions = (updatedPerms: SalesStaffPermissions) => {
     if (!permissionsTargetStaff) return;
     const updated: StaffMember = {
@@ -274,6 +282,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     };
     onUpdateStaff(updated);
     setPermissionsTargetStaff(updated);
+    setShowPermissionsModal(false);
     onShowToast(`تم الحفظ بنجاح — صلاحيات الموظف (${permissionsTargetStaff.name})`, 'success');
   };
 
@@ -325,20 +334,18 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       onTriggerAuditAlert(alert);
     }
 
-    onShowToast(`تم تسجيل ${advType} بمبلغ ${advAmount.toLocaleString()} ر.ي من ${till.name} — يمكنك تسجيل سلفة أخرى أو الإغلاق بزر ×`, 'success');
+    onShowToast(`تم تسجيل ${advType} بمبلغ ${advAmount.toLocaleString()} ر.ي من ${till.name} بنجاح`, 'success');
     setAdvAmount(0);
     setAdvMonthlyDeduction(0);
     setAdvNotes('');
     setAdvForceApproved(false);
+    setShowAddAdvanceModal(false);
   };
 
-  // Draft Form State for Attendance (NO Auto-Save onChange; persisted only on explicit Save click)
+  // Draft Form State for Attendance (committed automatically on tab/date switch or explicit Save)
   const [draftAttendanceMap, setDraftAttendanceMap] = useState<
     Record<string, Partial<StaffAttendanceRecord>>
   >({});
-  const [pendingAttendanceGuardAction, setPendingAttendanceGuardAction] = useState<
-    null | { label: string; run: () => void }
-  >(null);
 
   const pendingDraftKeysForSelectedDate = useMemo(
     () =>
@@ -359,19 +366,44 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     };
   }, [onDirtyChange]);
 
+  const commitAttendanceDraftsDirect = () => {
+    const entries = Object.entries(draftAttendanceMap);
+    if (entries.length === 0) return;
+    entries.forEach(([key, draft]) => {
+      const [datePart, staffId] = key.split('::');
+      const staffItem = staff.find((s) => s.id === staffId);
+      if (!staffItem) return;
+      const existing = attendance.find(
+        (a) => a.staffId === staffId && a.date === datePart
+      );
+      if (existing) {
+        onUpdateAttendance({ ...existing, ...draft });
+      } else {
+        const nextStatus = draft.status || 'حاضر';
+        onAddAttendance({
+          id: `att-${Date.now()}-${staffId}`,
+          staffId: staffItem.id,
+          staffName: staffItem.name,
+          branchId: staffItem.branchId,
+          branchName: staffItem.branchName,
+          date: datePart,
+          shift: staffItem.shift,
+          status: nextStatus,
+          checkInTime: nextStatus === 'غائب' ? undefined : draft.checkInTime || '09:00 ص',
+          checkOutTime: nextStatus === 'غائب' ? undefined : draft.checkOutTime || '08:30 م',
+          notes: draft.notes
+        });
+      }
+    });
+    setDraftAttendanceMap({});
+  };
+
   const requestSwitchAttendanceTab = (
     nextTab: 'staff_list' | 'attendance' | 'advances' | 'performance'
   ) => {
     if (nextTab === activeTab) return;
     if (hasPendingAttendanceDrafts) {
-      setPendingAttendanceGuardAction({
-        label: 'الانتقال إلى تبويب آخر',
-        run: () => {
-          setDraftAttendanceMap({});
-          setActiveTab(nextTab);
-        }
-      });
-      return;
+      commitAttendanceDraftsDirect();
     }
     setActiveTab(nextTab);
   };
@@ -379,14 +411,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const requestChangeAttendanceDate = (nextDate: string) => {
     if (!nextDate || nextDate === attSelectedDate) return;
     if (hasPendingAttendanceDrafts) {
-      setPendingAttendanceGuardAction({
-        label: `تغيير تاريخ السجل إلى ${nextDate}`,
-        run: () => {
-          setDraftAttendanceMap({});
-          setAttSelectedDate(nextDate);
-        }
-      });
-      return;
+      commitAttendanceDraftsDirect();
     }
     setAttSelectedDate(nextDate);
   };
@@ -462,7 +487,6 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     });
 
     setDraftAttendanceMap({});
-    setPendingAttendanceGuardAction(null);
     onShowToast('تم الحفظ بنجاح', 'success');
   };
 
@@ -494,7 +518,6 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
       }
     });
     setDraftAttendanceMap({});
-    setPendingAttendanceGuardAction(null);
     onShowToast(`تم الحفظ بنجاح — اعتماد سجل الحضور لتاريخ ${attSelectedDate} 💾`, 'success');
   };
 
@@ -764,35 +787,6 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
           )}
         </div>
       </div>
-
-      {/* Unsaved Attendance Guard Banner */}
-      {pendingAttendanceGuardAction && (
-        <div className="bg-amber-950/90 border border-amber-500/50 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shadow-lg">
-          <span className="font-bold text-amber-200">
-            ⚠️ يوجد ({Object.keys(draftAttendanceMap).length}) تعديلات حضور غير محفوظة قبل {pendingAttendanceGuardAction.label}. هل تريد تجاهلها؟
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPendingAttendanceGuardAction(null)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-            >
-              ↩️ البقاء للحفظ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const act = pendingAttendanceGuardAction.run;
-                setPendingAttendanceGuardAction(null);
-                act();
-              }}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-            >
-              🗑️ تجاهل والانتقال
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 1. Tab: Daily Attendance & Shifts Tracking (Admin Only) */}
       {isAdmin && activeTab === 'attendance' && (
@@ -1327,7 +1321,10 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                           setSHireDate(s.hireDate || new Date().toISOString().slice(0, 10));
                           setSCommissionPercentage(s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5) ?? 5);
                           setSRole(s.role);
-                          setSBranchId(s.branchId);
+                          const isGen = s.staffScope === 'general_admin' || s.branchId === 'all';
+                          setSScope(isGen ? 'general_admin' : 'branch');
+                          setSGeneralAdminRole(s.generalAdminRole || s.roleLabel || 'المدير العام');
+                          setSBranchId(isGen ? 'all' : s.branchId);
                           setSPhone(s.phone);
                           setSEmail(s.email || '');
                           setSSalary(s.salaryYER);
@@ -1572,7 +1569,10 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
                             s.commissionPercentage ?? (s.commissionType === 'percentage' ? s.commissionValue : 5) ?? 5
                           );
                           setSRole(s.role);
-                          setSBranchId(s.branchId);
+                          const isGen = s.staffScope === 'general_admin' || s.branchId === 'all';
+                          setSScope(isGen ? 'general_admin' : 'branch');
+                          setSGeneralAdminRole(s.generalAdminRole || s.roleLabel || 'المدير العام');
+                          setSBranchId(isGen ? 'all' : s.branchId);
                           setSPhone(s.phone);
                           setSEmail(s.email || '');
                           setSSalary(s.salaryYER);
@@ -1674,12 +1674,23 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             </div>
 
             <div>
-              <label className="block text-slate-300 font-bold mb-1">الفرع التابع له (قائمة الفروع) *:</label>
+              <label className="block text-slate-300 font-bold mb-1">النطاق / الفرع التابع له *:</label>
               <select
-                value={sBranchId}
-                onChange={(e) => setSBranchId(e.target.value)}
+                value={sScope === 'general_admin' ? 'all' : sBranchId}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === 'all') {
+                    setSScope('general_admin');
+                    setSRole('admin');
+                    setSBranchId('all');
+                  } else {
+                    setSScope('branch');
+                    setSBranchId(v);
+                  }
+                }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-bold"
               >
+                <option value="all">الطاقم الإداري - عام لجميع الفروع</option>
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -1785,12 +1796,18 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
 
             <div>
               <label className="block text-slate-300 mb-1">رقم الهاتف:</label>
-              <input
-                type="text"
+              <PhoneContactInput
                 value={sPhone}
-                onChange={(e) => setSPhone(e.target.value)}
+                onChange={setSPhone}
+                onSelectContact={(c) => {
+                  setSPhone(c.phone);
+                  if (!sName.trim() && c.name) {
+                    setSName(c.name);
+                  }
+                }}
+                onToast={onShowToast}
                 placeholder="770000000"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
+                className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
               />
             </div>
 
@@ -1846,7 +1863,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             >
               {allowedAdvanceStaff.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.roleLabel}) - الفرع: {s.branchName}
+                  {s.name}
                 </option>
               ))}
             </select>
@@ -1881,9 +1898,7 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
               >
                 {allowedAdvanceTills.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {isAdmin
-                      ? `${t.name} (الرصيد: ${t.currentBalanceYER.toLocaleString()} ر.ي)`
-                      : `${t.name} 🔒`}
+                    {t.name}
                   </option>
                 ))}
               </select>

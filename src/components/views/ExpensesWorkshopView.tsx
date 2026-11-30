@@ -21,6 +21,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import { DocumentCaptureField } from '../ui/DocumentCaptureField';
@@ -273,9 +274,8 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     };
 
     onAddTicket(newTicket);
-    onShowToast(`تم تسجيل أمر الصيانة رقم ${newTicket.ticketNumber} بنجاح — يمكنك المتابعة أو الإغلاق بزر ×`, 'success');
+    onShowToast(`تم تسجيل أمر الصيانة رقم ${newTicket.ticketNumber} بنجاح`, 'success');
 
-    // Reset Form while keeping modal open
     setCustName('');
     setCustPhone('');
     setIssueDesc('');
@@ -284,6 +284,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
     setAdvancePaid(0);
     setIsCustomItemType(false);
     setCustomItemType('');
+    setShowAddTicketModal(false);
   };
 
   const handleCreateExpense = (e: React.FormEvent) => {
@@ -330,13 +331,13 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
         recordedBy: newExp.recordedBy
       });
     }
-    onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي — يمكنك إضافة مصروف آخر أو الإغلاق بزر ×`, 'success');
+    onShowToast(`تم قيد المصروف: ${newExp.title} بمبلغ ${newExp.amountYER.toLocaleString()} ر.ي بنجاح`, 'success');
 
-    // Reset Form while keeping modal open
     setExpTitle('');
     setExpAmount(5000);
     setExpNotes('');
     setExpAttachment(null);
+    setShowAddExpenseModal(false);
   };
 
   return (
@@ -785,15 +786,21 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">رقم هاتف العميل:</label>
-              <input
-                type="tel"
+              <PhoneContactInput
                 value={custPhone}
-                onChange={(e) => setCustPhone(e.target.value)}
+                onChange={setCustPhone}
+                onSelectContact={(c) => {
+                  setCustPhone(c.phone);
+                  if (!custName.trim() && c.name) {
+                    setCustName(c.name);
+                  }
+                }}
+                onToast={onShowToast}
                 placeholder="770000000"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
               />
             </div>
 

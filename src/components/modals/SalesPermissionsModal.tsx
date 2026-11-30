@@ -66,13 +66,11 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   const [activeTab, setActiveTab] = useState<'invoices' | 'vouchers' | 'daily_movement'>('invoices');
   const [perms, setPerms] = useState<SalesStaffPermissions>(currentPermissions);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPerms(currentPermissions);
       setSaveSuccess(false);
-      setShowUnsavedConfirm(false);
     }
   }, [isOpen, currentPermissions]);
 
@@ -92,13 +90,12 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
   const handleSave = () => {
     onSavePermissions(perms);
     setSaveSuccess(true);
-    setShowUnsavedConfirm(false);
+    onClose();
   };
 
   const handleRequestClose = () => {
-    if (isDirty) {
-      setShowUnsavedConfirm(true);
-      return;
+    if (isDirty && isManager) {
+      onSavePermissions(perms);
     }
     onClose();
   };
@@ -147,34 +144,6 @@ export const SalesPermissionsModal: React.FC<SalesPermissionsModalProps> = ({
             ×
           </button>
         </div>
-
-        {/* Unsaved Changes Confirmation Banner */}
-        {showUnsavedConfirm && (
-          <div className="shrink-0 px-4 sm:px-5 py-3 bg-amber-950/95 border-b border-amber-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-amber-200">
-              ⚠️ يوجد تعديلات غير محفوظة في الصلاحيات. هل تريد تجاهلها والخروج؟
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowUnsavedConfirm(false)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-              >
-                ↩️ البقاء للحفظ
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowUnsavedConfirm(false);
-                  onClose();
-                }}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-              >
-                🗑️ تجاهل والخروج
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Manager Exclusive Safeguard Notice */}
         <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-sky-950/40 border-b border-sky-800/30 flex items-center justify-between text-xs text-sky-200">

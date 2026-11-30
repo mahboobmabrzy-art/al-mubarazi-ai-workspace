@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import {
   InsuranceClaimRecord,
   InsuranceCompanyItem,
@@ -307,11 +308,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
 
     if (editingClaim) {
       onUpdateClaim(record);
-      setEditingClaim(record);
-      setClaimFormNotice({
-        type: 'success',
-        text: `✅ تم حفظ تعديلات المطالبة (${record.claimNumber}) — يمكنك متابعة التعديل أو الضغط على ← رجوع / ×`
-      });
+      setEditingClaim(null);
+      setIsAddModalOpen(false);
     } else {
       onAddClaim(record);
       const firstComp = insuranceCompanies[0];
@@ -331,10 +329,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
         ...calc,
         notes: ''
       }));
-      setClaimFormNotice({
-        type: 'success',
-        text: `✅ تم تسجيل المطالبة (${record.claimNumber}) بنجاح — يمكنك إضافة مطالبة أخرى أو الإغلاق بزر ×`
-      });
+      setIsAddModalOpen(false);
     }
   };
 
@@ -999,13 +994,18 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                   <label className="block text-xs font-bold text-slate-300 mb-1">
                     رقم هاتف المريض (لواتساب وإشعار الموافقة)
                   </label>
-                  <input
-                    type="text"
+                  <PhoneContactInput
                     value={formData.patientPhone}
-                    onChange={(e) => setFormData({ ...formData, patientPhone: e.target.value })}
+                    onChange={(val) => setFormData((prev) => ({ ...prev, patientPhone: val }))}
+                    onSelectContact={(c) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        patientPhone: c.phone,
+                        patientName: !prev.patientName.trim() && c.name ? c.name : prev.patientName
+                      }))
+                    }
                     placeholder="77XXXXXXX"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono text-left"
-                    dir="ltr"
+                    className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500 font-mono text-left"
                   />
                 </div>
               </div>

@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { X, Plus, RotateCcw, ChevronDown, Layers, LayoutGrid, Pin } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
 import { AppHeader } from './components/navigation/AppHeader';
 import { Toast, ToastData } from './components/ui/Toast';
-import { Modal } from './components/ui/Modal';
 import { NetworkResilienceBanner } from './components/ui/NetworkResilienceBanner';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
@@ -419,10 +418,10 @@ export default function App() {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [hasUnsavedViewChanges, setHasUnsavedViewChanges] = useState(false);
-  const [pendingNavConfirm, setPendingNavConfirm] = useState<{
-    label: string;
-    proceed: () => void;
-  } | null>(null);
+  const quickSaveHandlerRef = useRef<(() => void) | null>(null);
+  const registerViewQuickSave = useCallback((handler: (() => void) | null) => {
+    quickSaveHandlerRef.current = handler;
+  }, []);
 
   // Modals & Notifications
   const [toast, setToast] = useState<ToastData | null>(null);
@@ -1170,10 +1169,14 @@ export default function App() {
     }
   }, [isAuthenticated, isAdmin]);
 
-  const guardNavigation = (label: string, proceed: () => void) => {
-    if (hasUnsavedViewChanges) {
-      setPendingNavConfirm({ label, proceed });
-      return;
+  const guardNavigation = (_label: string, proceed: () => void) => {
+    if (hasUnsavedViewChanges && quickSaveHandlerRef.current) {
+      try {
+        quickSaveHandlerRef.current();
+      } catch {
+        // Proceed cleanly without blocking navigation
+      }
+      setHasUnsavedViewChanges(false);
     }
     proceed();
   };
@@ -2386,33 +2389,48 @@ export default function App() {
       branchId: branchMeta.branchId,
       branchName: branchMeta.branchName
     };
-    const updated = [enrichedOrder, ...labOrders];
+    const isExisting = labOrders.some((o) => o.id === enrichedOrder.id);
+    const updated = isExisting
+      ? labOrders.map((o) => (o.id === enrichedOrder.id ? enrichedOrder : o))
+      : [enrichedOrder, ...labOrders];
     setLabOrders(updated);
     storageService.saveLabOrders(updated);
     syncRelationalDoc('labOrders', enrichedOrder).catch(() => {});
 
-    const nowIso = new Date().toISOString();
-    handleTriggerAuditAlert({
-      id: `alert-lab-${Date.now()}`,
-      type: 'lab_order_update',
-      title: `🔬 طلبية معمل جديدة للعميل (${enrichedOrder.patientName})`,
-      description: `أمر تشغيل #${enrichedOrder.orderNumber} (${enrichedOrder.lensType}) — المعمل: ${enrichedOrder.labName} — موعد التسليم: ${enrichedOrder.expectedDeliveryDate}`,
-      severity: 'info',
-      date: nowIso.slice(0, 10),
-      referenceId: enrichedOrder.orderNumber,
-      isResolved: false,
-      isRead: false,
-      branchId: enrichedOrder.branchId,
-      branchName: enrichedOrder.branchName,
-      customerName: enrichedOrder.patientName,
-      labOrderId: enrichedOrder.id,
-      actorName: authSession.name || 'المبيعات',
-      actorRole: currentUserRole,
-      actionCategory: 'lab_order',
-      timestamp: nowIso
-    });
+    if (!isExisting) {
+      const nowIso = new Date().toISOString();
+      const isPendingApproval = enrichedOrder.isApproved === false;
+      handleTriggerAuditAlert({
+        id: `alert-lab-${Date.now()}`,
+        type: 'lab_order_update',
+        title: isPendingApproval
+          ? `📤 طلبية فرع مرفوعة للاعتماد (${enrichedOrder.patientName})`
+          : `🔬 طلبية خارجية جديدة للعميل (${enrichedOrder.patientName})`,
+        description: `طلب #${enrichedOrder.orderNumber} (${enrichedOrder.lensType}) — المورد: ${enrichedOrder.labName} — السعر: ${(enrichedOrder.priceSAR || 0).toLocaleString()} ر.س${
+          enrichedOrder.requestedFor ? ` — لمن طُلبت: ${enrichedOrder.requestedFor}` : ''
+        }${enrichedOrder.invoiceAttachmentUrl ? ' — 🧾 مرفق صورة الفاتورة' : ''}`,
+        severity: isPendingApproval ? 'warning' : 'info',
+        date: nowIso.slice(0, 10),
+        referenceId: enrichedOrder.orderNumber,
+        isResolved: false,
+        isRead: false,
+        branchId: enrichedOrder.branchId,
+        branchName: enrichedOrder.branchName,
+        customerName: enrichedOrder.patientName,
+        labOrderId: enrichedOrder.id,
+        actorName: authSession.name || 'المبيعات',
+        actorRole: currentUserRole,
+        actionCategory: 'lab_order',
+        timestamp: nowIso
+      });
+    }
 
-    showToast(`تم إصدار أمر تشغيل المعمل ${enrichedOrder.orderNumber} للعميل ${enrichedOrder.patientName} بنجاح`, 'success');
+    showToast(
+      isExisting
+        ? `تم حفظ وتحديث الطلبية الخارجية ${enrichedOrder.orderNumber} بنجاح`
+        : `تم حفظ وإرسال الطلبية الخارجية ${enrichedOrder.orderNumber} بنجاح`,
+      'success'
+    );
   };
 
   const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
@@ -3648,7 +3666,7 @@ export default function App() {
           onOpenGoogleSheetsModal={isAdmin ? () => setShowGoogleSheetsModal(true) : undefined}
           onOpenDailyExportHub={isAdmin ? () => setShowDailyExportHubModal(true) : undefined}
           labOrdersOverdueCount={overdueLabOrdersCount}
-          onOpenLabOrdersModal={isAdmin ? () => setShowLabOrdersModal(true) : undefined}
+          onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
           onQuickLock={handleQuickLockSession}
           onRequestSupervisor={handleRequestSupervisor}
           onReturnToAdmin={() => handleRoleChange('admin')}
@@ -3839,6 +3857,7 @@ export default function App() {
                   onDeletePurchaseRefItem={isAdmin ? handleDeletePurchaseRefItem : undefined}
                   center={centerInfo}
                   currentUserRole={isAdmin ? 'admin' : 'sales'}
+                  currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'موظف الفرع')}
                   onAddSupplier={isAdmin ? handleAddSupplier : undefined}
                   onDeleteSupplier={isAdmin ? handleDeleteSupplier : undefined}
                   onRecordSupplierPayment={handleRecordSupplierPayment}
@@ -3849,8 +3868,11 @@ export default function App() {
                   onShowToast={showToast}
                   onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
                   activeBranchName={effectiveActiveBranchId !== 'all' ? branches.find((b) => b.id === effectiveActiveBranchId)?.name : undefined}
+                  customerGroups={customerGroups}
+                  currencies={currencies}
                   onArchiveDocument={handleAddDocumentArchive}
                   onDirtyChange={setHasUnsavedViewChanges}
+                  onRegisterQuickSave={registerViewQuickSave}
                 />
               )}
 
@@ -4038,6 +4060,7 @@ export default function App() {
                   }}
                   onOpenBackupModal={() => setShowBackupModal(true)}
                   onDirtyChange={setHasUnsavedViewChanges}
+                  onRegisterQuickSave={registerViewQuickSave}
                 />
               )}
             </>
@@ -4224,7 +4247,10 @@ export default function App() {
             branches={scopedBranchesForUI}
             activeBranchId={effectiveActiveBranchId}
             currentUserRole={isAdmin ? 'admin' : 'sales'}
+            currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'موظف الفرع')}
             suppliers={suppliers}
+            customerGroups={customerGroups}
+            currencies={currencies}
             activeBranchName={
               effectiveActiveBranchId !== 'all'
                 ? branches.find((b) => b.id === effectiveActiveBranchId)?.name || centerInfo.shortName
@@ -4390,42 +4416,6 @@ export default function App() {
           </button>
         </div>
       )}
-
-      {/* Unsaved View Changes Navigation Confirmation Modal */}
-      <Modal
-        isOpen={!!pendingNavConfirm}
-        onClose={() => setPendingNavConfirm(null)}
-        title="⚠️ تنبيه تعديلات غير محفوظة"
-        subtitle="يرجى حفظ التعديلات قبل المغادرة أو تأكيد تجاهلها"
-        maxWidth="sm"
-      >
-        <div className="space-y-4 text-right text-xs">
-          <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/40 text-amber-100 leading-relaxed">
-            يوجد تعديلات غير محفوظة في الشاشة الحالية. هل تريد البقاء والضغط على زر <strong>«حفظ التغييرات»</strong> أم تجاهلها و{pendingNavConfirm?.label || 'المتابعة'}؟
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setPendingNavConfirm(null)}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-            >
-              ↩️ البقاء للحفظ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const nextProceed = pendingNavConfirm?.proceed;
-                setPendingNavConfirm(null);
-                setHasUnsavedViewChanges(false);
-                nextProceed?.();
-              }}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-            >
-              🗑️ تجاهل والانتقال
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       {/* Toast Notification Banner */}
       <Toast toast={toast} onClose={() => setToast(null)} />

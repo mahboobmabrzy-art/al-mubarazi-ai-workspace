@@ -446,7 +446,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                   <option value="">-- بدون عميل محدد --</option>
                   {scopedCustomersForReminder.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.phone})
+                      {c.name}
                     </option>
                   ))}
                 </select>
@@ -462,7 +462,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                   <option value="">-- بدون طلبية محددة --</option>
                   {scopedOrdersForReminder.map((o) => (
                     <option key={o.id} value={o.id}>
-                      #{o.orderNumber} — {o.patientName}
+                      #{o.orderNumber}
                     </option>
                   ))}
                 </select>

@@ -30,6 +30,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import {
   CustomerItem,
   PatientExamRecord,
@@ -188,13 +189,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddCustomer(newCust);
-    onShowToast(`تمت إضافة العميل ${newCust.name} بنجاح — يمكنك إضافة عميل آخر أو الإغلاق بزر ×`, 'success');
+    onShowToast(`تمت إضافة العميل ${newCust.name} بنجاح`, 'success');
 
-    // Reset Form while keeping modal open
     setCustName('');
     setCustPhone('');
     setCustReferredBy('');
     setCustNotes('');
+    setShowAddCustomerModal(false);
   };
 
   // Handle open clinical profile
@@ -290,8 +291,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddInvoice(newInvoice);
-    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} للعميل ${invoiceTargetCustomer.name} بنجاح — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} للعميل ${invoiceTargetCustomer.name} بنجاح`, 'success');
     setInvNotes('');
+    setShowCustomerInvoiceModal(false);
   };
 
   // Submit Exam from Clinical Profile
@@ -332,8 +334,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     };
 
     onAddExam(newExam);
-    onShowToast(`تم تسجيل التقرير الطبي لـ ${selectedCustomer.name} بنجاح — يمكنك تسجيل فحص آخر أو الإغلاق بزر ×`, 'success');
+    onShowToast(`تم تسجيل التقرير الطبي لـ ${selectedCustomer.name} بنجاح`, 'success');
     setExamNotes('');
+    setShowNewExamModal(false);
   };
 
   // Share Clinical Report via WhatsApp
@@ -636,12 +639,18 @@ ${clinicalBody}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-slate-300 font-semibold mb-1 text-xs">رقم الهاتف / الواتساب:</label>
-              <input
-                type="tel"
+              <PhoneContactInput
                 value={custPhone}
-                onChange={(e) => setCustPhone(e.target.value)}
+                onChange={setCustPhone}
+                onSelectContact={(c) => {
+                  setCustPhone(c.phone);
+                  if (!custName.trim() && c.name) {
+                    setCustName(c.name);
+                  }
+                }}
+                onToast={onShowToast}
                 placeholder="770000000"
-                className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-sky-500 font-bold"
+                className="min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white font-mono focus:outline-none focus:border-sky-500 font-bold"
               />
             </div>
 
@@ -654,7 +663,7 @@ ${clinicalBody}
               >
                 {customerGroups.map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name} {g.discountPercentage ? `(خصم ${g.discountPercentage}%)` : ''}
+                    {g.name}
                   </option>
                 ))}
               </select>
@@ -1631,7 +1640,7 @@ ${clinicalBody}
                     >
                       {cashTills.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {t.name} ({t.currentBalanceYER.toLocaleString()} ر.ي)
+                          {t.name}
                         </option>
                       ))}
                     </select>
@@ -1643,7 +1652,7 @@ ${clinicalBody}
                     >
                       {bankAccounts.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.bankName} - {b.accountNumber}
+                          {b.bankName}
                         </option>
                       ))}
                     </select>
@@ -1856,7 +1865,7 @@ ${clinicalBody}
                 >
                   {cashTills.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name} (الرصيد: {t.currentBalanceYER.toLocaleString()} ر.ي)
+                      {t.name}
                     </option>
                   ))}
                 </select>
@@ -1868,7 +1877,7 @@ ${clinicalBody}
                 >
                   {bankAccounts.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.bankName} - {b.accountNumber} ({b.accountHolder})
+                      {b.bankName}
                     </option>
                   ))}
                 </select>

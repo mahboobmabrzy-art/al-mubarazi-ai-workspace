@@ -5,7 +5,6 @@ import {
   ExternalLink,
   Check,
   X,
-  Phone,
   Clock,
   Send,
   Sparkles,
@@ -15,6 +14,7 @@ import {
   Receipt
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { InvoiceRecord, CenterInfo } from '../../types';
 import {
   whatsappTemplates,
@@ -249,16 +249,13 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           <label className="text-[11px] font-bold text-slate-400 block mb-1">
             رقم جوال العميل (واتساب):
           </label>
-          <div className="relative">
-            <Phone className="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={targetPhone}
-              onChange={(e) => setTargetPhone(e.target.value)}
-              placeholder={center.whatsapp || center.phone || '77xxxxxxx'}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl pr-9 pl-3 py-2 text-xs font-mono font-bold text-white text-left focus:outline-none focus:border-emerald-500"
-            />
-          </div>
+          <PhoneContactInput
+            value={targetPhone}
+            onChange={setTargetPhone}
+            onToast={onShowToast}
+            placeholder={center.whatsapp || center.phone || '77xxxxxxx'}
+            className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white text-left focus:outline-none focus:border-emerald-500"
+          />
           <span className="text-[10px] text-slate-500 block mt-1">
             سيتم تحويل الرقم تلقائياً إلى مفتاح اليمن الدولي: +{formatYemenPhone(targetPhone)}
           </span>

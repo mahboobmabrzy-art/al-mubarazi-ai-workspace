@@ -20,6 +20,7 @@ import {
 import { whatsappTemplates, openWhatsAppSafe } from '../../services/whatsappService';
 import { hasValidAccessToken, googleSignIn } from '../../services/googleSheetsService';
 import { CloudSyncState, auth } from '../../services/firestoreSyncService';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 
 interface DailyExportHubModalProps {
   isOpen: boolean;
@@ -388,13 +389,14 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
             </h4>
 
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="tel"
-                value={waPhone}
-                onChange={(e) => setWaPhone(e.target.value)}
-                placeholder="رقم الواتساب (مثال: 770375650)"
-                className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-              />
+              <div className="flex-1 min-w-0">
+                <PhoneContactInput
+                  value={waPhone}
+                  onChange={setWaPhone}
+                  placeholder="رقم الواتساب (مثال: 770375650)"
+                  className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
               <button
                 type="button"
                 onClick={handleShareDailyWhatsApp}

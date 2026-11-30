@@ -475,6 +475,8 @@ export interface StaffMember {
   pin?: string; // رمز الدخول الرقمي الشخصي للموظف (PIN)
   assignedCashTillId?: string; // الصندوق النقدي المخصص للموظف عند النقل أو التعيين
   assignedCustomerGroupId?: string; // مجموعة العملاء المخصصة للموظف
+  staffScope?: 'branch' | 'general_admin'; // نطاق الموظف: فرع محدد أم طاقم إداري عام لجميع الفروع
+  generalAdminRole?: string; // المسمى الإداري العام (المدير العام، المحاسب العام، أمين المخازن...)
   active: boolean;
 }
 
@@ -679,27 +681,49 @@ export type LabOrderStatus =
   | 'تم التسليم للعميل'
   | 'ملغاة';
 
+export interface SupplierOrderChatMessage {
+  id: string;
+  senderName: string;
+  senderRole: 'branch' | 'admin' | 'supplier';
+  text: string;
+  statusTag?: LabOrderStatus;
+  attachmentImageUrl?: string;
+  createdAt: string;
+}
+
 export interface ExternalLabOrder {
   id: string;
   orderNumber: string; // e.g. LAB-2026-104
   patientId?: string;
   patientName: string;
   patientPhone: string;
+  requestedFor?: string; // لمن طُلبت الطلبية (اسم العميل / الطبيب / مخزون الفرع)
+  customerGroupId?: string;
+  customerGroupName?: string;
   orderDate: string;
   expectedDeliveryDate: string; // موعد التسليم المتوقع لتجنب التأخير والمشاكل مع العميل
   labName: string; // معمل رخيصة، معمل صنعاء، معمل الدولية، معمل الرازي...
-  lensType: string; // نوع العدسات: ضغط 1.67 / Progressive / Photochromic Blue-Cut / Bifocal
+  supplierId?: string;
+  supplierPhone?: string;
+  departmentApproval?: string; // اعتماد / طلب الإدارة المختصة (إدارة البصريات، إدارة السمعيات، الإدارة العامة)
+  approvedBy?: string;
+  isApproved?: boolean;
+  lensType: string; // نوع العدسات أو التصنيع المطلوب
   refractionDetails?: {
     rightEyeSphere: string;
     rightEyeCylinder: string;
     rightEyeAxis: string;
+    rightEyeAdd?: string;
     leftEyeSphere: string;
     leftEyeCylinder: string;
     leftEyeAxis: string;
-    pd: string;
+    leftEyeAdd?: string;
+    pd: string; // IPD البعد البؤري
     addition?: string;
   };
   frameDetails?: string; // إطار العميل / إطار المركز
+  priceSAR?: number; // السعر بالريال السعودي (ر.س)
+  costSAR?: number; // تكلفة المورد بالريال السعودي (ر.س)
   costYER: number; // تكلفة المعمل
   priceYER: number; // سعر البيع للعميل
   paidYER: number; // العربون / الواصل
@@ -707,6 +731,8 @@ export interface ExternalLabOrder {
   status: LabOrderStatus;
   isUrgent?: boolean; // عاجل VIP
   notes?: string;
+  invoiceAttachmentUrl?: string; // صورة الفاتورة المرفوعة من الفرع للإدارة المختصة والمورد
+  supplierChatMessages?: SupplierOrderChatMessage[]; // سجل المتابعة والمحادثة مع المورد الخارجي
   linkedInvoiceId?: string;
   linkedInvoiceNumber?: string;
   branchId?: string;

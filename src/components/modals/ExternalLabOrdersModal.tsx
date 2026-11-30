@@ -1,14 +1,19 @@
 import React, { useState, useMemo } from 'react';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput, SavedContactOption } from '../ui/PhoneContactInput';
+import { DocumentCaptureField } from '../ui/DocumentCaptureField';
+import { SupplierOrderChatModal } from './SupplierOrderChatModal';
 import {
   ExternalLabOrder,
   LabOrderStatus,
   PatientExamRecord,
   CustomerItem,
+  CustomerGroupItem,
   CenterInfo,
   BranchItem,
   UserRole,
-  SupplierItem
+  SupplierItem,
+  CurrencyConfig
 } from '../../types';
 
 interface ExternalLabOrdersModalProps {
@@ -19,30 +24,32 @@ interface ExternalLabOrdersModalProps {
   onUpdateStatus: (orderId: string, newStatus: LabOrderStatus) => void;
   exams: PatientExamRecord[];
   customers: CustomerItem[];
+  customerGroups?: CustomerGroupItem[];
+  currencies?: CurrencyConfig[];
   centerInfo: CenterInfo;
   activeBranchName: string;
   branches?: BranchItem[];
   activeBranchId?: string;
   currentUserRole?: UserRole;
+  currentUserName?: string;
   suppliers?: SupplierItem[];
 }
 
-const LAB_OPTIONS = [
-  'معمل رخيصة الرقمي للعدسات - صنعاء',
-  'معمل صنعاء الرقمي للعدسات الطبية',
-  'معمل الدولية للبصريات والعدسات التخصصية',
-  'معمل الرازي للعدسات الرقمية',
-  'معمل الأوتو-سيرفيس لقص وتصليب العدسات'
+const DEPARTMENT_OPTIONS = [
+  'إدارة البصريات',
+  'إدارة السمعيات',
+  'الإدارة العامة والمشتريات',
+  'إدارة الورشة والتجهيز'
 ];
 
-const LENS_PRESETS = [
-  'عدسات ألمانية بروجرسيف Progressive متدرجة مضغوطة 1.67 Blue-Cut',
-  'عدسات فوتوكروميك أوتوماتيك رمادي + بلوكات عالية الصفاء',
-  'عدسات طبية مضغوطة عالية الرقة 1.74 فائقة الوضوح',
-  'عدسات Blue-Cut ألمانية مانعة للأشعة الزرقاء والوهج',
-  'عدسات بولي كربونات ضد الكسر رياضية للأطفال',
-  'عدسات ثنائية البؤرة Bifocal فلات توب مع بلوكت',
-  'عدسات ملونة طبية مخصصة حسب الطلب'
+const EXTERNAL_ITEM_PRESETS = [
+  'عدسات طبية مضغوطة 1.67 Blue-Cut (تصنيع خاص)',
+  'عدسات بروجرسيف Progressive متدرجة',
+  'عدسات فوتوكروميك أوتوماتيك رمادي / بني',
+  'عدسات طبية عالية الرقة 1.74 فائقة الوضوح',
+  'قالب سماعة أذن مخصص ITE / CIC حسب الطبعة',
+  'تجهيز وتركيب سماعة أذن رقمية مبرمجة',
+  'إطار طبي أو شمسي خاص حسب الطلب'
 ];
 
 export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
@@ -51,37 +58,86 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   orders,
   onSaveOrder,
   onUpdateStatus,
-  exams,
   customers,
+  customerGroups = [],
+  currencies = [],
   centerInfo,
   activeBranchName,
   branches = [],
   activeBranchId = 'all',
   currentUserRole = 'admin',
+  currentUserName,
   suppliers = []
 }) => {
   const [activeTab, setActiveTab] = useState<'list' | 'new'>('list');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<ExternalLabOrder | null>(null);
+  const [activeChatOrderId, setActiveChatOrderId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [draftLabStatusMap, setDraftLabStatusMap] = useState<Record<string, LabOrderStatus>>({});
   const [statusSavedToast, setStatusSavedToast] = useState<string | null>(null);
-  const [pendingCloseConfirm, setPendingCloseConfirm] = useState(false);
-  const [pendingTabSwitch, setPendingTabSwitch] = useState<'list' | 'new' | null>(null);
 
-  const labSuppliers = useMemo(() => {
-    const fromSettings = suppliers
-      .filter((s) => s.category === 'عدسات طبية ورقمية')
-      .map((s) => s.company || s.name);
-    return Array.from(new Set([...fromSettings, ...LAB_OPTIONS].filter(Boolean)));
-  }, [suppliers]);
+  const sarRateToYER = useMemo(() => {
+    const sar = currencies.find((c) => c.code === 'SAR');
+    return sar?.rateToYER && sar.rateToYER > 0 ? sar.rateToYER : 140;
+  }, [currencies]);
+
+  const getOrderPriceSAR = (order: ExternalLabOrder): number => {
+    if (typeof order.priceSAR === 'number' && order.priceSAR > 0) return order.priceSAR;
+    if (order.priceYER > 0) return Math.round((order.priceYER / sarRateToYER) * 10) / 10;
+    return 0;
+  };
+
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  const getOrderAgeInfo = (order: ExternalLabOrder) => {
+    const reqDate = order.orderDate || todayStr;
+    const reqTime = new Date(reqDate).getTime();
+    const todayTime = new Date(todayStr).getTime();
+    const diffDays = Number.isFinite(reqTime)
+      ? Math.max(0, Math.floor((todayTime - reqTime) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+    if (order.status === 'تم التسليم للعميل') {
+      return {
+        isLate: false,
+        badge: '✅ مكتملة',
+        elapsedText: diffDays === 0 ? 'طُلبت اليوم' : `طُلبت منذ ${diffDays} يوم`,
+        badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300'
+      };
+    }
+
+    if (diffDays >= 4 || (order.expectedDeliveryDate && order.expectedDeliveryDate < todayStr)) {
+      return {
+        isLate: true,
+        badge: `⚠️ متأخرة (منذ ${diffDays} أيام)`,
+        elapsedText: `طُلبت بتاريخ ${reqDate}`,
+        badgeColor: 'bg-rose-100 text-rose-800 border-rose-300'
+      };
+    }
+
+    if (diffDays === 0) {
+      return {
+        isLate: false,
+        badge: '🆕 طُلبت اليوم',
+        elapsedText: reqDate,
+        badgeColor: 'bg-sky-100 text-sky-800 border-sky-300'
+      };
+    }
+
+    return {
+      isLate: false,
+      badge: `⏳ منذ ${diffDays} ${diffDays === 1 ? 'يوم' : 'أيام'}`,
+      elapsedText: reqDate,
+      badgeColor: 'bg-amber-100 text-amber-800 border-amber-300'
+    };
+  };
 
   const activeBranchObj = useMemo(
     () => (activeBranchId && activeBranchId !== 'all' ? branches.find((b) => b.id === activeBranchId) : undefined),
     [branches, activeBranchId]
   );
-
   const resolvedBranchName = activeBranchObj?.name || activeBranchName || centerInfo.shortName;
 
   const branchScopedOrders = useMemo(() => {
@@ -96,232 +152,252 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
     );
   }, [orders, currentUserRole, activeBranchId, resolvedBranchName]);
 
-  const branchScopedExams = useMemo(() => {
-    if (currentUserRole === 'admin' && (!activeBranchId || activeBranchId === 'all')) {
-      return exams;
-    }
-    const branchCustomerPhones = new Set(
+  const savedCustomerContacts = useMemo<SavedContactOption[]>(
+    () =>
       customers
-        .filter((c) => !activeBranchId || activeBranchId === 'all' || c.branchId === activeBranchId)
-        .map((c) => c.phone)
-    );
-    return exams.filter((ex) => branchCustomerPhones.size === 0 || branchCustomerPhones.has(ex.phone));
-  }, [exams, customers, currentUserRole, activeBranchId]);
+        .filter((c) => c.phone)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          label: c.groupName ? `${c.groupName} • ${c.branchName}` : c.branchName
+        })),
+    [customers]
+  );
 
-  // New Order Form State
+  // Streamlined New Order Form State
+  const defaultBranchId =
+    activeBranchId && activeBranchId !== 'all' ? activeBranchId : (branches[0]?.id || 'br-mabarzi-main');
+  const [selectedBranchForOrder, setSelectedBranchForOrder] = useState<string>(defaultBranchId);
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
-  const [labName, setLabName] = useState(labSuppliers[0] || LAB_OPTIONS[0]);
-  const [lensType, setLensType] = useState(LENS_PRESETS[0]);
-  const [customLensType, setCustomLensType] = useState('');
-  const [frameDetails, setFrameDetails] = useState('إطار المريض الشخصي');
-  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 3);
-    return d.toISOString().split('T')[0];
-  });
-  const [costYER, setCostYER] = useState<number>(18000);
-  const [priceYER, setPriceYER] = useState<number>(35000);
-  const [paidYER, setPaidYER] = useState<number>(20000);
-  const [isUrgent, setIsUrgent] = useState(false);
-  const [notes, setNotes] = useState('');
+  const [requestedFor, setRequestedFor] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [departmentApproval, setDepartmentApproval] = useState<string>(DEPARTMENT_OPTIONS[0]);
+  const [isApprovedImmediate, setIsApprovedImmediate] = useState<boolean>(currentUserRole === 'admin');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>(suppliers[0]?.id || '');
+  const [customSupplierName, setCustomSupplierName] = useState<string>('');
+  const [lensType, setLensType] = useState<string>(EXTERNAL_ITEM_PRESETS[0]);
+  const [customLensType, setCustomLensType] = useState<string>('');
+  const [priceSAR, setPriceSAR] = useState<number>(250);
+  const [orderDate, setOrderDate] = useState<string>(todayStr);
+  const [isUrgent, setIsUrgent] = useState<boolean>(false);
+  const [notes, setNotes] = useState<string>('');
+  const [invoiceAttachmentUrl, setInvoiceAttachmentUrl] = useState<string | null>(null);
+  // Lens Prescription Table (OD / OS / IPD)
+  const [odSph, setOdSph] = useState<string>('0.00');
+  const [odCyl, setOdCyl] = useState<string>('0.00');
+  const [odAxis, setOdAxis] = useState<string>('90');
+  const [odAdd, setOdAdd] = useState<string>('');
+  const [osSph, setOsSph] = useState<string>('0.00');
+  const [osCyl, setOsCyl] = useState<string>('0.00');
+  const [osAxis, setOsAxis] = useState<string>('90');
+  const [osAdd, setOsAdd] = useState<string>('');
+  const [ipd, setIpd] = useState<string>('63');
 
-  // Refraction measurements
-  const [odSph, setOdSph] = useState('0.00');
-  const [odCyl, setOdCyl] = useState('0.00');
-  const [odAxis, setOdAxis] = useState('0°');
-  const [osSph, setOsSph] = useState('0.00');
-  const [osCyl, setOsCyl] = useState('0.00');
-  const [osAxis, setOsAxis] = useState('0°');
-  const [pd, setPd] = useState('63mm');
-  const [addition, setAddition] = useState('+2.00');
+  const availableGroupsForBranch = useMemo(() => {
+    return customerGroups.filter(
+      (g) => !selectedBranchForOrder || g.branchId === 'all' || !g.branchId || g.branchId === selectedBranchForOrder
+    );
+  }, [customerGroups, selectedBranchForOrder]);
 
-  // Dates comparison
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const overdueCount = useMemo(
+    () => branchScopedOrders.filter((o) => getOrderAgeInfo(o).isLate).length,
+    [branchScopedOrders, todayStr]
+  );
 
-  // Compute status helpers
-  const getOrderDeliveryStatus = (order: ExternalLabOrder) => {
-    if (order.status === 'تم التسليم للعميل') {
-      return { status: 'delivered', label: 'تم التسليم للعميل', color: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
-    }
-    if (order.expectedDeliveryDate < todayStr) {
-      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-100 text-rose-800 border-rose-300' };
-    }
-    if (order.expectedDeliveryDate === todayStr) {
-      return { status: 'due_today', label: '⏰ موعد التسليم اليوم!', color: 'bg-amber-100 text-amber-800 border-amber-400' };
-    }
-    return { status: 'on_track', label: 'متبقي ' + getDaysRemaining(order.expectedDeliveryDate) + ' أيام', color: 'bg-blue-100 text-blue-800 border-blue-200' };
-  };
+  const pendingApprovalCount = useMemo(
+    () => branchScopedOrders.filter((o) => o.isApproved === false && o.status !== 'تم التسليم للعميل').length,
+    [branchScopedOrders]
+  );
 
-  function getDaysRemaining(targetDateStr: string): number {
-    const target = new Date(targetDateStr).getTime();
-    const today = new Date(todayStr).getTime();
-    const diff = Math.ceil((target - today) / (1000 * 60 * 60 * 24));
-    return diff > 0 ? diff : 0;
-  }
+  const totalSARSum = useMemo(
+    () => branchScopedOrders.reduce((acc, o) => acc + getOrderPriceSAR(o), 0),
+    [branchScopedOrders, sarRateToYER]
+  );
 
-  // Count overdue & pending
-  const overdueCount = useMemo(() => {
-    return branchScopedOrders.filter(o => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr).length;
-  }, [branchScopedOrders, todayStr]);
-
-  const dueSoonCount = useMemo(() => {
-    return branchScopedOrders.filter(o => o.status !== 'تم التسليم للعميل' && (o.expectedDeliveryDate === todayStr || getDaysRemaining(o.expectedDeliveryDate) === 1)).length;
-  }, [branchScopedOrders, todayStr]);
-
-  // Filtered orders
   const filteredOrders = useMemo(() => {
-    return branchScopedOrders.filter(o => {
+    const q = searchQuery.trim().toLowerCase();
+    return branchScopedOrders.filter((o) => {
       const matchSearch =
-        o.orderNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        o.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        o.patientPhone.includes(searchQuery) ||
-        o.labName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        o.lensType.toLowerCase().includes(searchQuery.toLowerCase());
+        !q ||
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.patientName.toLowerCase().includes(q) ||
+        o.patientPhone.includes(q) ||
+        (o.customerGroupName && o.customerGroupName.toLowerCase().includes(q)) ||
+        o.branchName.toLowerCase().includes(q) ||
+        o.labName.toLowerCase().includes(q) ||
+        o.lensType.toLowerCase().includes(q);
 
       if (!matchSearch) return false;
-
       if (statusFilter === 'all') return true;
-      if (statusFilter === 'overdue') return o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr;
-      if (statusFilter === 'due_soon') return o.status !== 'تم التسليم للعميل' && (o.expectedDeliveryDate === todayStr || getDaysRemaining(o.expectedDeliveryDate) === 1);
+      if (statusFilter === 'overdue') return getOrderAgeInfo(o).isLate;
+      if (statusFilter === 'pending_approval') return o.isApproved === false;
       return o.status === statusFilter;
     });
   }, [branchScopedOrders, searchQuery, statusFilter, todayStr]);
 
-  // Fill refraction from an existing exam
-  const handleSelectExam = (examId: string) => {
-    const exam = exams.find(e => e.id === examId);
-    if (!exam) return;
-    setPatientName(exam.patientName);
-    setPatientPhone(exam.phone || '');
-    if (exam.optics) {
-      setOdSph(exam.optics.rightEyeSphere || '0.00');
-      setOdCyl(exam.optics.rightEyeCylinder || '0.00');
-      setOdAxis(exam.optics.rightEyeAxis || '0°');
-      setOsSph(exam.optics.leftEyeSphere || '0.00');
-      setOsCyl(exam.optics.leftEyeCylinder || '0.00');
-      setOsAxis(exam.optics.leftEyeAxis || '0°');
-      setPd(exam.optics.pd ? `${exam.optics.pd}mm` : '63mm');
-    }
+  const resolveSupplierInfo = (order: ExternalLabOrder) => {
+    const matched =
+      (order.supplierId ? suppliers.find((s) => s.id === order.supplierId) : undefined) ||
+      suppliers.find(
+        (s) => s.name === order.labName || s.company === order.labName || order.labName.includes(s.name)
+      );
+    return {
+      name: order.labName || matched?.name || 'مورد خارجي',
+      phone: order.supplierPhone || matched?.phone || ''
+    };
   };
 
-  // Submit new order
+  const activeChatOrder = useMemo(
+    () => (activeChatOrderId ? orders.find((o) => o.id === activeChatOrderId) || null : null),
+    [orders, activeChatOrderId]
+  );
+
+  const commitDraftStatuses = () => {
+    const entries = Object.entries(draftLabStatusMap);
+    if (entries.length === 0) return;
+    entries.forEach(([orderId, nextStatus]) => {
+      onUpdateStatus(orderId, nextStatus);
+    });
+    setDraftLabStatusMap({});
+  };
+
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!patientName.trim()) {
-      setFormError('⚠️ يرجى كتابة اسم المريض قبل حفظ طلبية المعمل');
+      setFormError('⚠️ يرجى كتابة اسم العميل قبل حفظ الطلبية');
       return;
     }
-    setFormError(null);
-    const orderNum = `LAB-${new Date().getFullYear()}-${String(orders.length + 101).padStart(3, '0')}`;
-    const remaining = Math.max(0, priceYER - paidYER);
+    const chosenSup = suppliers.find((s) => s.id === selectedSupplierId);
+    const resolvedLabName = customSupplierName.trim() || chosenSup?.name || 'مورد خارجي معتمد';
+    const resolvedSupPhone = chosenSup?.phone || '';
 
+    const branchObj = branches.find((b) => b.id === selectedBranchForOrder) || activeBranchObj || branches[0];
+    const groupObj = customerGroups.find((g) => g.id === selectedGroupId);
+
+    const safeSAR = Math.max(0, Number(priceSAR) || 0);
+    const equivYER = Math.round(safeSAR * sarRateToYER);
+    const orderNum = `EXT-${new Date().getFullYear()}-${String(orders.length + 101).padStart(3, '0')}`;
+    const baseDate = orderDate || todayStr;
+    const expDateObj = new Date(baseDate);
+    expDateObj.setDate(expDateObj.getDate() + 3);
+    const expectedDateStr = Number.isFinite(expDateObj.getTime())
+      ? expDateObj.toISOString().split('T')[0]
+      : todayStr;
+
+    const nowIso = new Date().toISOString();
+    const resolvedApproved = currentUserRole === 'admin' ? isApprovedImmediate : false;
     const newOrder: ExternalLabOrder = {
       id: `lab-ord-${Date.now()}`,
       orderNumber: orderNum,
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim(),
-      orderDate: todayStr,
-      expectedDeliveryDate,
-      labName,
-      lensType: customLensType.trim() ? customLensType.trim() : lensType,
+      requestedFor: requestedFor.trim() || patientName.trim(),
+      customerGroupId: groupObj?.id,
+      customerGroupName: groupObj?.name,
+      orderDate: baseDate,
+      expectedDeliveryDate: expectedDateStr,
+      labName: resolvedLabName,
+      supplierId: chosenSup?.id,
+      supplierPhone: resolvedSupPhone,
+      departmentApproval,
+      approvedBy: resolvedApproved ? `معتمد — ${departmentApproval}` : 'بانتظار اعتماد الإدارة',
+      isApproved: resolvedApproved,
+      lensType: customLensType.trim() || lensType,
       refractionDetails: {
-        rightEyeSphere: odSph,
-        rightEyeCylinder: odCyl,
-        rightEyeAxis: odAxis,
-        leftEyeSphere: osSph,
-        leftEyeCylinder: osCyl,
-        leftEyeAxis: osAxis,
-        pd,
-        addition
+        rightEyeSphere: odSph.trim() || '0.00',
+        rightEyeCylinder: odCyl.trim() || '0.00',
+        rightEyeAxis: odAxis.trim() || '90',
+        rightEyeAdd: odAdd.trim() || '',
+        leftEyeSphere: osSph.trim() || '0.00',
+        leftEyeCylinder: osCyl.trim() || '0.00',
+        leftEyeAxis: osAxis.trim() || '90',
+        leftEyeAdd: osAdd.trim() || '',
+        pd: ipd.trim() || '63'
       },
-      frameDetails,
-      costYER: Number(costYER) || 0,
-      priceYER: Number(priceYER) || 0,
-      paidYER: Number(paidYER) || 0,
-      remainingYER: remaining,
+      invoiceAttachmentUrl: invoiceAttachmentUrl || undefined,
+      supplierChatMessages: [
+        {
+          id: `chat-init-${Date.now()}`,
+          senderName: currentUserName || (currentUserRole === 'admin' ? 'الإدارة المختصة' : `موظف ${branchObj?.name || resolvedBranchName}`),
+          senderRole: currentUserRole === 'admin' ? 'admin' : 'branch',
+          text:
+            currentUserRole === 'admin'
+              ? `تم إنشاء الطلبية وإعداد القياسات (${odSph}/${osSph} • IPD: ${ipd || '63'}) لإرسالها إلى ${resolvedLabName}.`
+              : `تم رفع طلبية فرع (${branchObj?.name || resolvedBranchName}) مع القياسات${invoiceAttachmentUrl ? ' وصورة الفاتورة' : ''} بانتظار اعتماد الإدارة المختصة.`,
+          attachmentImageUrl: invoiceAttachmentUrl || undefined,
+          createdAt: nowIso
+        }
+      ],
+      priceSAR: safeSAR,
+      costSAR: safeSAR,
+      costYER: equivYER,
+      priceYER: equivYER,
+      paidYER: 0,
+      remainingYER: equivYER,
       status: 'مرسلة للمعمل الخارجي',
       isUrgent,
-      branchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : (branches[0]?.id || 'br-mabarzi-main'),
-      branchName: resolvedBranchName,
+      branchId: branchObj?.id || defaultBranchId,
+      branchName: branchObj?.name || resolvedBranchName,
       notes: notes.trim(),
       createdAt: new Date().toLocaleString('ar-YE')
     };
 
+    setFormError(null);
     onSaveOrder(newOrder);
-    resetForm();
-    setStatusSavedToast(`✅ تم حفظ وإصدار أمر المعمل (${orderNum}) بنجاح — يمكنك متابعة الإدخال أو الضغط على ← رجوع / ×`);
-  };
-
-  const resetForm = () => {
+    // Reset & smoothly transition right to the streamlined list table!
     setPatientName('');
     setPatientPhone('');
+    setRequestedFor('');
     setCustomLensType('');
-    setFrameDetails('إطار المريض الشخصي');
-    setCostYER(18000);
-    setPriceYER(35000);
-    setPaidYER(20000);
-    setIsUrgent(false);
+    setCustomSupplierName('');
     setNotes('');
+    setInvoiceAttachmentUrl(null);
+    setOdSph('0.00');
+    setOdCyl('0.00');
+    setOdAxis('90');
+    setOdAdd('');
+    setOsSph('0.00');
+    setOsCyl('0.00');
+    setOsAxis('90');
+    setOsAdd('');
+    setIpd('63');
+    setIsUrgent(false);
+    setActiveTab('list');
+    setStatusSavedToast(
+      resolvedApproved
+        ? `✅ تم حفظ الطلبية (${orderNum}) بالسعر ${safeSAR.toLocaleString()} ر.س`
+        : `📤 تم رفع الطلبية (${orderNum}) للإدارة المختصة للاعتماد`
+    );
   };
 
-  // WhatsApp notification generators
-  const sendWhatsAppNotification = (order: ExternalLabOrder, stage: 1 | 2 | 3) => {
-    const cleanPhone = order.patientPhone.replace(/\D/g, '');
-    const intlPhone = cleanPhone.startsWith('967') ? cleanPhone : `967${cleanPhone.replace(/^0+/, '')}`;
-
-    let message = '';
-    if (stage === 1) {
-      // Sent to lab notification
-      message = `أهلاً بك أخي/أختي *${order.patientName}* 👓
-يسرنا إشعاركم في *${centerInfo.name}* بأنه تم إرسال طلبية تصنيع عدساتكم الطبية التخصصية (أمر تشغيل: *${order.orderNumber}*) إلى المعمل الرقمي المعتمد.
-📅 *موعد التسليم المتوقع:* ${order.expectedDeliveryDate}
-نوع العدسات: ${order.lensType}
-نحن نتابع طلبيتكم بكل دقة لضمان أقصى درجات الراحة البصرية وتجنب أي تأخير.
-للاستفسار: 📞 ${centerInfo.phone}`;
-    } else if (stage === 2) {
-      // Received from lab & quality passed
-      message = `مرحباً بك *${order.patientName}* ✨
-يسعدنا إبلاغكم بأن عدساتكم الطبية (أمر رقم: *${order.orderNumber}*) قد وصلت من المعمل الخارجي واجتازت فحص الجودة والمطابقة بنجاح.
-جاري الآن تركيبها وتثبيتها بدقة على الإطار في ورشتنا الفنية. سنوافيكم بإشعار الجاهزية فور اكتمال التلميع والضبط.
-*${centerInfo.name}*`;
-    } else {
-      // Ready for pickup!
-      message = `بشرى سارة *${order.patientName}* 🌟
-نظارتكم الطبية جاهزة للاستلام الآن لدى *${centerInfo.name}*!
-رقم الطلبية: *${order.orderNumber}*
-المتبقي عند الاستلام: *${order.remainingYER.toLocaleString()} ر.ي*
-يسعدنا تشريفكم لاستلامها وتجربتها وضبط ميلان الإطار مجاناً بما يضمن راحتكم التامة.
-📍 ${centerInfo.address}
-📞 هاتف: ${centerInfo.phone}`;
-    }
-
-    const url = `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank');
+  const handleToggleApproval = (order: ExternalLabOrder) => {
+    if (currentUserRole !== 'admin') return;
+    const nextApproved = !(order.isApproved !== false);
+    onSaveOrder({
+      ...order,
+      isApproved: nextApproved,
+      approvedBy: nextApproved
+        ? `معتمد — ${order.departmentApproval || 'الإدارة المختصة'}`
+        : 'بانتظار اعتماد الإدارة'
+    });
+    setStatusSavedToast(
+      nextApproved
+        ? `✅ تم اعتماد الطلبية (${order.orderNumber}) من ${order.departmentApproval || 'الإدارة'}`
+        : `⏳ تم تعليق اعتماد الطلبية (${order.orderNumber}) للمراجعة`
+    );
   };
 
-  const isNewFormDirty =
-    activeTab === 'new' &&
-    Boolean(patientName.trim() || patientPhone.trim() || customLensType.trim() || notes.trim());
-  const hasPendingStatusDrafts = Object.keys(draftLabStatusMap).length > 0;
-  const hasUnsavedChanges = isNewFormDirty || hasPendingStatusDrafts;
-
-  const handleAttemptClose = () => {
-    if (hasUnsavedChanges) {
-      setPendingCloseConfirm(true);
-      return;
-    }
-    setPendingCloseConfirm(false);
-    setPendingTabSwitch(null);
+  const handleCloseSmooth = () => {
+    commitDraftStatuses();
+    setFormError(null);
     onClose();
   };
 
-  const handleAttemptTabSwitch = (nextTab: 'list' | 'new') => {
+  const handleTabSwitchSmooth = (nextTab: 'list' | 'new') => {
     if (nextTab === activeTab) return;
-    if (activeTab === 'new' && isNewFormDirty) {
-      setPendingTabSwitch(nextTab);
-      return;
-    }
+    commitDraftStatuses();
     setFormError(null);
     setActiveTab(nextTab);
   };
@@ -334,22 +410,23 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       style={{ touchAction: 'auto' }}
     >
       <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
-        
         {/* Pinned Header */}
-        <div className="shrink-0 sticky top-0 z-30 bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-3 sm:p-5 flex flex-wrap items-center justify-between gap-2 shadow-md">
+        <div className="shrink-0 sticky top-0 z-30 bg-gradient-to-r from-teal-700 via-teal-800 to-cyan-900 text-white p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 shadow-md">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/10 flex items-center justify-center text-lg sm:text-2xl border border-white/20 shadow-inner shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 flex items-center justify-center text-lg sm:text-xl border border-white/20 shrink-0">
               🔬
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-xl font-bold tracking-tight truncate">الطلبيات الخارجية للفروع والمعامل</h2>
+                <h2 className="text-sm sm:text-lg font-bold tracking-tight truncate">
+                  الطلبيات الخارجية حسب الفرع (ر.س)
+                </h2>
                 <span className="bg-teal-500/30 text-teal-100 text-xs px-2.5 py-0.5 rounded-full border border-teal-300/30 font-medium hidden sm:inline">
                   {activeBranchId && activeBranchId !== 'all' ? `فرع: ${resolvedBranchName}` : 'كافة الفروع'}
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-teal-100/90 mt-0.5 truncate">
-                متابعة طلبيات العدسات الخارجية وتنبيهات مواعيد التسليم المعزولة لكل فرع
+              <p className="text-[11px] text-teal-100/90 truncate">
+                اعتماد الإدارة المختصة • ربط المورد الخارجي ومراسلته • التسعير بالريال السعودي (ر.س)
               </p>
             </div>
           </div>
@@ -357,25 +434,25 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
             <button
               type="button"
-              onClick={() => handleAttemptTabSwitch(activeTab === 'list' ? 'new' : 'list')}
-              className={`px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap ${
+              onClick={() => handleTabSwitchSmooth(activeTab === 'list' ? 'new' : 'list')}
+              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap ${
                 activeTab === 'new'
                   ? 'bg-white text-teal-900 hover:bg-teal-50'
                   : 'bg-emerald-500 text-white hover:bg-emerald-600'
               }`}
             >
-              {activeTab === 'new' ? '📋 الطلبيات' : '➕ طلبية جديدة'}
+              {activeTab === 'new' ? '📋 جدول الطلبيات' : '➕ طلبية جديدة'}
             </button>
             <button
               type="button"
-              onClick={handleAttemptClose}
-              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap"
+              onClick={handleCloseSmooth}
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-sm cursor-pointer whitespace-nowrap"
             >
               ← رجوع
             </button>
             <button
               type="button"
-              onClick={handleAttemptClose}
+              onClick={handleCloseSmooth}
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer font-bold text-base shrink-0"
               title="إغلاق (×)"
             >
@@ -383,47 +460,6 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
             </button>
           </div>
         </div>
-
-        {(pendingCloseConfirm || pendingTabSwitch) && (
-          <div className="shrink-0 bg-amber-50 border-b border-amber-300 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="font-bold text-amber-900 flex items-center gap-2">
-              <span>⚠️</span>
-              <span>يوجد تعديلات أو حالات طلبيات غير محفوظة. هل تريد البقاء للحفظ أم تجاهل التعديلات؟</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingCloseConfirm(false);
-                  setPendingTabSwitch(null);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-              >
-                ↩️ البقاء للحفظ
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetTab = pendingTabSwitch;
-                  setPendingCloseConfirm(false);
-                  setPendingTabSwitch(null);
-                  setDraftLabStatusMap({});
-                  if (targetTab) {
-                    resetForm();
-                    setFormError(null);
-                    setActiveTab(targetTab);
-                  } else {
-                    resetForm();
-                    onClose();
-                  }
-                }}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
-              >
-                🗑️ تجاهل والخروج
-              </button>
-            </div>
-          </div>
-        )}
 
         {statusSavedToast && (
           <div className="shrink-0 bg-emerald-50 border-b border-emerald-300 px-4 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
@@ -440,404 +476,470 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
 
         {/* Modal Body */}
         <div
-          className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-50"
+          className="flex-1 overflow-auto p-3.5 sm:p-5 bg-slate-50"
           style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}
         >
           {activeTab === 'new' ? (
-            /* NEW LAB ORDER FORM */
-            <form onSubmit={handleCreateOrder} className="max-w-4xl mx-auto space-y-5">
+            /* STREAMLINED NEW EXTERNAL ORDER FORM */
+            <form onSubmit={handleCreateOrder} className="max-w-3xl mx-auto space-y-4">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-center justify-between gap-2">
                   <span>{formError}</span>
                   <button
                     type="button"
                     onClick={() => setFormError(null)}
-                    className="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 cursor-pointer"
+                    className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 cursor-pointer"
                   >
                     ×
                   </button>
                 </div>
               )}
-              
-              {/* Quick Select Exam Refraction */}
-              <div className="bg-cyan-50/70 border border-cyan-200 rounded-2xl p-4">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl">🩺</span>
-                    <h3 className="text-sm font-bold text-cyan-900">ربط مباشر بفحص نظر كمبيوتري سابق للعميل</h3>
+
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      1. اسم العميل / المريض *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={patientName}
+                      onChange={(e) => setPatientName(e.target.value)}
+                      placeholder="مثال: يحيى صالح الحيمي"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                    />
                   </div>
-                  <span className="text-xs text-cyan-700">اختياري - يقوم بتعبئة المقياس ومحور الانكسار آلياً</span>
-                </div>
-                <select
-                  onChange={(e) => handleSelectExam(e.target.value)}
-                  defaultValue=""
-                  className="w-full bg-white border border-cyan-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-cyan-500 outline-none"
-                >
-                  <option value="">-- اختر فحص المريض لجلب مقاس العدسات تلقائياً --</option>
-                  {branchScopedExams.slice(0, 15).map(exam => (
-                    <option key={exam.id} value={exam.id}>
-                      {exam.patientName} - {exam.date} {exam.optics ? `(R: ${exam.optics.rightEyeSphere} / L: ${exam.optics.leftEyeSphere})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
-              {/* Patient & Lab Details */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">اسم المريض / العميل *</label>
-                  <input
-                    type="text"
-                    required
-                    value={patientName}
-                    onChange={(e) => setPatientName(e.target.value)}
-                    placeholder="مثال: يحيى صالح الحيمي"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">رقم هاتف المريض (لإرسال إشعارات الواتساب) *</label>
-                  <input
-                    type="tel"
-                    required
-                    value={patientPhone}
-                    onChange={(e) => setPatientPhone(e.target.value)}
-                    placeholder="77XXXXXXX"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">المعمل الخارجي المعتمد *</label>
-                  <select
-                    value={labName}
-                    onChange={(e) => setLabName(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
-                  >
-                    {labSuppliers.map(lab => (
-                      <option key={lab} value={lab}>{lab}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    موعد التسليم المتوقع للعميل * <span className="text-teal-600 font-normal">(مهم لتجنب المشاكل)</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={expectedDeliveryDate}
-                    onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                    className="w-full bg-slate-50 border border-teal-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none font-bold text-teal-800"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">نوع وتوصيف العدسات المطلوبة تصنيعها *</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
-                    <select
-                      value={lensType}
-                      onChange={(e) => {
-                        setLensType(e.target.value);
-                        setCustomLensType('');
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      2. رقم جوال العميل (مع جهات الاتصال والمحفوظة)
+                    </label>
+                    <PhoneContactInput
+                      theme="light"
+                      value={patientPhone}
+                      onChange={setPatientPhone}
+                      savedContacts={savedCustomerContacts}
+                      onSelectContact={(contact) => {
+                        if (contact.name && !patientName.trim()) {
+                          setPatientName(contact.name);
+                        }
                       }}
-                      className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                      placeholder="77XXXXXXX"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      3. لمن طُلبت الطلبية (العميل المستفيد / الجهة)
+                    </label>
+                    <input
+                      type="text"
+                      value={requestedFor}
+                      onChange={(e) => setRequestedFor(e.target.value)}
+                      placeholder="يُستخدم اسم العميل تلقائياً إذا تُرك فارغاً"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      4. الفرع المرسل *
+                    </label>
+                    <select
+                      value={selectedBranchForOrder}
+                      onChange={(e) => setSelectedBranchForOrder(e.target.value)}
+                      disabled={currentUserRole !== 'admin' && activeBranchId !== 'all'}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none"
                     >
-                      {LENS_PRESETS.map((p, idx) => (
-                        <option key={idx} value={p}>{p}</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          🏢 {b.name}
+                        </option>
                       ))}
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      5. مجموعة العميل (اختياري)
+                    </label>
+                    <select
+                      value={selectedGroupId}
+                      onChange={(e) => setSelectedGroupId(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 outline-none"
+                    >
+                      <option value="">-- بدون مجموعة محددة --</option>
+                      {availableGroupsForBranch.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      6. اعتماد / طلب الإدارة المختصة *
+                    </label>
+                    <select
+                      value={departmentApproval}
+                      onChange={(e) => setDepartmentApproval(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none"
+                    >
+                      {DEPARTMENT_OPTIONS.map((dep) => (
+                        <option key={dep} value={dep}>
+                          🛡️ {dep}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      حالة الاعتماد الإداري
+                    </label>
+                    {currentUserRole === 'admin' ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsApprovedImmediate((prev) => !prev)}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-2 ${
+                          isApprovedImmediate
+                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                            : 'bg-amber-50 border-amber-400 text-amber-800'
+                        }`}
+                      >
+                        <span>{isApprovedImmediate ? '✅ معتمدة وجاهزة للإرسال للمورد' : '⏳ بانتظار اعتماد الإدارة'}</span>
+                      </button>
+                    ) : (
+                      <div className="w-full px-3 py-2 rounded-xl text-xs font-bold border bg-amber-50 border-amber-300 text-amber-800 text-center">
+                        📤 تُرفع تلقائياً إلى الإدارة المختصة للاعتماد
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      7. المورد الخارجي المرتبط *
+                    </label>
+                    <select
+                      value={selectedSupplierId}
+                      onChange={(e) => {
+                        setSelectedSupplierId(e.target.value);
+                        setCustomSupplierName('');
+                      }}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 outline-none"
+                    >
+                      {suppliers.map((sup) => (
+                        <option key={sup.id} value={sup.id}>
+                          🏭 {sup.name}
+                        </option>
+                      ))}
+                      <option value="">✏️ مورد آخر (اكتبه يدوياً)</option>
+                    </select>
+                    {!selectedSupplierId && (
+                      <input
+                        type="text"
+                        value={customSupplierName}
+                        onChange={(e) => setCustomSupplierName(e.target.value)}
+                        placeholder="اكتب اسم المورد أو المعمل الخارجي..."
+                        className="mt-2 w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      8. متى طُلبت الطلبية (تاريخ الطلب) *
+                    </label>
                     <input
-                      type="text"
-                      value={customLensType}
-                      onChange={(e) => setCustomLensType(e.target.value)}
-                      placeholder="أو اكتب مواصفات عدسات مخصصة..."
-                      className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                      type="date"
+                      required
+                      value={orderDate}
+                      onChange={(e) => setOrderDate(e.target.value)}
+                      className="w-full bg-slate-50 border border-teal-300 rounded-xl px-3 py-2 text-sm font-bold text-teal-800 outline-none"
                     />
                   </div>
-                </div>
 
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">بيانات الإطار وحالة التركيب</label>
-                  <input
-                    type="text"
-                    value={frameDetails}
-                    onChange={(e) => setFrameDetails(e.target.value)}
-                    placeholder="مثال: إطار تيتانيوم مرن تم شراؤه من المركز / أو إطار المريض الشخصي"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Refraction Table (جدول مقاييس العدسات وفحص النظر للمعمل) */}
-              <div className="bg-white p-5 rounded-2xl border border-teal-200 shadow-xs">
-                <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
-                  <h3 className="text-sm font-bold text-teal-900 flex items-center gap-2">
-                    <span>👓</span> مقاييس الفحص وأمر القص بالمعمل (Rx Refraction)
-                  </h3>
-                  <span className="text-xs bg-teal-50 text-teal-700 px-2 py-0.5 rounded-md font-mono">
-                    OD = العين اليمنى | OS = العين اليسرى
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Right Eye OD */}
-                  <div className="bg-blue-50/50 p-3 rounded-xl border border-blue-200">
-                    <span className="font-bold text-xs text-blue-900 block mb-2">العين اليمنى (OD - Right Eye)</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">SPH (كروي)</label>
+                  {/* Lens Prescription Table (OD / OS + IPD) */}
+                  <div className="md:col-span-2 bg-teal-50/70 border border-teal-200 rounded-2xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <span className="text-xs font-black text-teal-900">
+                        👁️ 9. جدول قياسات العدسات (OD / OS / IPD)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-teal-800">IPD (البعد البؤري):</span>
                         <input
                           type="text"
-                          value={odSph}
-                          onChange={(e) => setOdSph(e.target.value)}
-                          className="w-full bg-white border border-blue-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">CYL (أسطواني)</label>
-                        <input
-                          type="text"
-                          value={odCyl}
-                          onChange={(e) => setOdCyl(e.target.value)}
-                          className="w-full bg-white border border-blue-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">AXIS (محور)</label>
-                        <input
-                          type="text"
-                          value={odAxis}
-                          onChange={(e) => setOdAxis(e.target.value)}
-                          className="w-full bg-white border border-blue-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
+                          value={ipd}
+                          onChange={(e) => setIpd(e.target.value)}
+                          placeholder="63"
+                          className="w-20 bg-white border border-teal-300 rounded-lg px-2 py-1 text-center font-mono text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-teal-500"
                         />
                       </div>
                     </div>
-                  </div>
 
-                  {/* Left Eye OS */}
-                  <div className="bg-emerald-50/50 p-3 rounded-xl border border-emerald-200">
-                    <span className="font-bold text-xs text-emerald-900 block mb-2">العين اليسرى (OS - Left Eye)</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">SPH (كروي)</label>
-                        <input
-                          type="text"
-                          value={osSph}
-                          onChange={(e) => setOsSph(e.target.value)}
-                          className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">CYL (أسطواني)</label>
-                        <input
-                          type="text"
-                          value={osCyl}
-                          onChange={(e) => setOsCyl(e.target.value)}
-                          className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-600 mb-0.5">AXIS (محور)</label>
-                        <input
-                          type="text"
-                          value={osAxis}
-                          onChange={(e) => setOsAxis(e.target.value)}
-                          className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs font-mono text-center"
-                        />
-                      </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-center text-xs border-collapse bg-white rounded-xl overflow-hidden border border-teal-200">
+                        <thead>
+                          <tr className="bg-teal-700 text-white font-bold">
+                            <th className="py-2 px-2">العين</th>
+                            <th className="py-2 px-2">الضعف (SPH)</th>
+                            <th className="py-2 px-2">الانحراف (CYL)</th>
+                            <th className="py-2 px-2">المحور (AXIS)</th>
+                            <th className="py-2 px-2">الإضافة (ADD)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-teal-100">
+                          <tr>
+                            <td className="py-2 px-2 font-black text-teal-900 bg-teal-50/60 whitespace-nowrap">
+                              اليمين (OD)
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={odSph}
+                                onChange={(e) => setOdSph(e.target.value)}
+                                placeholder="-1.50"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={odCyl}
+                                onChange={(e) => setOdCyl(e.target.value)}
+                                placeholder="-0.50"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={odAxis}
+                                onChange={(e) => setOdAxis(e.target.value)}
+                                placeholder="90"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={odAdd}
+                                onChange={(e) => setOdAdd(e.target.value)}
+                                placeholder="+2.00"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 px-2 font-black text-sky-900 bg-sky-50/60 whitespace-nowrap">
+                              اليسار (OS)
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={osSph}
+                                onChange={(e) => setOsSph(e.target.value)}
+                                placeholder="-1.25"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={osCyl}
+                                onChange={(e) => setOsCyl(e.target.value)}
+                                placeholder="-0.75"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={osAxis}
+                                onChange={(e) => setOsAxis(e.target.value)}
+                                placeholder="180"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <input
+                                type="text"
+                                value={osAdd}
+                                onChange={(e) => setOsAdd(e.target.value)}
+                                placeholder="+2.00"
+                                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-center font-mono text-xs font-bold text-slate-900"
+                              />
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-2 gap-4 mt-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">المسافة بين الحدقتين (PD)</label>
-                    <input
-                      type="text"
-                      value={pd}
-                      onChange={(e) => setPd(e.target.value)}
-                      placeholder="63mm"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-mono text-center"
-                    />
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      10. الصنف / مواصفات التصنيع *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={lensType}
+                        onChange={(e) => {
+                          setLensType(e.target.value);
+                          setCustomLensType('');
+                        }}
+                        className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-800 outline-none"
+                      >
+                        {EXTERNAL_ITEM_PRESETS.map((item, idx) => (
+                          <option key={idx} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={customLensType}
+                        onChange={(e) => setCustomLensType(e.target.value)}
+                        placeholder="أو اكتب وصفاً مختصراً للطلبية..."
+                        className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-800 outline-none"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">إضافة القراءة للقريب (ADD)</label>
-                    <input
-                      type="text"
-                      value={addition}
-                      onChange={(e) => setAddition(e.target.value)}
-                      placeholder="+2.00"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-mono text-center"
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Financials & Urgency */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-                <h3 className="text-sm font-bold text-slate-800 mb-3">التكاليف وسداد العميل</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">تكلفة المعمل (ر.ي)</label>
+                    <label className="block text-xs font-bold text-emerald-800 mb-1">
+                      11. السعر بالريال السعودي (🇸🇦 ر.س) *
+                    </label>
                     <NumericInput
-                      value={costYER}
-                      onValueChange={setCostYER}
+                      value={priceSAR}
+                      onValueChange={setPriceSAR}
                       min={0}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold"
+                      className="w-full bg-emerald-50 border border-emerald-400 rounded-xl px-3 py-2 text-base font-black text-emerald-900 font-mono"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">سعر البيع للعميل (ر.ي)</label>
-                    <NumericInput
-                      value={priceYER}
-                      onValueChange={setPriceYER}
-                      min={0}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-emerald-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">المدفوع مقدماً (ر.ي)</label>
-                    <NumericInput
-                      value={paidYER}
-                      onValueChange={setPaidYER}
-                      min={0}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-blue-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">المتبقي عند التسليم (ر.ي)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={Math.max(0, priceYER - paidYER).toLocaleString() + ' ر.ي'}
-                      className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-rose-700"
-                    />
-                  </div>
-                </div>
 
-                <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isUrgent}
-                      onChange={(e) => setIsUrgent(e.target.checked)}
-                      className="w-4 h-4 text-rose-600 rounded"
-                    />
-                    <span className="text-xs font-bold text-rose-700">طلبية عاجلة ومستعجلة (تسليم أقصى سرعة) ⚡</span>
-                  </label>
+                  <div className="flex flex-col justify-end gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer select-none bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={isUrgent}
+                        onChange={(e) => setIsUrgent(e.target.checked)}
+                        className="w-4 h-4 text-rose-600 rounded"
+                      />
+                      <span className="text-xs font-bold text-rose-700">⚡ طلبية عاجلة (أولوية متابعة)</span>
+                    </label>
+                  </div>
 
-                  <div className="w-full sm:flex-1 sm:max-w-sm sm:mr-4">
+                  <div className="md:col-span-2">
+                    <DocumentCaptureField
+                      label="🧾 تصوير / إرفاق صورة الفاتورة لإرسالها للإدارة والمورد"
+                      imageUrl={invoiceAttachmentUrl}
+                      onImageChange={(url) => setInvoiceAttachmentUrl(url)}
+                      onError={(msg) => setFormError(msg)}
+                      accentColor="emerald"
+                      compact
+                    />
+                  </div>
+
+                  <div className="md:col-span-2">
                     <input
                       type="text"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="ملاحظات إضافية للمعمل والفني..."
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs"
+                      placeholder="ملاحظة مختصرة للمورد أو الإدارة (اختياري)..."
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 outline-none"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleAttemptTabSwitch('list')}
-                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm font-bold transition"
+                  onClick={() => handleTabSwitchSmooth('list')}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs sm:text-sm font-bold cursor-pointer"
                 >
-                  إلغاء والعودة
+                  ← العودة للجدول
                 </button>
                 <button
                   type="submit"
-                  className="px-7 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition shadow-md flex items-center gap-2"
+                  className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <span>💾</span>
-                  <span>حفظ وإصدار أمر المعمل وإشعار المريض</span>
+                  <span>حفظ الطلبية والانتقال للجدول</span>
                 </button>
               </div>
             </form>
           ) : (
-            /* LAB ORDERS LIST & TRACKING DASHBOARD */
+            /* STREAMLINED SALES-STYLE TABLE FOR EXTERNAL ORDERS */
             <div className="space-y-4">
-              
-              {/* Summary Badges & Quick Stats */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center text-lg">
-                    📊
-                  </div>
+              {/* Compact Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5">
+                  <span className="text-xl">📋</span>
                   <div>
-                    <span className="text-xs text-slate-500 block">إجمالي الطلبيات</span>
-                    <span className="text-lg font-bold text-slate-800">{orders.length}</span>
+                    <span className="text-[11px] text-slate-500 block">إجمالي الطلبيات</span>
+                    <span className="text-base font-black text-slate-800 font-mono">{branchScopedOrders.length}</span>
                   </div>
                 </div>
-
-                <div className={`p-3 rounded-2xl border shadow-xs flex items-center gap-3 ${
-                  overdueCount > 0 ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200'
-                }`}>
-                  <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center text-lg">
-                    ⚠️
-                  </div>
+                <div
+                  className={`p-3 rounded-2xl border shadow-xs flex items-center gap-2.5 ${
+                    overdueCount > 0 ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <span className="text-xl">⚠️</span>
                   <div>
-                    <span className="text-xs text-rose-700 font-bold block">متأخرة عن التسليم</span>
-                    <span className="text-lg font-black text-rose-800">{overdueCount}</span>
+                    <span className="text-[11px] text-rose-700 font-bold block">تنبيه تأخر</span>
+                    <span className="text-base font-black text-rose-800 font-mono">{overdueCount}</span>
                   </div>
                 </div>
-
-                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center text-lg">
-                    ⏰
-                  </div>
+                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2.5">
+                  <span className="text-xl">🛡️</span>
                   <div>
-                    <span className="text-xs text-slate-500 block">تسليم اليوم أو غداً</span>
-                    <span className="text-lg font-bold text-amber-700">{dueSoonCount}</span>
+                    <span className="text-[11px] text-slate-500 block">بانتظار الاعتماد</span>
+                    <span className="text-base font-black text-amber-700 font-mono">{pendingApprovalCount}</span>
                   </div>
                 </div>
-
-                <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-lg">
-                    ✅
-                  </div>
+                <div className="bg-emerald-50 p-3 rounded-2xl border border-emerald-200 shadow-xs flex items-center gap-2.5">
+                  <span className="text-xl">🇸🇦</span>
                   <div>
-                    <span className="text-xs text-slate-500 block">مكتملة ومسلمة</span>
-                    <span className="text-lg font-bold text-emerald-700">
-                      {orders.filter(o => o.status === 'تم التسليم للعميل').length}
+                    <span className="text-[11px] text-emerald-800 font-bold block">إجمالي الطلبيات (ر.س)</span>
+                    <span className="text-base font-black text-emerald-900 font-mono">
+                      {totalSARSum.toLocaleString()} ر.س
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Filters & Search */}
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
+              {/* Search & Filter Bar */}
+              <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-2.5">
                 <div className="relative w-full md:w-80">
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="بحث برقم الطلبية، اسم المريض، الهاتف، المعمل..."
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3 pr-8 py-2 text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                    placeholder="بحث بالعميل، الفرع، المورد، رقم الطلب..."
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3 pr-8 py-2 text-xs text-slate-800 focus:bg-white focus:ring-2 focus:ring-teal-500 outline-none"
                   />
-                  <span className="absolute right-2.5 top-2.5 text-slate-400 text-xs">🔍</span>
+                  <span className="absolute right-2.5 top-2 text-slate-400 text-xs">🔍</span>
                 </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
                   {[
                     { id: 'all', label: 'الكل' },
                     { id: 'overdue', label: '⚠️ متأخرة' },
-                    { id: 'due_soon', label: '⏰ قريبة التسليم' },
-                    { id: 'مرسلة للمعمل الخارجي', label: 'مرسلة للمعمل' },
+                    { id: 'pending_approval', label: '⏳ بانتظار الاعتماد' },
+                    { id: 'مرسلة للمعمل الخارجي', label: 'مرسلة للمورد' },
                     { id: 'قيد التصنيع والقص بالمعمل', label: 'قيد التصنيع' },
-                    { id: 'وصلت من المعمل وفحص الجودة', label: 'وصلت وفحصت' },
-                    { id: 'جاهزة للتسليم للعميل', label: 'جاهزة للتسليم' },
+                    { id: 'جاهزة للتسليم للعميل', label: 'جاهزة' },
                     { id: 'تم التسليم للعميل', label: 'تم التسليم' }
-                  ].map(tab => (
+                  ].map((tab) => (
                     <button
                       key={tab.id}
+                      type="button"
                       onClick={() => setStatusFilter(tab.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition ${
                         statusFilter === tab.id
                           ? 'bg-teal-700 text-white shadow-xs'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -849,77 +951,174 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                 </div>
               </div>
 
-              {/* Orders Cards Grid */}
-              <div className="space-y-3">
-                {filteredOrders.length === 0 ? (
-                  <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
-                    <span className="text-3xl block mb-2">🔍</span>
-                    <p className="text-slate-600 text-sm font-bold">لا توجد طلبيات مطابقة للفلتر المحدد</p>
-                  </div>
-                ) : (
-                  filteredOrders.map(order => {
-                    const deliveryInfo = getOrderDeliveryStatus(order);
+              {/* Sales-Style Structured Table */}
+              {filteredOrders.length === 0 ? (
+                <div className="bg-white rounded-2xl p-8 text-center border border-slate-200">
+                  <span className="text-3xl block mb-2">🔬</span>
+                  <p className="text-slate-600 text-sm font-bold">لا توجد طلبيات خارجية مطابقة</p>
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 border-b border-slate-200 font-bold">
+                          <th className="py-2.5 px-3 whitespace-nowrap">متى طُلبت والتنبيه</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">العميل / لمن طُلبت</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">الفرع المرسل</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">جدول قياسات العدسات</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">اعتماد الإدارة والحالة</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">المورد والشات</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">السعر (ر.س)</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap text-center">أمر الطلب</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {filteredOrders.map((order) => {
+                          const ageInfo = getOrderAgeInfo(order);
+                          const supInfo = resolveSupplierInfo(order);
+                          const priceSar = getOrderPriceSAR(order);
+                          const draftStatus = draftLabStatusMap[order.id] ?? order.status;
+                          const isStatusDirty = draftStatus !== order.status;
+                          const rx = order.refractionDetails;
+                          const chatCount = order.supplierChatMessages?.length || 0;
 
-                    return (
-                      <div
-                        key={order.id}
-                        className={`bg-white rounded-2xl p-4 sm:p-5 border shadow-xs transition hover:shadow-md ${
-                          deliveryInfo.status === 'overdue' ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/20' : 'border-slate-200'
-                        }`}
-                      >
-                        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                          <div className="flex items-center gap-3">
-                            <span className="px-2.5 py-1 bg-slate-900 text-white font-mono font-bold text-xs rounded-lg">
-                              {order.orderNumber}
-                            </span>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-bold text-slate-900 text-sm sm:text-base">{order.patientName}</h4>
-                                {order.isUrgent && (
-                                  <span className="bg-rose-100 text-rose-800 text-[11px] font-bold px-2 py-0.5 rounded-full border border-rose-300">
-                                    مستعجل ⚡
+                          return (
+                            <tr
+                              key={order.id}
+                              className={`transition ${
+                                ageInfo.isLate ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              {/* 1. Order Date & Alert */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <div className="font-mono font-bold text-slate-900">
+                                  {order.orderNumber}
+                                  {order.isUrgent && <span className="mr-1 text-rose-600">⚡</span>}
+                                </div>
+                                <div className="text-[11px] text-slate-600 font-mono">
+                                  📅 {order.orderDate}
+                                </div>
+                                <span
+                                  className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${ageInfo.badgeColor}`}
+                                >
+                                  {ageInfo.badge}
+                                </span>
+                              </td>
+
+                              {/* 2. Customer Name, Requested For & Group */}
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="font-bold text-slate-900">{order.patientName}</div>
+                                {order.requestedFor && order.requestedFor !== order.patientName && (
+                                  <div className="text-[10px] text-sky-700 font-semibold">
+                                    🎯 لمن طُلبت: {order.requestedFor}
+                                  </div>
+                                )}
+                                {order.customerGroupName && (
+                                  <div className="text-[10px] text-teal-700 font-semibold">
+                                    👥 {order.customerGroupName}
+                                  </div>
+                                )}
+                                {order.patientPhone && (
+                                  <div className="text-[10px] text-slate-500 font-mono">📱 {order.patientPhone}</div>
+                                )}
+                                {order.invoiceAttachmentUrl && (
+                                  <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
+                                    🧾 فاتورة مرفقة
                                   </span>
                                 )}
-                              </div>
-                              <span className="text-xs text-slate-500 font-mono">📱 {order.patientPhone}</span>
-                            </div>
-                          </div>
+                              </td>
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            {/* Delivery Date countdown pill */}
-                            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${deliveryInfo.color}`}>
-                              {deliveryInfo.label}
-                            </span>
+                              {/* 3. Sending Branch */}
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                                <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-800 font-bold text-[11px] border border-slate-200 inline-block">
+                                  🏢 {order.branchName}
+                                </span>
+                              </td>
 
-                            {/* Status Selector (Draft + Explicit Save Button) */}
-                            {(() => {
-                              const draftStatus = draftLabStatusMap[order.id] ?? order.status;
-                              const isStatusDirty = draftStatus !== order.status;
-                              return (
-                                <div className="flex items-center gap-1.5">
+                              {/* 4. Compact Lens Prescription Table (OD / OS / IPD) */}
+                              <td className="py-2 px-2.5 align-top min-w-[205px]">
+                                {rx ? (
+                                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-[10px] font-mono space-y-1">
+                                    <div className="flex items-center justify-between text-teal-900">
+                                      <span className="font-sans font-bold">OD:</span>
+                                      <span>
+                                        {rx.rightEyeSphere || '0.00'} / {rx.rightEyeCylinder || '0.00'} × {rx.rightEyeAxis || '—'}
+                                        {rx.rightEyeAdd ? ` (+${rx.rightEyeAdd.replace(/^\+/, '')})` : ''}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-sky-900">
+                                      <span className="font-sans font-bold">OS:</span>
+                                      <span>
+                                        {rx.leftEyeSphere || '0.00'} / {rx.leftEyeCylinder || '0.00'} × {rx.leftEyeAxis || '—'}
+                                        {rx.leftEyeAdd ? ` (+${rx.leftEyeAdd.replace(/^\+/, '')})` : ''}
+                                      </span>
+                                    </div>
+                                    {rx.pd && (
+                                      <div className="text-[10px] text-slate-600 border-t border-slate-200 pt-0.5 text-center font-bold">
+                                        IPD: {rx.pd}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400">حسب الوصفة</span>
+                                )}
+                              </td>
+
+                              {/* 5. Department Approval & Status */}
+                              <td className="py-2.5 px-3 align-top space-y-1.5 min-w-[180px]">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className="text-[10px] font-bold text-slate-700">
+                                    🛡️ {order.departmentApproval || 'إدارة البصريات'}
+                                  </span>
+                                  {currentUserRole === 'admin' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleApproval(order)}
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                        order.isApproved !== false
+                                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                                      }`}
+                                      title="انقر لتبديل حالة اعتماد الإدارة"
+                                    >
+                                      {order.isApproved !== false ? '✅ معتمد' : '⏳ اعتماد'}
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                        order.isApproved !== false
+                                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                                      }`}
+                                    >
+                                      {order.isApproved !== false ? '✅ معتمدة' : '⏳ بانتظار الإدارة'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1">
                                   <select
                                     value={draftStatus}
                                     onChange={(e) => {
                                       const nextVal = e.target.value as LabOrderStatus;
                                       setDraftLabStatusMap((prev) => {
                                         const next = { ...prev };
-                                        if (nextVal === order.status) {
-                                          delete next[order.id];
-                                        } else {
-                                          next[order.id] = nextVal;
-                                        }
+                                        if (nextVal === order.status) delete next[order.id];
+                                        else next[order.id] = nextVal;
                                         return next;
                                       });
                                     }}
-                                    className={`border rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 outline-none ${
-                                      isStatusDirty ? 'bg-amber-50 border-amber-400' : 'bg-slate-100 border-slate-300'
+                                    className={`flex-1 border rounded-lg px-2 py-1 text-[11px] font-bold outline-none ${
+                                      isStatusDirty
+                                        ? 'bg-amber-50 border-amber-400 text-amber-900'
+                                        : 'bg-slate-50 border-slate-300 text-slate-800'
                                     }`}
                                   >
-                                    <option value="مرسلة للمعمل الخارجي">1. مرسلة للمعمل الخارجي</option>
-                                    <option value="قيد التصنيع والقص بالمعمل">2. قيد التصنيع والقص بالمعمل</option>
-                                    <option value="وصلت من المعمل وفحص الجودة">3. وصلت وفحص الجودة</option>
-                                    <option value="جاهزة للتسليم للعميل">4. جاهزة للتسليم للعميل</option>
-                                    <option value="تم التسليم للعميل">5. تم التسليم للعميل</option>
+                                    <option value="مرسلة للمعمل الخارجي">📤 مرسلة للمورد</option>
+                                    <option value="قيد التصنيع والقص بالمعمل">⚙️ قيد التصنيع</option>
+                                    <option value="وصلت من المعمل وفحص الجودة">🔍 وصلت للفرع</option>
+                                    <option value="جاهزة للتسليم للعميل">📦 جاهزة للتسليم</option>
+                                    <option value="تم التسليم للعميل">✅ تم التسليم</option>
                                   </select>
                                   {isStatusDirty && (
                                     <button
@@ -931,234 +1130,198 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
                                           delete next[order.id];
                                           return next;
                                         });
-                                        setStatusSavedToast(`✅ تم حفظ حالة الطلبية (${order.orderNumber}) بنجاح`);
+                                        setStatusSavedToast(`✅ تم حفظ حالة الطلبية (${order.orderNumber})`);
                                       }}
-                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs cursor-pointer whitespace-nowrap"
+                                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
                                     >
                                       💾 حفظ
                                     </button>
                                   )}
                                 </div>
-                              );
-                            })()}
+                              </td>
 
-                            <button
-                              onClick={() => setSelectedOrderForPrint(order)}
-                              className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg transition flex items-center gap-1 shadow-xs"
-                              title="طباعة أمر تشغيل المعمل"
-                            >
-                              🖨️ أمر المعمل
-                            </button>
-                          </div>
-                        </div>
+                              {/* 6. Linked External Supplier + Persistent Chat Modal */}
+                              <td className="py-2.5 px-3 align-top space-y-1.5 min-w-[170px]">
+                                <div className="font-bold text-slate-800 text-[11px] truncate max-w-[200px]">
+                                  🏭 {supInfo.name}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveChatOrderId(order.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                                  title="فتح شات متابعة الطلبية وإرسال القياسات وصورة الفاتورة للمورد"
+                                >
+                                  <span>💬</span>
+                                  <span>شات المورد</span>
+                                  {chatCount > 0 && (
+                                    <span className="bg-white/20 text-white px-1.5 rounded-full font-mono text-[10px]">
+                                      {chatCount}
+                                    </span>
+                                  )}
+                                </button>
+                              </td>
 
-                        {/* Order Body Details */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 my-3 text-xs">
-                          <div className="space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                            <span className="text-slate-500 block font-bold">مواصفات المعمل والعدسات:</span>
-                            <div className="font-semibold text-slate-800">{order.lensType}</div>
-                            <div className="text-teal-700">🏢 {order.labName}</div>
-                            {order.frameDetails && (
-                              <div className="text-slate-600">🖼️ {order.frameDetails}</div>
-                            )}
-                          </div>
+                              {/* 7. Price in SAR + Spec */}
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="font-mono font-black text-emerald-700 text-sm whitespace-nowrap">
+                                  🇸🇦 {priceSar.toLocaleString()} ر.س
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate max-w-[170px]">
+                                  {order.lensType}
+                                </div>
+                              </td>
 
-                          <div className="space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                            <span className="text-slate-500 block font-bold">مقاس الانكسار الطبي (Refraction):</span>
-                            <div className="font-mono text-[11px] text-slate-700 space-y-0.5">
-                              <div>OD: SPH {order.refractionDetails?.rightEyeSphere || '-'} | CYL {order.refractionDetails?.rightEyeCylinder || '-'} | AX {order.refractionDetails?.rightEyeAxis || '-'}</div>
-                              <div>OS: SPH {order.refractionDetails?.leftEyeSphere || '-'} | CYL {order.refractionDetails?.leftEyeCylinder || '-'} | AX {order.refractionDetails?.leftEyeAxis || '-'}</div>
-                              <div className="text-slate-500">PD: {order.refractionDetails?.pd || '-'} {order.refractionDetails?.addition ? `| ADD: ${order.refractionDetails.addition}` : ''}</div>
-                            </div>
-                          </div>
-
-                          <div className="space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                            <span className="text-slate-500 block font-bold">المواعيد والماليات:</span>
-                            <div className="flex items-center justify-between text-slate-600">
-                              <span>تاريخ الإرسال:</span>
-                              <span className="font-bold">{order.orderDate}</span>
-                            </div>
-                            <div className="flex items-center justify-between text-teal-800 font-bold">
-                              <span>موعد التسليم المتوقع:</span>
-                              <span className="bg-teal-100/70 px-1.5 py-0.5 rounded text-[11px]">{order.expectedDeliveryDate}</span>
-                            </div>
-                            <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                              <span>المتبقي على العميل:</span>
-                              <span className={`font-black ${order.remainingYER > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                                {order.remainingYER.toLocaleString()} ر.ي
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* WhatsApp Automated Actions Bar */}
-                        <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-                            <span className="text-base">💬</span>
-                            <span>إشعارات واتساب تلقائية للعميل:</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <button
-                              onClick={() => sendWhatsAppNotification(order, 1)}
-                              className="px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold transition"
-                              title="إشعار بدء التصنيع وتاريخ موعد التسليم المتوقع"
-                            >
-                              1️⃣ إرسال للمعمل وموعد التسليم
-                            </button>
-
-                            <button
-                              onClick={() => sendWhatsAppNotification(order, 2)}
-                              className="px-2.5 py-1 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold transition"
-                              title="إشعار وصول العدسات واجتياز فحص الجودة"
-                            >
-                              2️⃣ وصولها وفحص الجودة
-                            </button>
-
-                            <button
-                              onClick={() => sendWhatsAppNotification(order, 3)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition shadow-xs"
-                              title="إشعار جاهزية النظارة للحضور والاستلام"
-                            >
-                              3️⃣ جاهزة للاستلام الفوري 🌟
-                            </button>
-                          </div>
-                        </div>
-
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+                              {/* 8. Print */}
+                              <td className="py-2.5 px-3 align-top text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedOrderForPrint(order)}
+                                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                                  title="طباعة أمر الطلبية"
+                                >
+                                  🖨️ طباعة
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
 
         {/* Footer */}
         <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>نظام إدارة طلبيات المعامل الرقمية - {centerInfo.name || 'المبرزي للبصريات والسمعيات'}</span>
+          <span>الطلبيات الخارجية للفرع — {centerInfo.name || 'المبرزي للبصريات والسمعيات'}</span>
           <button
-            onClick={onClose}
-            className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold"
+            type="button"
+            onClick={handleCloseSmooth}
+            className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold cursor-pointer"
           >
             إغلاق
           </button>
         </div>
-
       </div>
 
-      {/* PRINTABLE LAB WORK ORDER MODAL */}
+      {/* PRINTABLE STREAMLINED EXTERNAL ORDER */}
       {selectedOrderForPrint && (
         <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-2.5 sm:p-4" style={{ touchAction: 'auto' }}>
-          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
-            {/* Pinned Top Bar with ← رجوع and × Buttons */}
+          <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
             <div className="shrink-0 sticky top-0 z-30 bg-white/95 backdrop-blur-md flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedOrderForPrint(null)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
                 >
                   ← رجوع
                 </button>
-                <span className="font-bold text-slate-800 text-sm">أمر تشغيل معمل خارجي</span>
+                <span className="font-bold text-slate-800 text-sm">مستند طلبية خارجية</span>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedOrderForPrint(null)}
                 className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 hover:bg-rose-100 hover:text-rose-700 flex items-center justify-center font-bold text-base cursor-pointer"
-                title="إغلاق (×)"
               >
                 ×
               </button>
             </div>
-            <div className="flex-1 overflow-auto p-4 sm:p-6" style={{ touchAction: 'auto', WebkitOverflowScrolling: 'touch' }}>
+            <div className="flex-1 overflow-auto p-4 sm:p-6">
+              <div className="text-slate-900 border-2 border-slate-800 p-5 rounded-xl space-y-4">
+                <div className="text-center border-b-2 border-slate-800 pb-3">
+                  <h2 className="text-lg font-black">{centerInfo.name || 'المبرزي للبصريات والسمعيات'}</h2>
+                  <p className="text-xs text-slate-600">الفرع المرسل: {selectedOrderForPrint.branchName}</p>
+                  <div className="mt-2 inline-block bg-slate-900 text-white font-mono text-xs px-4 py-1 rounded-md font-bold">
+                    طلبية خارجية ({selectedOrderForPrint.orderNumber})
+                  </div>
+                </div>
 
-            {/* Printable Content */}
-            <div id="printable-lab-work-order" className="text-slate-900 border-2 border-slate-800 p-5 rounded-xl space-y-4">
-              <div className="text-center border-b-2 border-slate-800 pb-3">
-                <h2 className="text-xl font-black">{centerInfo.name || 'المبرزي للبصريات والسمعيات'}</h2>
-                <p className="text-xs text-slate-600">{centerInfo.address} - هاتف: {centerInfo.phone}</p>
-                <div className="mt-2 inline-block bg-slate-900 text-white font-mono text-sm px-4 py-1 rounded-md font-bold">
-                  أمر تشغيل وقص عدسات - معمل خارجي ({selectedOrderForPrint.orderNumber})
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div><strong>العميل:</strong> {selectedOrderForPrint.patientName}</div>
+                  <div><strong>لمن طُلبت:</strong> {selectedOrderForPrint.requestedFor || selectedOrderForPrint.patientName}</div>
+                  <div><strong>المجموعة:</strong> {selectedOrderForPrint.customerGroupName || '—'}</div>
+                  <div><strong>المورد الخارجي:</strong> {selectedOrderForPrint.labName}</div>
+                  <div><strong>تاريخ الطلب:</strong> {selectedOrderForPrint.orderDate}</div>
+                  <div><strong>اعتماد الإدارة:</strong> {selectedOrderForPrint.departmentApproval || 'إدارة البصريات'}</div>
+                  <div className="col-span-2"><strong>الصنف والمواصفات:</strong> {selectedOrderForPrint.lensType}</div>
+                  <div className="col-span-2 text-sm font-black text-emerald-800">
+                    <strong>السعر بالريال السعودي:</strong> {getOrderPriceSAR(selectedOrderForPrint).toLocaleString()} ر.س
+                  </div>
+                </div>
+
+                {selectedOrderForPrint.refractionDetails && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-center text-xs border-collapse border border-slate-300">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-800 font-bold">
+                          <th className="py-1.5 px-2 border border-slate-300">العين</th>
+                          <th className="py-1.5 px-2 border border-slate-300">الضعف (SPH)</th>
+                          <th className="py-1.5 px-2 border border-slate-300">الانحراف (CYL)</th>
+                          <th className="py-1.5 px-2 border border-slate-300">المحور (AXIS)</th>
+                          <th className="py-1.5 px-2 border border-slate-300">الإضافة (ADD)</th>
+                          <th className="py-1.5 px-2 border border-slate-300">IPD</th>
+                        </tr>
+                      </thead>
+                      <tbody className="font-mono">
+                        <tr>
+                          <td className="py-1.5 px-2 border border-slate-300 font-sans font-bold">اليمين (OD)</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.rightEyeSphere || '0.00'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.rightEyeCylinder || '0.00'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.rightEyeAxis || '—'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.rightEyeAdd || '—'}</td>
+                          <td rowSpan={2} className="py-1.5 px-2 border border-slate-300 font-bold">
+                            {selectedOrderForPrint.refractionDetails.pd || '—'}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 px-2 border border-slate-300 font-sans font-bold">اليسار (OS)</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.leftEyeSphere || '0.00'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.leftEyeCylinder || '0.00'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.leftEyeAxis || '—'}</td>
+                          <td className="py-1.5 px-2 border border-slate-300">{selectedOrderForPrint.refractionDetails.leftEyeAdd || '—'}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {selectedOrderForPrint.notes && (
+                  <div className="text-xs bg-slate-50 p-2 border border-slate-300 rounded">
+                    <strong>ملاحظات:</strong> {selectedOrderForPrint.notes}
+                  </div>
+                )}
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-5 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-black cursor-pointer"
+                  >
+                    🖨️ طباعة
+                  </button>
                 </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs border-b border-slate-300 pb-3">
-                <div><strong>المعمل الموجه إليه:</strong> {selectedOrderForPrint.labName}</div>
-                <div><strong>تاريخ الطلب:</strong> {selectedOrderForPrint.orderDate}</div>
-                <div><strong>اسم المريض:</strong> {selectedOrderForPrint.patientName}</div>
-                <div><strong className="text-rose-700">موعد التسليم المطلوب:</strong> {selectedOrderForPrint.expectedDeliveryDate}</div>
-                <div className="col-span-2"><strong>نوع العدسات المطلوب:</strong> {selectedOrderForPrint.lensType}</div>
-                <div className="col-span-2"><strong>الإطار:</strong> {selectedOrderForPrint.frameDetails || 'حسب الإطار المرفق'}</div>
-              </div>
-
-              {/* Refraction Table */}
-              <div>
-                <h4 className="text-xs font-bold mb-1.5 text-center bg-slate-100 py-1 border border-slate-300">
-                  مواصفات ومقاييس العدسات (Rx Optical Parameters)
-                </h4>
-                <table className="w-full text-xs text-center border-collapse border border-slate-400">
-                  <thead>
-                    <tr className="bg-slate-200">
-                      <th className="border border-slate-400 p-1">العين</th>
-                      <th className="border border-slate-400 p-1">SPH (كروي)</th>
-                      <th className="border border-slate-400 p-1">CYL (أسطواني)</th>
-                      <th className="border border-slate-400 p-1">AXIS (محور)</th>
-                      <th className="border border-slate-400 p-1">PD (حدقة)</th>
-                      <th className="border border-slate-400 p-1">ADD (إضافة)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="border border-slate-400 p-1.5 font-bold">Right (OD) اليمين</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.rightEyeSphere || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.rightEyeCylinder || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.rightEyeAxis || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono" rowSpan={2}>{selectedOrderForPrint.refractionDetails?.pd || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono" rowSpan={2}>{selectedOrderForPrint.refractionDetails?.addition || '-'}</td>
-                    </tr>
-                    <tr>
-                      <td className="border border-slate-400 p-1.5 font-bold">Left (OS) اليسار</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.leftEyeSphere || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.leftEyeCylinder || '-'}</td>
-                      <td className="border border-slate-400 p-1.5 font-mono">{selectedOrderForPrint.refractionDetails?.leftEyeAxis || '-'}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {selectedOrderForPrint.notes && (
-                <div className="text-xs bg-slate-50 p-2 border border-slate-300 rounded">
-                  <strong>ملاحظات فنية للمعمل:</strong> {selectedOrderForPrint.notes}
-                </div>
-              )}
-
-              <div className="flex justify-between items-end pt-6 text-xs text-center">
-                <div>
-                  <div className="w-32 border-b border-slate-400 mb-1"></div>
-                  <span>توقيع وختم المركز</span>
-                </div>
-                <div>
-                  <div className="w-32 border-b border-slate-400 mb-1"></div>
-                  <span>استلام المعمل والتأكيد</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => window.print()}
-                className="px-5 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-black transition shadow-md flex items-center gap-1.5"
-              >
-                🖨️ طباعة أمر التشغيل
-              </button>
-            </div>
             </div>
           </div>
         </div>
       )}
 
+      {/* Supplier Order Chat & Follow-Up Modal */}
+      <SupplierOrderChatModal
+        isOpen={!!activeChatOrder}
+        onClose={() => setActiveChatOrderId(null)}
+        order={activeChatOrder}
+        onSaveOrder={onSaveOrder}
+        centerInfo={centerInfo}
+        suppliers={suppliers}
+        currencies={currencies}
+        currentUserRole={currentUserRole}
+        currentUserName={currentUserName}
+      />
     </div>
   );
 };

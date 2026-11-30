@@ -14,6 +14,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import {
   CenterInfo,
@@ -124,6 +125,7 @@ interface SettingsRolesViewProps {
   onAdminPinChanged?: (action: 'updated' | 'reset') => void;
   onOpenBackupModal?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
+  onRegisterQuickSave?: (handler: (() => void) | null) => void;
 }
 
 export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
@@ -187,14 +189,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onDeletePurchaseRefItem,
   onAdminPinChanged,
   onOpenBackupModal,
-  onDirtyChange
+  onDirtyChange,
+  onRegisterQuickSave
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('roles');
   const [selectedSettingsBranchId, setSelectedSettingsBranchId] = useState<string>(() => branches[0]?.id || 'all');
   const [currencyFilter, setCurrencyFilter] = useState<'all' | CurrencyCode>('all');
-  const [pendingSubTabSwitch, setPendingSubTabSwitch] = useState<
-    null | { label: string; action: () => void }
-  >(null);
   const subContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -458,6 +458,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [staffActive, setStaffActive] = useState<boolean>(true);
   const [staffCashTillId, setStaffCashTillId] = useState<string>('');
   const [staffCustomerGroupId, setStaffCustomerGroupId] = useState<string>('');
+  const [staffScope, setStaffScope] = useState<'branch' | 'general_admin'>('branch');
+  const [staffGeneralAdminRole, setStaffGeneralAdminRole] = useState<string>('المدير العام');
   const [revealedStaffPins, setRevealedStaffPins] = useState<Record<string, boolean>>({});
   const [copiedPinKey, setCopiedPinKey] = useState<string | null>(null);
 
@@ -584,42 +586,54 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     return false;
   };
 
-  const resetUnsavedDraftsForCurrentSubTab = () => {
-    if (activeSubTab === 'roles') {
-      setCenterName(center.name);
-      setCenterShortName(center.shortName || center.name);
-      setCenterCity(center.city || 'صنعاء');
-      setCenterAddress(center.address);
-      setCenterPhone(center.phone);
-      setCenterWhatsapp(center.whatsapp);
-      setWorkingHours(center.workingHours);
-      setCurrentPinInput('');
-      setNewPinInput('');
-      setConfirmNewPinInput('');
-    } else if (activeSubTab === 'staff') {
+  const commitSubTabChanges = (targetTab: SettingsSubTab) => {
+    if (targetTab === 'roles' && isCenterDirty) {
+      onUpdateCenterInfo({
+        ...center,
+        name: centerName.trim() || center.name,
+        shortName: centerShortName.trim() || centerName.trim() || center.shortName,
+        city: centerCity.trim() || center.city,
+        address: centerAddress.trim(),
+        phone: centerPhone.trim(),
+        whatsapp: centerWhatsapp.trim(),
+        workingHours: workingHours.trim()
+      });
+    } else if (targetTab === 'staff' && isStaffStatusDirty && onUpdateStaff) {
+      Object.entries(draftStaffActiveMap).forEach(([staffId, nextActive]) => {
+        const target = staff.find((st) => st.id === staffId);
+        if (target && (target.active !== false) !== nextActive) {
+          onUpdateStaff({ ...target, active: nextActive });
+        }
+      });
       setDraftStaffActiveMap({});
-    } else if (activeSubTab === 'optical_printer') {
-      setOpticalCatalogDraft(opticalCatalog);
-      setPrinterDraft(printerSettings);
-      setEditingCatalogEntry(null);
-      setProdName('');
-      setRefItemName('');
-      setEditingProdId(null);
-      setEditingRefId(null);
+    } else if (targetTab === 'optical_printer') {
+      if (isOpticalCatalogDirty) {
+        onUpdateOpticalCatalog?.(opticalCatalogDraft);
+        setEditingCatalogEntry(null);
+      }
+      if (isPrinterDirty) {
+        onUpdatePrinterSettings?.(printerDraft);
+      }
     }
   };
+
+  const quickSaveAllRef = useRef<() => void>(() => {});
+  quickSaveAllRef.current = () => {
+    commitSubTabChanges(activeSubTab);
+  };
+
+  useEffect(() => {
+    if (!onRegisterQuickSave) return;
+    onRegisterQuickSave(() => quickSaveAllRef.current());
+    return () => {
+      onRegisterQuickSave(null);
+    };
+  }, [onRegisterQuickSave]);
 
   const handleSelectSubTab = (tabId: SettingsSubTab) => {
     if (tabId === activeSubTab) return;
     if (isCurrentSubTabDirty()) {
-      setPendingSubTabSwitch({
-        label: 'التبديل إلى قسم إعدادات آخر',
-        action: () => {
-          resetUnsavedDraftsForCurrentSubTab();
-          setActiveSubTab(tabId);
-        }
-      });
-      return;
+      commitSubTabChanges(activeSubTab);
     }
     setActiveSubTab(tabId);
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -755,8 +769,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         managerName: selectedMgr ? selectedMgr.name : editingBranch.managerName
       };
       onUpdateBranch(updatedBranch);
-      setEditingBranch(updatedBranch);
-      onShowToast(`تم تحديث الفرع: ${updatedBranch.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingBranch(null);
+      setShowBranchModal(false);
+      onShowToast(`تم حفظ وتحديث الفرع: ${updatedBranch.name} بنجاح`, 'success');
       return;
     }
 
@@ -884,6 +899,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     setLinkGroupDesc('');
     setLinkManagerNewName('');
     setLinkManagerNewPhone('');
+    setShowBranchModal(false);
   };
 
   // Compute YER & multi-currency metadata helper
@@ -960,8 +976,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         ...payload
       };
       onUpdateCashTill(updatedTill);
-      setEditingTill(updatedTill);
-      onShowToast(`تم تحديث الصندوق: ${updatedTill.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingTill(null);
+      setShowTillModal(false);
+      onShowToast(`تم حفظ وتحديث الصندوق: ${updatedTill.name} بنجاح`, 'success');
     } else if (onAddCashTill) {
       const newTill: CashTillItem = {
         id: `till-${Date.now()}`,
@@ -978,6 +995,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setTillBalYER(0);
       setTillBalSAR(0);
       setTillBalUSD(0);
+      setShowTillModal(false);
     }
   };
 
@@ -1004,8 +1022,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         ...payload
       };
       onUpdateBankAccount(updatedBank);
-      setEditingBank(updatedBank);
-      onShowToast(`تم تحديث الحساب البنكي: ${updatedBank.bankName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingBank(null);
+      setShowBankModal(false);
+      onShowToast(`تم حفظ وتحديث الحساب البنكي: ${updatedBank.bankName} بنجاح`, 'success');
     } else if (onAddBankAccount) {
       const newBank: BankAccountItem = {
         id: `bank-${Date.now()}`,
@@ -1021,10 +1040,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setBankBalYER(0);
       setBankBalSAR(0);
       setBankBalUSD(0);
+      setShowBankModal(false);
     }
   };
 
-  // Submit Staff (Cash Till is strictly optional & disbursement-only; Customer Group is optional)
+  // Submit Staff (Supports General Admin across all branches without forcing branch/till/group)
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName.trim()) return;
@@ -1033,31 +1053,54 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onShowToast('يجب ألا يقل رمز الدخول الشخصي (PIN) للموظف عن 4 أرقام', 'error');
       return;
     }
-    const b = branches.find((item) => item.id === staffBranchId) || branches[0];
-    const targetBranchId = b ? b.id : (editingStaff?.branchId || 'br-mabarzi-main');
-    const resolvedTill = staffCashTillId
-      ? cashTills.find((t) => t.id === staffCashTillId && t.branchId === targetBranchId)
-      : undefined;
-    const resolvedGroup = staffCustomerGroupId
-      ? customerGroups.find(
-          (g) => g.id === staffCustomerGroupId && (g.branchId === targetBranchId || g.branchId === 'all' || !g.branchId)
-        )
-      : undefined;
+
+    const isGeneralAdminScope = staffScope === 'general_admin' || staffBranchId === 'all';
+    const b = isGeneralAdminScope
+      ? undefined
+      : branches.find((item) => item.id === staffBranchId) || branches[0];
+    const targetBranchId = isGeneralAdminScope
+      ? 'all'
+      : b
+      ? b.id
+      : editingStaff?.branchId || 'br-mabarzi-main';
+    const targetBranchName = isGeneralAdminScope
+      ? 'عام لجميع الفروع'
+      : b
+      ? b.name
+      : editingStaff?.branchName || 'المركز الرئيسي - شارع الزبيري';
+
+    const resolvedTill =
+      !isGeneralAdminScope && staffCashTillId
+        ? cashTills.find((t) => t.id === staffCashTillId && t.branchId === targetBranchId)
+        : undefined;
+    const resolvedGroup =
+      !isGeneralAdminScope && staffCustomerGroupId
+        ? customerGroups.find(
+            (g) => g.id === staffCustomerGroupId && (g.branchId === targetBranchId || g.branchId === 'all' || !g.branchId)
+          )
+        : undefined;
+
+    const finalRole: UserRole = isGeneralAdminScope ? 'admin' : staffRole;
+    const finalRoleLabel = isGeneralAdminScope
+      ? staffGeneralAdminRole.trim() || staffRoleLabel.trim() || 'طاقم إداري عام'
+      : staffRoleLabel;
 
     if (editingStaff && onUpdateStaff) {
       const updatedStaff: StaffMember = {
         ...editingStaff,
         name: staffName.trim(),
-        role: staffRole,
-        roleLabel: staffRoleLabel,
-        profession: staffProfession.trim() || staffRoleLabel,
+        role: finalRole,
+        roleLabel: finalRoleLabel,
+        profession: staffProfession.trim() || finalRoleLabel,
         hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
         branchId: targetBranchId,
-        branchName: b ? b.name : editingStaff.branchName,
+        branchName: targetBranchName,
+        staffScope: isGeneralAdminScope ? 'general_admin' : 'branch',
+        generalAdminRole: isGeneralAdminScope ? finalRoleLabel : undefined,
         phone: staffPhone.trim(),
         salaryYER: staffSalary,
         baseSalaryYER: staffSalary,
-        commissionPercentage: staffCommissionPercentage,
+        commissionPercentage: isGeneralAdminScope ? 0 : staffCommissionPercentage,
         shift: staffShift,
         workingHours: staffHours,
         maxAdvanceLimitYER: staffAdvanceLimit,
@@ -1067,22 +1110,25 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         active: staffActive
       };
       onUpdateStaff(updatedStaff);
-      setEditingStaff(updatedStaff);
-      onShowToast(`تم تحديث بيانات الموظف: ${staffName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingStaff(null);
+      setShowStaffModal(false);
+      onShowToast(`تم حفظ وتحديث بيانات الموظف: ${staffName} بنجاح`, 'success');
     } else if (onAddStaff) {
       const newStaff: StaffMember = {
         id: `staff-${Date.now()}`,
         name: staffName.trim(),
-        role: staffRole,
-        roleLabel: staffRoleLabel,
-        profession: staffProfession.trim() || staffRoleLabel,
+        role: finalRole,
+        roleLabel: finalRoleLabel,
+        profession: staffProfession.trim() || finalRoleLabel,
         hireDate: staffHireDate || new Date().toISOString().slice(0, 10),
         branchId: targetBranchId,
-        branchName: b ? b.name : 'المركز الرئيسي - شارع الزبيري',
+        branchName: targetBranchName,
+        staffScope: isGeneralAdminScope ? 'general_admin' : 'branch',
+        generalAdminRole: isGeneralAdminScope ? finalRoleLabel : undefined,
         phone: staffPhone.trim() || '770000000',
         salaryYER: staffSalary,
         baseSalaryYER: staffSalary,
-        commissionPercentage: staffCommissionPercentage,
+        commissionPercentage: isGeneralAdminScope ? 0 : staffCommissionPercentage,
         shift: staffShift,
         workingHours: staffHours,
         maxAdvanceLimitYER: staffAdvanceLimit,
@@ -1097,7 +1143,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setStaffPhone('');
       setStaffCashTillId('');
       setStaffCustomerGroupId('');
-      onShowToast(`تم تسجيل الموظف الجديد: ${newStaff.name} — يمكنك إضافة موظف آخر أو الإغلاق بزر ×`, 'success');
+      setStaffScope('branch');
+      setShowStaffModal(false);
+      onShowToast(`تم حفظ وتسجيل الموظف الجديد: ${newStaff.name} بنجاح`, 'success');
     }
   };
 
@@ -1116,8 +1164,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         notes: supNotes.trim()
       };
       onUpdateSupplier(updatedSupplier);
-      setEditingSupplier(updatedSupplier);
-      onShowToast(`تم تحديث بيانات المورد: ${updatedSupplier.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingSupplier(null);
+      setShowSupplierModal(false);
+      onShowToast(`تم حفظ وتحديث بيانات المورد: ${updatedSupplier.name} بنجاح`, 'success');
     } else if (onAddSupplier) {
       const newSup: SupplierItem = {
         id: `sup-${Date.now()}`,
@@ -1134,7 +1183,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setSupCompany('');
       setSupPhone('');
       setSupNotes('');
-      onShowToast(`تمت إضافة المورد الجديد: ${newSup.name} — يمكنك إضافة مورد آخر أو الإغلاق بزر ×`, 'success');
+      setShowSupplierModal(false);
+      onShowToast(`تم حفظ وإضافة المورد الجديد: ${newSup.name} بنجاح`, 'success');
     }
   };
 
@@ -1149,8 +1199,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         description: expCatDesc.trim()
       };
       onUpdateExpenseCategory(updatedCat);
-      setEditingExpCat(updatedCat);
-      onShowToast(`تم تحديث بند المصروف: ${expCatName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingExpCat(null);
+      setShowExpCatModal(false);
+      onShowToast(`تم حفظ وتحديث بند المصروف: ${expCatName} بنجاح`, 'success');
     } else if (onAddExpenseCategory) {
       const newCat: ExpenseCategoryItem = {
         id: `exp-cat-${Date.now()}`,
@@ -1160,7 +1211,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onAddExpenseCategory(newCat);
       setExpCatName('');
       setExpCatDesc('');
-      onShowToast(`تمت إضافة بند المصروف الجديد: ${newCat.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
+      setShowExpCatModal(false);
+      onShowToast(`تم حفظ وإضافة بند المصروف الجديد: ${newCat.name} بنجاح`, 'success');
     }
   };
 
@@ -1186,8 +1238,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         insuranceCompanyName: insComp?.name
       };
       onUpdateCustomerGroup(updatedGroup);
-      setEditingCustomerGroup(updatedGroup);
-      onShowToast(`تم تحديث فئة العملاء: ${groupName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingCustomerGroup(null);
+      setShowCustomerGroupModal(false);
+      onShowToast(`تم حفظ وتحديث فئة العملاء: ${groupName} بنجاح`, 'success');
     } else if (onAddCustomerGroup) {
       const newG: CustomerGroupItem = {
         id: `grp-${Date.now()}`,
@@ -1207,7 +1260,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setGroupBranchId('all');
       setGroupIsInsurance(false);
       setGroupInsuranceCompanyId('');
-      onShowToast(`تمت إضافة فئة العملاء الجديدة: ${newG.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
+      setShowCustomerGroupModal(false);
+      onShowToast(`تم حفظ وإضافة فئة العملاء الجديدة: ${newG.name} بنجاح`, 'success');
     }
   };
 
@@ -1226,8 +1280,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         contactPerson: insCompContact.trim() || undefined
       };
       onUpdateInsuranceCompany(updatedComp);
-      setEditingInsCompany(updatedComp);
-      onShowToast(`تم تحديث شركة التأمين: ${insCompName} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+      setEditingInsCompany(null);
+      setShowInsCompanyModal(false);
+      onShowToast(`تم حفظ وتحديث شركة التأمين: ${insCompName} بنجاح`, 'success');
     } else if (onAddInsuranceCompany) {
       const created: InsuranceCompanyItem = {
         id: `ins-${Date.now()}`,
@@ -1247,7 +1302,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setInsCompCopay(20);
       setInsCompPhone('');
       setInsCompContact('');
-      onShowToast(`تمت إضافة شركة التأمين: ${created.name} — يمكنك الإضافة أو الإغلاق بزر ×`, 'success');
+      setShowInsCompanyModal(false);
+      onShowToast(`تم حفظ وإضافة شركة التأمين: ${created.name} بنجاح`, 'success');
     }
   };
 
@@ -1354,33 +1410,6 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       </div>
 
       <div ref={subContentRef} className="scroll-mt-20">
-      {pendingSubTabSwitch && (
-        <div className="mb-4 bg-amber-950/90 border border-amber-500/50 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs shadow-lg">
-          <span className="font-bold text-amber-200">
-            ⚠️ يوجد تعديلات غير محفوظة في هذا القسم. هل تريد تجاهلها قبل {pendingSubTabSwitch.label}؟
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPendingSubTabSwitch(null)}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-            >
-              ↩️ البقاء للحفظ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const act = pendingSubTabSwitch.action;
-                setPendingSubTabSwitch(null);
-                act();
-              }}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-            >
-              🗑️ تجاهل والمتابعة
-            </button>
-          </div>
-        </div>
-      )}
       {/* ========================================================= */}
       {/* 1. ROLES & CENTER INFO TAB                                */}
       {/* ========================================================= */}
@@ -1422,15 +1451,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     onClick={() => {
                       if (r.role === currentUserRole) return;
                       if (hasUnsavedSettingsChanges) {
-                        setPendingSubTabSwitch({
-                          label: `تبديل الصلاحية إلى ${r.name}`,
-                          action: () => {
-                            resetUnsavedDraftsForCurrentSubTab();
-                            onChangeUserRole(r.role);
-                            onShowToast(`تم تبديل الصلاحية النشطة إلى: ${r.name}`, 'info');
-                          }
-                        });
-                        return;
+                        commitSubTabChanges(activeSubTab);
                       }
                       onChangeUserRole(r.role);
                       onShowToast(`تم تبديل الصلاحية النشطة إلى: ${r.name}`, 'info');
@@ -1668,20 +1689,20 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">هاتف الاتصال:</label>
-                  <input
-                    type="text"
+                  <PhoneContactInput
                     value={centerPhone}
-                    onChange={(e) => setCenterPhone(e.target.value)}
+                    onChange={setCenterPhone}
+                    onToast={onShowToast}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                   />
                 </div>
 
                 <div>
                   <label className="block text-slate-300 font-semibold mb-1">رقم الواتساب الرسمي:</label>
-                  <input
-                    type="text"
+                  <PhoneContactInput
                     value={centerWhatsapp}
-                    onChange={(e) => setCenterWhatsapp(e.target.value)}
+                    onChange={setCenterWhatsapp}
+                    onToast={onShowToast}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                   />
                 </div>
@@ -2734,6 +2755,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setStaffCommissionPercentage(5);
                     setStaffRole('sales');
                     setStaffRoleLabel('مسؤول مبيعات وكاشير');
+                    setStaffScope('branch');
+                    setStaffGeneralAdminRole('المدير العام');
                     setStaffBranchId(firstBr?.id || 'br-mabarzi-main');
                     setStaffPhone('');
                     setStaffSalary(180000);
@@ -2776,22 +2799,29 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {staff
-                .filter((s) => selectedSettingsBranchId === 'all' || s.branchId === selectedSettingsBranchId)
+                .filter(
+                  (s) =>
+                    selectedSettingsBranchId === 'all' ||
+                    s.branchId === selectedSettingsBranchId ||
+                    s.branchId === 'all' ||
+                    s.staffScope === 'general_admin'
+                )
                 .map((s) => {
+                const isGenAdmin = s.staffScope === 'general_admin' || s.branchId === 'all';
                 const savedActive = s.active !== false;
                 const isStaffActive =
                   s.id in draftStaffActiveMap ? draftStaffActiveMap[s.id] : savedActive;
                 const hasStatusDraft = s.id in draftStaffActiveMap && draftStaffActiveMap[s.id] !== savedActive;
                 const staffPinVal = String(s.pin || '2026').trim();
                 const isRevealed = Boolean(revealedStaffPins[s.id]);
-                const branchObj = branches.find((b) => b.id === s.branchId);
-                const disbTillObj = s.assignedCashTillId
+                const branchObj = isGenAdmin ? undefined : branches.find((b) => b.id === s.branchId);
+                const disbTillObj = !isGenAdmin && s.assignedCashTillId
                   ? cashTills.find((t) => t.id === s.assignedCashTillId)
                   : undefined;
                 const fullLoginMessage = [
                   `مرحباً ${s.name}،`,
                   `بيانات دخولك إلى نظام (${center.name}):`,
-                  `• الفرع: ${branchObj?.name || s.branchName}`,
+                  `• النطاق: ${isGenAdmin ? 'الطاقم الإداري - عام لجميع الفروع' : branchObj?.name || s.branchName}`,
                   disbTillObj ? `• صندوق الصرف (نثريات فقط): ${disbTillObj.name}` : null,
                   `• رمز الدخول (PIN): ${staffPinVal}`
                 ]
@@ -2810,7 +2840,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h4 className="font-bold text-white text-sm truncate">{s.name}</h4>
-                        <p className="text-[11px] text-sky-400 font-semibold truncate">{s.roleLabel}</p>
+                        <p className="text-[11px] text-sky-400 font-semibold truncate">
+                          {isGenAdmin ? `🌐 ${s.generalAdminRole || s.roleLabel}` : s.roleLabel}
+                        </p>
                       </div>
                       <span
                         className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
@@ -2825,15 +2857,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
                     <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800/80 space-y-1 text-xs">
                       <div className="flex justify-between">
-                        <span className="text-slate-400">الفرع:</span>
-                        <span className="text-slate-200 font-semibold">{branchObj?.name || s.branchName}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">صندوق الصرف (نثريات فقط):</span>
-                        <span className={disbTillObj ? 'text-amber-300 font-semibold' : 'text-slate-500'}>
-                          {disbTillObj?.name || 'اختياري (غير مرتبط)'}
+                        <span className="text-slate-400">النطاق / الفرع:</span>
+                        <span className={`font-semibold ${isGenAdmin ? 'text-amber-300' : 'text-slate-200'}`}>
+                          {isGenAdmin ? '🌐 عام لجميع الفروع' : branchObj?.name || s.branchName}
                         </span>
                       </div>
+                      {!isGenAdmin && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">صندوق الصرف (نثريات فقط):</span>
+                          <span className={disbTillObj ? 'text-amber-300 font-semibold' : 'text-slate-500'}>
+                            {disbTillObj?.name || 'اختياري (غير مرتبط)'}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between">
                         <span className="text-slate-400">الراتب الأساسي / العمولة:</span>
                         <span className="font-mono font-bold text-emerald-400">
@@ -2928,7 +2964,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             setStaffCommissionPercentage(s.commissionPercentage ?? 0);
                             setStaffRole(s.role);
                             setStaffRoleLabel(s.roleLabel);
-                            setStaffBranchId(s.branchId);
+                            const genAdmin = s.staffScope === 'general_admin' || s.branchId === 'all';
+                            setStaffScope(genAdmin ? 'general_admin' : 'branch');
+                            setStaffGeneralAdminRole(s.generalAdminRole || s.roleLabel || 'المدير العام');
+                            setStaffBranchId(genAdmin ? 'all' : s.branchId);
                             setStaffPhone(s.phone);
                             setStaffSalary(s.baseSalaryYER ?? s.salaryYER);
                             setStaffShift(s.shift);
@@ -4028,10 +4067,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </div>
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">هاتف الفرع:</label>
-                <input
-                  type="text"
+                <PhoneContactInput
                   value={branchPhone}
-                  onChange={(e) => setBranchPhone(e.target.value)}
+                  onChange={setBranchPhone}
+                  onToast={onShowToast}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
@@ -4173,7 +4212,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     >
                       {staff.map((st) => (
                         <option key={st.id} value={st.id}>
-                          {st.name} ({st.roleLabel} - {st.branchName})
+                          {st.name}
                         </option>
                       ))}
                     </select>
@@ -4192,10 +4231,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       </div>
                       <div>
                         <label className="block text-slate-400 mb-1">رقم الهاتف</label>
-                        <input
-                          type="text"
+                        <PhoneContactInput
                           value={linkManagerNewPhone}
-                          onChange={(e) => setLinkManagerNewPhone(e.target.value)}
+                          onChange={setLinkManagerNewPhone}
+                          onSelectContact={(c) => {
+                            if (c.name && !linkManagerNewName.trim()) setLinkManagerNewName(c.name);
+                          }}
+                          onToast={onShowToast}
                           placeholder="770000000"
                           className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono"
                         />
@@ -4654,111 +4696,205 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">نوع الصلاحية:</label>
-                  <select
-                    value={staffRole === 'admin' ? 'admin' : 'sales'}
-                    onChange={(e) => {
-                      const r = (e.target.value === 'admin' ? 'admin' : 'sales') as UserRole;
-                      setStaffRole(r);
-                      if (r === 'sales') setStaffRoleLabel('موظف المبيعات');
-                      if (r === 'admin') setStaffRoleLabel('المدير / المحاسب');
-                    }}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
-                  >
-                    <option value="sales">موظف المبيعات</option>
-                    <option value="admin">المدير / المحاسب</option>
-                  </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">المسمى الوظيفي:</label>
-                <input
-                  type="text"
-                  value={staffRoleLabel}
-                  onChange={(e) => setStaffRoleLabel(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">الفرع (نقل / تعيين):</label>
-                <select
-                  value={staffBranchId}
-                  onChange={(e) => {
-                    const nextBrId = e.target.value;
-                    setStaffBranchId(nextBrId);
+            {/* Scope Toggle: Branch Staff vs General Admin Staff (All Branches) */}
+            <div className="p-2.5 rounded-2xl bg-slate-950/90 border border-sky-500/30 space-y-2">
+              <label className="block text-sky-300 font-bold">نطاق العمل الإداري والفروع:</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffScope('branch');
+                    if (staffBranchId === 'all') {
+                      setStaffBranchId(branches[0]?.id || 'br-mabarzi-main');
+                    }
+                  }}
+                  className={`py-2 px-3 rounded-xl border font-bold text-xs cursor-pointer transition ${
+                    staffScope === 'branch'
+                      ? 'bg-sky-600/25 border-sky-400 text-sky-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  🏢 موظف تابع لفرع محدد
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffScope('general_admin');
+                    setStaffRole('admin');
+                    setStaffBranchId('all');
                     setStaffCashTillId('');
                     setStaffCustomerGroupId('');
+                    setStaffRoleLabel(staffGeneralAdminRole || 'المدير العام');
                   }}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                  className={`py-2 px-3 rounded-xl border font-bold text-xs cursor-pointer transition ${
+                    staffScope === 'general_admin'
+                      ? 'bg-amber-600/25 border-amber-400 text-amber-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
                 >
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">الهاتف:</label>
-                <input
-                  type="text"
-                  value={staffPhone}
-                  onChange={(e) => setStaffPhone(e.target.value)}
-                  placeholder="770000000"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
-                />
+                  🌐 الطاقم الإداري - عام لجميع الفروع
+                </button>
               </div>
             </div>
 
-            {/* Optional Disbursement-Only Cash Till & Optional Customer Group */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <label className="block text-amber-300 font-semibold mb-1">
-                  💸 صندوق الصرف فقط — نثريات وسلف (اختياري):
-                </label>
-                <select
-                  value={staffCashTillId}
-                  onChange={(e) => setStaffCashTillId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-                >
-                  <option value="">— بدون ربط بصندوق صرف (اختياري) —</option>
-                  {cashTills
-                    .filter((t) => t.branchId === staffBranchId)
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} (للصرف فقط)
-                      </option>
-                    ))}
-                </select>
-                <p className="text-[10px] text-slate-500 mt-0.5">يُستخدم لصرف النثريات والسلف فقط عند اختياره</p>
+            {staffScope === 'general_admin' ? (
+              <div className="p-3 rounded-2xl bg-amber-950/20 border border-amber-500/35 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-amber-300 font-bold mb-1">الصفة الإدارية العامة:</label>
+                    <select
+                      value={staffGeneralAdminRole}
+                      onChange={(e) => {
+                        setStaffGeneralAdminRole(e.target.value);
+                        setStaffRoleLabel(e.target.value);
+                        setStaffProfession(e.target.value);
+                      }}
+                      className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-2.5 py-2 text-white font-bold cursor-pointer"
+                    >
+                      <option value="المدير العام">المدير العام</option>
+                      <option value="المحاسب العام">المحاسب العام</option>
+                      <option value="أمين المخازن">أمين المخازن</option>
+                      <option value="مشرف المعمل والطلبيات">مشرف المعمل والطلبيات</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">الهاتف:</label>
+                    <PhoneContactInput
+                      value={staffPhone}
+                      onChange={setStaffPhone}
+                      onSelectContact={(c) => {
+                        if (c.name && !staffName.trim()) setStaffName(c.name);
+                      }}
+                      onToast={onShowToast}
+                      placeholder="770000000"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-amber-200/90">
+                  🌐 طاقم إداري عام يعمل على مستوى جميع الفروع دون إلزام بالارتباط بفرع أو صندوق أو مجموعة عملاء محددة.
+                </p>
               </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">نوع الصلاحية:</label>
+                    <select
+                      value={staffRole === 'admin' ? 'admin' : 'sales'}
+                      onChange={(e) => {
+                        const r = (e.target.value === 'admin' ? 'admin' : 'sales') as UserRole;
+                        setStaffRole(r);
+                        if (r === 'sales') setStaffRoleLabel('موظف المبيعات');
+                        if (r === 'admin') setStaffRoleLabel('المدير / المحاسب');
+                      }}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
+                    >
+                      <option value="sales">موظف المبيعات</option>
+                      <option value="admin">المدير / المحاسب</option>
+                    </select>
+                  </div>
 
-              <div>
-                <label className="block text-slate-300 font-semibold mb-1">
-                  👥 مجموعة العملاء المخصصة (اختياري):
-                </label>
-                <select
-                  value={staffCustomerGroupId}
-                  onChange={(e) => setStaffCustomerGroupId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
-                >
-                  <option value="">— بدون تخصيص مجموعة (اختياري) —</option>
-                  {customerGroups
-                    .filter((g) => g.branchId === staffBranchId || g.branchId === 'all' || !g.branchId)
-                    .map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">المسمى الوظيفي:</label>
+                    <input
+                      type="text"
+                      value={staffRoleLabel}
+                      onChange={(e) => setStaffRoleLabel(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">الفرع (نقل / تعيين):</label>
+                    <select
+                      value={staffBranchId}
+                      onChange={(e) => {
+                        const nextBrId = e.target.value;
+                        if (nextBrId === 'all') {
+                          setStaffScope('general_admin');
+                          setStaffRole('admin');
+                          setStaffBranchId('all');
+                          setStaffCashTillId('');
+                          setStaffCustomerGroupId('');
+                        } else {
+                          setStaffBranchId(nextBrId);
+                          setStaffCashTillId('');
+                          setStaffCustomerGroupId('');
+                        }
+                      }}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                    >
+                      <option value="all">الطاقم الإداري - عام لجميع الفروع</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">الهاتف:</label>
+                    <PhoneContactInput
+                      value={staffPhone}
+                      onChange={setStaffPhone}
+                      onSelectContact={(c) => {
+                        if (c.name && !staffName.trim()) setStaffName(c.name);
+                      }}
+                      onToast={onShowToast}
+                      placeholder="770000000"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Disbursement-Only Cash Till & Optional Customer Group */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-amber-300 font-semibold mb-1">
+                      💸 صندوق الصرف فقط — نثريات وسلف (اختياري):
+                    </label>
+                    <select
+                      value={staffCashTillId}
+                      onChange={(e) => setStaffCashTillId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                    >
+                      <option value="">بدون ربط بصندوق</option>
+                      {cashTills
+                        .filter((t) => t.branchId === staffBranchId)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 font-semibold mb-1">
+                      👥 مجموعة العملاء المخصصة (اختياري):
+                    </label>
+                    <select
+                      value={staffCustomerGroupId}
+                      onChange={(e) => setStaffCustomerGroupId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
+                    >
+                      <option value="">بدون تخصيص مجموعة</option>
+                      {customerGroups
+                        .filter((g) => g.branchId === staffBranchId || g.branchId === 'all' || !g.branchId)
+                        .map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-2xl bg-slate-950/90 border border-slate-800">
               <div>
@@ -4953,10 +5089,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">هاتف التواصل:</label>
-                <input
-                  type="text"
+                <PhoneContactInput
                   value={supPhone}
-                  onChange={(e) => setSupPhone(e.target.value)}
+                  onChange={setSupPhone}
+                  onSelectContact={(c) => {
+                    if (c.name && !supName.trim()) setSupName(c.name);
+                  }}
+                  onToast={onShowToast}
                   placeholder="771122334"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white font-mono"
                 />
@@ -5070,7 +5209,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               >
                 {cashTills.map((t) => (
                   <option key={t.id} value={t.name}>
-                    {t.name} (رصيد دفتري: {t.currentBalanceYER.toLocaleString()} ر.ي)
+                    {t.name}
                   </option>
                 ))}
               </select>
@@ -5208,7 +5347,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     <option value="">-- اختيار شركة التأمين تلقائياً أو يدوياً --</option>
                     {insuranceCompanies.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} ({c.code})
+                        {c.name}
                       </option>
                     ))}
                   </select>
@@ -5316,10 +5455,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">هاتف المطالبات:</label>
-                <input
-                  type="text"
+                <PhoneContactInput
                   value={insCompPhone}
-                  onChange={(e) => setInsCompPhone(e.target.value)}
+                  onChange={setInsCompPhone}
+                  onSelectContact={(c) => {
+                    if (c.name && !insCompContact.trim()) setInsCompContact(c.name);
+                  }}
+                  onToast={onShowToast}
                   placeholder="01-440000"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
                 />

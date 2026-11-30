@@ -1417,21 +1417,32 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     orderNumber: 'LAB-2026-101',
     patientName: 'يحيى صالح الحيمي',
     patientPhone: '770375650',
+    requestedFor: 'يحيى صالح الحيمي (عميل VIP)',
+    customerGroupName: 'عملاء المركز الرئيسي',
     orderDate: '2026-11-01',
-    expectedDeliveryDate: '2026-11-04', // Overdue by 1 day! (تنبيه تأخير)
-    labName: 'معمل رخيصة الرقمي للعدسات - صنعاء',
+    expectedDeliveryDate: '2026-11-04',
+    labName: 'مختبر ومعمل صنعاء الرقمي للعدسات الطبية',
+    supplierId: 'sup-02',
+    supplierPhone: '773344556',
+    departmentApproval: 'إدارة البصريات',
+    approvedBy: 'معتمد من الإدارة المختصة',
+    isApproved: true,
     lensType: 'عدسات ألمانية بروجرسيف Progressive متدرجة مضغوطة 1.67 Blue-Cut',
     refractionDetails: {
-      rightEyeSphere: '+1.75',
-      rightEyeCylinder: '-1.50',
-      rightEyeAxis: '85°',
-      leftEyeSphere: '+2.00',
-      leftEyeCylinder: '-1.25',
-      leftEyeAxis: '95°',
-      pd: '63mm',
+      rightEyeSphere: '-2.25',
+      rightEyeCylinder: '-0.75',
+      rightEyeAxis: '90',
+      rightEyeAdd: '+2.00',
+      leftEyeSphere: '-2.50',
+      leftEyeCylinder: '-0.50',
+      leftEyeAxis: '85',
+      leftEyeAdd: '+2.00',
+      pd: '64',
       addition: '+2.00'
     },
     frameDetails: 'إطار المريض الشخصي - تيتانيوم أسود',
+    priceSAR: 300,
+    costSAR: 170,
     costYER: 24000,
     priceYER: 42000,
     paidYER: 30000,
@@ -1440,7 +1451,25 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     isUrgent: true,
     branchId: 'br-mabarzi-main',
     branchName: 'المركز الرئيسي - شارع الزبيري',
-    notes: 'عدسات خاصة تصنيع ديجيتال فري فورم تتطلب دقة متناهية في محور الانكسار',
+    notes: 'تصنيع ديجيتال فري فورم حسب فرع الزبيري',
+    supplierChatMessages: [
+      {
+        id: 'chat-101-1',
+        senderName: 'إدارة فرع الزبيري',
+        senderRole: 'branch',
+        text: 'تم رفع طلبية العدسات المتدرجة مع القياسات كاملة للاعتماد والتوجيه للمعمل.',
+        statusTag: 'مرسلة للمعمل الخارجي',
+        createdAt: '2026-11-01 10:35'
+      },
+      {
+        id: 'chat-101-2',
+        senderName: 'إدارة البصريات',
+        senderRole: 'admin',
+        text: 'تم الاعتماد وإرسال الطلبية إلى مختبر ومعمل صنعاء الرقمي — بانتظار تأكيد البدء.',
+        statusTag: 'قيد التصنيع والقص بالمعمل',
+        createdAt: '2026-11-01 11:15'
+      }
+    ],
     createdAt: '2026-11-01 10:30'
   },
   {
@@ -1448,20 +1477,20 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     orderNumber: 'LAB-2026-102',
     patientName: 'أروى نبيل الشامي',
     patientPhone: '771234567',
+    requestedFor: 'أروى نبيل الشامي',
+    customerGroupName: 'عملاء المركز الرئيسي',
     orderDate: '2026-11-03',
-    expectedDeliveryDate: '2026-11-06', // Tomorrow! (اقتراب موعد التسليم)
-    labName: 'معمل الدولية للبصريات والعدسات التخصصية',
-    lensType: 'عدسات فوتوكروميك أوتوماتيك رمادي + بلوكات عالية الصفاء',
-    refractionDetails: {
-      rightEyeSphere: '-3.50',
-      rightEyeCylinder: '-2.00',
-      rightEyeAxis: '15°',
-      leftEyeSphere: '-3.75',
-      leftEyeCylinder: '-1.75',
-      leftEyeAxis: '170°',
-      pd: '61mm'
-    },
-    frameDetails: 'إطار Ray-Ban طبي أسود غير لامع',
+    expectedDeliveryDate: '2026-11-06',
+    labName: 'مؤسسة السلام للمعدات الطبية والسمعيات',
+    supplierId: 'sup-01',
+    supplierPhone: '771122334',
+    departmentApproval: 'إدارة السمعيات',
+    approvedBy: 'معتمد من الإدارة المختصة',
+    isApproved: true,
+    lensType: 'قالب سماعة أذن مخصص ITE + برمجة ترددات',
+    frameDetails: 'قالب طبي مخصص',
+    priceSAR: 200,
+    costSAR: 110,
     costYER: 15000,
     priceYER: 28000,
     paidYER: 28000,
@@ -1470,7 +1499,17 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     isUrgent: false,
     branchId: 'br-mabarzi-main',
     branchName: 'المركز الرئيسي - شارع الزبيري',
-    notes: 'اجتازت فحص الجودة ومطابقة المقياس بنجاح، جاري التركيب بالورشة',
+    notes: 'جاهز للتركيب والتجربة بالفرع',
+    supplierChatMessages: [
+      {
+        id: 'chat-102-1',
+        senderName: 'قسم السمعيات',
+        senderRole: 'admin',
+        text: 'تم استلام القالب من المورد وفحص الجودة بنجاح.',
+        statusTag: 'وصلت من المعمل وفحص الجودة',
+        createdAt: '2026-11-05 16:20'
+      }
+    ],
     createdAt: '2026-11-03 14:15'
   },
   {
@@ -1478,20 +1517,31 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     orderNumber: 'LAB-2026-103',
     patientName: 'المهندس وليد الارياني',
     patientPhone: '778901234',
+    requestedFor: 'المهندس وليد الارياني (طلب فرع حدة)',
+    customerGroupName: 'عملاء فرع حدة',
     orderDate: '2026-11-04',
     expectedDeliveryDate: '2026-11-08',
-    labName: 'معمل الرازي للعدسات الرقمية',
+    labName: 'مختبر ومعمل صنعاء الرقمي للعدسات الطبية',
+    supplierId: 'sup-02',
+    supplierPhone: '773344556',
+    departmentApproval: 'إدارة البصريات',
+    approvedBy: 'بانتظار الاعتماد الإداري',
+    isApproved: false,
     lensType: 'عدسات طبية مضغوطة عالية الرقة 1.74 فائقة الوضوح',
     refractionDetails: {
       rightEyeSphere: '-6.50',
-      rightEyeCylinder: '-1.00',
-      rightEyeAxis: '90°',
-      leftEyeSphere: '-7.00',
-      leftEyeCylinder: '-0.75',
-      leftEyeAxis: '85°',
-      pd: '65mm'
+      rightEyeCylinder: '-1.50',
+      rightEyeAxis: '175',
+      rightEyeAdd: '',
+      leftEyeSphere: '-6.00',
+      leftEyeCylinder: '-1.25',
+      leftEyeAxis: '10',
+      leftEyeAdd: '',
+      pd: '66'
     },
     frameDetails: 'إطار Silhouette بدون إطار Rimless',
+    priceSAR: 390,
+    costSAR: 210,
     costYER: 29000,
     priceYER: 55000,
     paidYER: 35000,
@@ -1500,7 +1550,17 @@ export const INITIAL_LAB_ORDERS: ExternalLabOrder[] = [
     isUrgent: false,
     branchId: 'br-mabarzi-hadda',
     branchName: 'فرع حدة',
-    notes: 'درجة نظر عالية جداً تتطلب قص دقيق بدون أطر وتخريم ليزري',
+    notes: 'درجة نظر عالية تتطلب قص دقيق',
+    supplierChatMessages: [
+      {
+        id: 'chat-103-1',
+        senderName: 'ماجد الذماري - فرع حدة',
+        senderRole: 'branch',
+        text: 'مرفق طلبية العدسات المضغوطة 1.74 من فرع حدة للاعتماد من الإدارة المختصة.',
+        statusTag: 'مرسلة للمعمل الخارجي',
+        createdAt: '2026-11-04 17:05'
+      }
+    ],
     createdAt: '2026-11-04 17:00'
   }
 ];

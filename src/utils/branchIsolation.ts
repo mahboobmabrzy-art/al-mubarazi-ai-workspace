@@ -205,7 +205,12 @@ export function authenticateStaffByPhoneAndPin(
       };
     }
 
-    if (normalizedRole === 'admin') {
+    const isGeneralAdmin =
+      normalizedRole === 'admin' ||
+      member.staffScope === 'general_admin' ||
+      member.branchId === 'all';
+
+    if (isGeneralAdmin) {
       return {
         ok: true,
         session: {
@@ -214,7 +219,9 @@ export function authenticateStaffByPhoneAndPin(
           name: member.name,
           role: 'admin',
           branchId: 'all',
-          branchName: 'كافة الفروع والإدارات',
+          branchName: member.generalAdminRole
+            ? `عام لجميع الفروع (${member.generalAdminRole})`
+            : 'كافة الفروع والإدارات',
           permissions: member.permissions,
           token: `staff-admin-${Date.now()}`,
           loginTime: new Date().toISOString()
@@ -665,31 +672,37 @@ export function validateAndSyncStaffSession(
       return { status: 'revoked', reason: REVOCATION_ALERT_MESSAGE };
     }
 
-    const nextRole = matchedStaff.role === 'admin' ? ('admin' as const) : ('sales' as const);
-    const targetBranch = branches.find((b) => b.id === matchedStaff.branchId) || branches[0];
-    const nextBranchId = nextRole === 'admin' ? 'all' : (targetBranch?.id || matchedStaff.branchId || session.branchId);
-    const nextBranchName =
-      nextRole === 'admin'
-        ? 'كافة الفروع والإدارات'
-        : (targetBranch?.name || matchedStaff.branchName || session.branchName);
+    const isGeneralAdmin =
+      matchedStaff.role === 'admin' ||
+      matchedStaff.staffScope === 'general_admin' ||
+      matchedStaff.branchId === 'all';
+    const nextRole = isGeneralAdmin ? ('admin' as const) : ('sales' as const);
+    const targetBranch = isGeneralAdmin
+      ? undefined
+      : branches.find((b) => b.id === matchedStaff.branchId) || branches[0];
+    const nextBranchId = isGeneralAdmin
+      ? 'all'
+      : targetBranch?.id || matchedStaff.branchId || session.branchId;
+    const nextBranchName = isGeneralAdmin
+      ? matchedStaff.generalAdminRole
+        ? `عام لجميع الفروع (${matchedStaff.generalAdminRole})`
+        : 'كافة الفروع والإدارات'
+      : targetBranch?.name || matchedStaff.branchName || session.branchName;
 
-    const resolvedTill =
-      nextRole === 'admin'
-        ? undefined
-        : resolveBranchCashTill(nextBranchId, branches, cashTills, matchedStaff.assignedCashTillId);
+    const resolvedTill = isGeneralAdmin
+      ? undefined
+      : resolveBranchCashTill(nextBranchId, branches, cashTills, matchedStaff.assignedCashTillId);
     const nextTillId = resolvedTill?.id || '';
 
-    const branchGroups =
-      nextRole === 'admin'
-        ? []
-        : resolveBranchCustomerGroups(nextBranchId, branches, customerGroups, true, matchedStaff.assignedCustomerGroupId);
-    const resolvedGroupId =
-      nextRole === 'admin'
-        ? ''
-        : branchGroups.find((g) => g.id === matchedStaff.assignedCustomerGroupId)?.id ||
-          branchGroups.find((g) => g.id === targetBranch?.customerGroupId)?.id ||
-          branchGroups[0]?.id ||
-          '';
+    const branchGroups = isGeneralAdmin
+      ? []
+      : resolveBranchCustomerGroups(nextBranchId, branches, customerGroups, true, matchedStaff.assignedCustomerGroupId);
+    const resolvedGroupId = isGeneralAdmin
+      ? ''
+      : branchGroups.find((g) => g.id === matchedStaff.assignedCustomerGroupId)?.id ||
+        branchGroups.find((g) => g.id === targetBranch?.customerGroupId)?.id ||
+        branchGroups[0]?.id ||
+        '';
 
     const permsChanged =
       JSON.stringify(session.permissions || null) !== JSON.stringify(matchedStaff.permissions || null);

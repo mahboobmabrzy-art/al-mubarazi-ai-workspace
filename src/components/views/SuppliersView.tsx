@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Truck,
   Plus,
@@ -13,8 +13,6 @@ import {
   CreditCard,
   Printer,
   PackageCheck,
-  Calendar,
-  AlertCircle,
   Edit2
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
@@ -22,6 +20,7 @@ import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { DocumentCaptureField } from '../ui/DocumentCaptureField';
+import { SupplierOrderChatModal } from '../modals/SupplierOrderChatModal';
 import {
   SupplierItem,
   SupplyInvoice,
@@ -37,7 +36,9 @@ import {
   PurchaseReferenceItem,
   DocumentArchiveRecord,
   LensPurchaseRow,
-  OpticalCatalogSettings
+  OpticalCatalogSettings,
+  CustomerGroupItem,
+  CurrencyConfig
 } from '../../types';
 import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
@@ -60,6 +61,7 @@ interface SuppliersViewProps {
   purchaseReferenceItems?: PurchaseReferenceItem[];
   center: CenterInfo;
   currentUserRole: UserRole;
+  currentUserName?: string;
   onAddSupplier?: (sup: SupplierItem) => void;
   onDeleteSupplier?: (id: string) => void;
   onRecordSupplierPayment: (id: string, amount: number) => void;
@@ -75,7 +77,10 @@ interface SuppliersViewProps {
   onNavigateToSettings?: () => void;
   activeBranchName?: string;
   opticalCatalog?: OpticalCatalogSettings;
+  customerGroups?: CustomerGroupItem[];
+  currencies?: CurrencyConfig[];
   onDirtyChange?: (isDirty: boolean) => void;
+  onRegisterQuickSave?: (handler: (() => void) | null) => void;
 }
 
 export const SuppliersView: React.FC<SuppliersViewProps> = ({
@@ -91,6 +96,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   purchaseReferenceItems = [],
   center,
   currentUserRole,
+  currentUserName,
   onAddSupplier,
   onDeleteSupplier,
   onRecordSupplierPayment,
@@ -106,7 +112,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onNavigateToSettings,
   activeBranchName,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
-  onDirtyChange
+  customerGroups: _customerGroups = [],
+  currencies = [],
+  onDirtyChange,
+  onRegisterQuickSave
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -135,7 +144,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   }, [isAdmin, activeTab]);
   const [labStatusFilter, setLabStatusFilter] = useState<string>('all');
   const [selectedLabOrderForPrint, setSelectedLabOrderForPrint] = useState<ExternalLabOrder | null>(null);
+  const [activeChatOrderId, setActiveChatOrderId] = useState<string | null>(null);
   const [draftLabStatusMap, setDraftLabStatusMap] = useState<Record<string, LabOrderStatus>>({});
+  const activeChatOrder = activeChatOrderId ? labOrders.find((o) => o.id === activeChatOrderId) || null : null;
 
   // Modals
   const [showSupplyInvoiceModal, setShowSupplyInvoiceModal] = useState(false);
@@ -249,6 +260,23 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     onDirtyChange?.(isSuppliersDirty);
   }, [isSuppliersDirty, onDirtyChange]);
 
+  const draftLabStatusRef = useRef(draftLabStatusMap);
+  draftLabStatusRef.current = draftLabStatusMap;
+
+  useEffect(() => {
+    if (!onRegisterQuickSave) return;
+    onRegisterQuickSave(() => {
+      const pending = Object.entries(draftLabStatusRef.current);
+      if (pending.length > 0 && onUpdateLabOrderStatus) {
+        pending.forEach(([id, status]) => onUpdateLabOrderStatus(id, status));
+        setDraftLabStatusMap({});
+      }
+    });
+    return () => {
+      onRegisterQuickSave(null);
+    };
+  }, [onRegisterQuickSave, onUpdateLabOrderStatus]);
+
   useEffect(() => {
     return () => {
       onDirtyChange?.(false);
@@ -333,7 +361,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         category: refItemCategory
       });
       setEditingRefItem(null);
-      onShowToast('تم تحديث الصنف المرجعي بنجاح — يمكنك متابعة الإدخال أو الإغلاق يدوياً', 'success');
+      setShowAddRefForm(false);
+      onShowToast('تم تحديث الصنف المرجعي بنجاح', 'success');
     } else {
       onAddPurchaseRefItem?.({
         id: `pref-${Date.now()}`,
@@ -343,69 +372,129 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         category: refItemCategory,
         createdAt: new Date().toISOString()
       });
-      onShowToast('تمت إضافة الصنف المرجعي بنجاح — يمكنك إضافة صنف آخر أو الضغط على إغلاق', 'success');
+      setShowAddRefForm(false);
+      onShowToast('تمت إضافة الصنف المرجعي بنجاح', 'success');
     }
     setRefItemName('');
     setRefItemType('');
     setRefItemMeasurement('');
   };
 
-  // External Supplier & Lab Orders Calculations
-  const todayStr = new Date().toISOString().split('T')[0];
-  const overdueCount = (labOrders || []).filter(
-    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr
-  ).length;
-  const dueTodayCount = (labOrders || []).filter(
-    (o) => o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate === todayStr
-  ).length;
-
-  const getDaysRemaining = (targetDate: string) => {
-    const diff = new Date(targetDate).getTime() - new Date(todayStr).getTime();
-    return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  // External Supplier & Lab Orders Calculations (Streamlined SAR + Order Date Alert)
+  const sarRateToYER = currencies.find((c) => c.code === 'SAR')?.rateToYER || 140;
+  const getOrderPriceSAR = (order: ExternalLabOrder): number => {
+    if (typeof order.priceSAR === 'number' && order.priceSAR > 0) return order.priceSAR;
+    if (order.priceYER > 0) return Math.round((order.priceYER / sarRateToYER) * 10) / 10;
+    return 0;
   };
+
+  const todayStr = new Date().toISOString().split('T')[0];
 
   const getOrderDeliveryStatus = (order: ExternalLabOrder) => {
+    const reqDate = order.orderDate || todayStr;
+    const reqTime = new Date(reqDate).getTime();
+    const todayTime = new Date(todayStr).getTime();
+    const diffDays = Number.isFinite(reqTime)
+      ? Math.max(0, Math.floor((todayTime - reqTime) / (1000 * 60 * 60 * 24)))
+      : 0;
+
     if (order.status === 'تم التسليم للعميل') {
-      return { status: 'delivered', label: 'تم التسليم للعميل', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
+      return {
+        status: 'delivered',
+        label: '✅ تم الاستلام',
+        color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+      };
     }
-    if (order.expectedDeliveryDate < todayStr) {
-      return { status: 'overdue', label: '⚠️ متأخرة عن موعد التسليم!', color: 'bg-rose-500/15 text-rose-300 border-rose-500/35 font-bold' };
+    if (diffDays >= 4 || (order.expectedDeliveryDate && order.expectedDeliveryDate < todayStr)) {
+      return {
+        status: 'overdue',
+        label: `⚠️ متأخرة (منذ ${diffDays} أيام)`,
+        color: 'bg-rose-500/15 text-rose-300 border-rose-500/35 font-bold'
+      };
     }
-    if (order.expectedDeliveryDate === todayStr) {
-      return { status: 'due_today', label: '⏰ موعد التسليم اليوم!', color: 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold' };
+    if (diffDays === 0) {
+      return {
+        status: 'due_today',
+        label: '🆕 طُلبت اليوم',
+        color: 'bg-sky-500/20 text-sky-300 border-sky-500/35 font-bold'
+      };
     }
-    const days = getDaysRemaining(order.expectedDeliveryDate);
-    return { status: 'on_track', label: `⏳ متبقي ${days} أيام`, color: 'bg-sky-500/20 text-sky-300 border-sky-500/30' };
+    return {
+      status: 'on_track',
+      label: `⏳ طُلبت منذ ${diffDays} ${diffDays === 1 ? 'يوم' : 'أيام'}`,
+      color: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+    };
   };
 
+  const overdueCount = (labOrders || []).filter(
+    (o) => getOrderDeliveryStatus(o).status === 'overdue'
+  ).length;
+  const pendingApprovalCount = (labOrders || []).filter(
+    (o) => o.isApproved === false && o.status !== 'تم التسليم للعميل'
+  ).length;
+
   const filteredLabOrders = (labOrders || []).filter((o) => {
-    const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
     const matchSearch =
+      !q ||
       o.orderNumber.toLowerCase().includes(q) ||
       o.patientName.toLowerCase().includes(q) ||
       o.patientPhone.includes(q) ||
+      (o.customerGroupName && o.customerGroupName.toLowerCase().includes(q)) ||
+      o.branchName.toLowerCase().includes(q) ||
       o.labName.toLowerCase().includes(q) ||
       o.lensType.toLowerCase().includes(q);
 
     if (!matchSearch) return false;
 
     if (labStatusFilter === 'all') return true;
-    if (labStatusFilter === 'overdue') return o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate < todayStr;
-    if (labStatusFilter === 'due_today') return o.status !== 'تم التسليم للعميل' && o.expectedDeliveryDate === todayStr;
+    if (labStatusFilter === 'overdue') return getOrderDeliveryStatus(o).status === 'overdue';
+    if (labStatusFilter === 'pending_approval') return o.isApproved === false;
     if (labStatusFilter === 'in_lab') return o.status === 'قيد التصنيع والقص بالمعمل' || o.status === 'مرسلة للمعمل الخارجي';
     if (labStatusFilter === 'ready') return o.status === 'جاهزة للتسليم للعميل' || o.status === 'وصلت من المعمل وفحص الجودة';
     if (labStatusFilter === 'delivered') return o.status === 'تم التسليم للعميل';
     return true;
   });
 
-  const handleSendLabOrderWhatsApp = (order: ExternalLabOrder) => {
-    const rawPhone = order.patientPhone?.replace(/\D/g, '') || '';
-    const fallbackWa = (center.whatsapp || center.phone).replace(/\D/g, '') || '967770375650';
-    const fullFallbackWa = fallbackWa.startsWith('967') ? fallbackWa : `967${fallbackWa}`;
-    const targetPhone = rawPhone.length >= 9 ? (rawPhone.startsWith('967') ? rawPhone : `967${rawPhone}`) : fullFallbackWa;
-    const message = `مرحباً أستاذ/ة: ${order.patientName} الكريم 🌸\n\nنود إفادتكم من *${center.name}* (${center.address}) بخصوص طلبيتكم لتصنيع: *${order.lensType}*:\n\n📌 رقم أمر التشغيل: *${order.orderNumber}*\n📌 حالة الطلبية الحالية: *${order.status}*\n📅 موعد التسليم المحدد: *${order.expectedDeliveryDate}*\n\n💰 الحساب المالي:\n• إجمالي الطلبية: ${order.priceYER.toLocaleString()} ر.ي\n• الواصل: ${order.paidYER.toLocaleString()} ر.ي\n• المتبقي: ${order.remainingYER.toLocaleString()} ر.ي\n\nنحرص على دقة فحصكم وتسليمكم في الموعد بدون أي تأخير.\nللاستفسار: ${center.phone}`;
-    window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`, '_blank');
-    onShowToast(`تم فتح واتساب لإرسال إشعار متابعة الطلبية للعميل ${order.patientName}`, 'info');
+  const resolveOrderSupplier = (order: ExternalLabOrder) => {
+    const sup =
+      (order.supplierId ? suppliers.find((s) => s.id === order.supplierId) : undefined) ||
+      suppliers.find(
+        (s) => s.name === order.labName || s.company === order.labName || order.labName.includes(s.name)
+      );
+    return {
+      name: order.labName || sup?.name || 'مورد خارجي',
+      phone: order.supplierPhone || sup?.phone || ''
+    };
+  };
+
+  const handleMessageSupplierWhatsApp = (order: ExternalLabOrder) => {
+    const sup = resolveOrderSupplier(order);
+    const rawPhone = sup.phone.replace(/\D/g, '');
+    const targetPhone = rawPhone.length >= 9
+      ? rawPhone.startsWith('967')
+        ? rawPhone
+        : `967${rawPhone.replace(/^0+/, '')}`
+      : '';
+    const orderSar = getOrderPriceSAR(order);
+    const message = `السلام عليكم الأخوة في *${sup.name}* 🌙\nمتابعة طلبية خارجية من *${center.name}* — *${order.branchName}*\n\n📌 رقم الطلب: *${order.orderNumber}*\n📅 تاريخ الطلب: *${order.orderDate}*\n👤 العميل / المجموعة: ${order.patientName}${order.customerGroupName ? ` (${order.customerGroupName})` : ''}\n🛡️ اعتماد الإدارة: ${order.departmentApproval || 'إدارة البصريات'} (${order.isApproved !== false ? 'معتمدة ✅' : 'بانتظار الاعتماد'})\n📦 المواصفات: ${order.lensType}\n💰 السعر المتفق عليه: *${orderSar.toLocaleString()} ر.س*${order.isUrgent ? '\n⚡ *طلبية مستعجلة*' : ''}\n\nيرجى إفادتنا بوضع التجهيز والتوريد.`;
+    const url = targetPhone
+      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+    onShowToast(`تم فتح مراسلة المورد (${sup.name}) عبر واتساب`, 'info');
+  };
+
+  const handleToggleOrderApproval = (order: ExternalLabOrder) => {
+    if (!onSaveLabOrder) return;
+    const nextApproved = !(order.isApproved !== false);
+    onSaveLabOrder({
+      ...order,
+      isApproved: nextApproved,
+      approvedBy: nextApproved
+        ? `معتمد — ${order.departmentApproval || 'الإدارة المختصة'}`
+        : 'بانتظار اعتماد الإدارة'
+    });
   };
 
   const handlePaySupplier = (e: React.FormEvent) => {
@@ -426,11 +515,8 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       notes: paymentNotes
     });
 
-    onShowToast(`تم تسجيل سداد ${paymentAmount.toLocaleString()} ر.ي للمورد ${selectedSupplier.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
-    setSelectedSupplier({
-      ...selectedSupplier,
-      balanceDueYER: Math.max(0, selectedSupplier.balanceDueYER - paymentAmount)
-    });
+    onShowToast(`تم تسجيل سداد ${paymentAmount.toLocaleString()} ر.ي للمورد ${selectedSupplier.name} بنجاح`, 'success');
+    setSelectedSupplier(null);
     setPaymentAmount(0);
     setPaymentNotes('');
   };
@@ -1150,44 +1236,75 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </div>
       )}
 
-      {/* TAB 3: EXTERNAL LAB & SUPPLIER ORDERS (Admin Only) */}
+      {/* TAB 3: STREAMLINED EXTERNAL ORDERS (Sales-style SAR Table) */}
       {isAdmin && activeTab === 'external_orders' && (
         <div className="space-y-4">
-          {/* External Orders Status Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1">
-            {[
-              { id: 'all', label: 'كافة الطلبيات', count: labOrders.length },
-              { id: 'overdue', label: '⚠️ متأخرة عن الموعد', count: overdueCount, alert: true },
-              { id: 'due_today', label: '⏰ تسليم اليوم', count: dueTodayCount, warning: true },
-              { id: 'in_lab', label: '⚙️ قيد التصنيع بالمعمل', count: labOrders.filter((o) => o.status === 'قيد التصنيع والقص بالمعمل' || o.status === 'مرسلة للمعمل الخارجي').length },
-              { id: 'ready', label: '📦 جاهزة للتسليم', count: labOrders.filter((o) => o.status === 'جاهزة للتسليم للعميل' || o.status === 'وصلت من المعمل وفحص الجودة').length },
-              { id: 'delivered', label: '✅ تم التسليم للعميل', count: labOrders.filter((o) => o.status === 'تم التسليم للعميل').length }
-            ].map((st) => (
+          {/* External Orders Filter Strip & Quick Action */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1">
+              {[
+                { id: 'all', label: 'كافة الطلبيات', count: labOrders.length },
+                { id: 'overdue', label: '⚠️ تنبيه تأخر', count: overdueCount, alert: true },
+                { id: 'pending_approval', label: '⏳ بانتظار الاعتماد', count: pendingApprovalCount },
+                {
+                  id: 'in_lab',
+                  label: '⚙️ قيد التصنيع',
+                  count: labOrders.filter(
+                    (o) => o.status === 'قيد التصنيع والقص بالمعمل' || o.status === 'مرسلة للمعمل الخارجي'
+                  ).length
+                },
+                {
+                  id: 'ready',
+                  label: '📦 جاهزة',
+                  count: labOrders.filter(
+                    (o) => o.status === 'جاهزة للتسليم للعميل' || o.status === 'وصلت من المعمل وفحص الجودة'
+                  ).length
+                },
+                {
+                  id: 'delivered',
+                  label: '✅ تم الاستلام',
+                  count: labOrders.filter((o) => o.status === 'تم التسليم للعميل').length
+                }
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setLabStatusFilter(st.id)}
+                  className={`min-h-[40px] py-1.5 px-3 rounded-xl transition cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    labStatusFilter === st.id
+                      ? st.alert
+                        ? 'bg-rose-600 text-white shadow-md'
+                        : 'bg-sky-600 text-white shadow-md'
+                      : st.alert && st.count > 0
+                      ? 'bg-rose-950/60 text-rose-300 border border-rose-500/40 hover:bg-rose-900/60'
+                      : 'text-slate-400 hover:text-white bg-slate-900/80 border border-slate-800'
+                  }`}
+                >
+                  <span>{st.label}</span>
+                  <span className="font-mono text-[11px] opacity-80">({st.count})</span>
+                </button>
+              ))}
+            </div>
+
+            {onOpenNewLabOrder && (
               <button
-                key={st.id}
                 type="button"
-                onClick={() => setLabStatusFilter(st.id)}
-                className={`min-h-[40px] py-1.5 px-3 rounded-xl transition cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  labStatusFilter === st.id
-                    ? st.alert ? 'bg-rose-600 text-white shadow-md' : 'bg-sky-600 text-white shadow-md'
-                    : st.alert && st.count > 0
-                    ? 'bg-rose-950/60 text-rose-300 border border-rose-500/40 hover:bg-rose-900/60'
-                    : 'text-slate-400 hover:text-white bg-slate-900/80 border border-slate-800'
-                }`}
+                onClick={onOpenNewLabOrder}
+                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer shrink-0"
               >
-                <span>{st.label}</span>
-                <span className="font-mono text-[11px] opacity-80">({st.count})</span>
+                <Plus className="w-4 h-4" />
+                <span>طلبية خارجية جديدة</span>
               </button>
-            ))}
+            )}
           </div>
 
-          {/* Orders Cards Grid */}
+          {/* Sales-Style External Orders Table */}
           {filteredLabOrders.length === 0 ? (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-12 text-center text-slate-400 space-y-3">
+            <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-10 text-center text-slate-400 space-y-3">
               <span className="text-4xl block">🔬</span>
-              <h4 className="text-sm font-bold text-white">لا توجد طلبيات مطابقة للفلتر المحدد</h4>
+              <h4 className="text-sm font-bold text-white">لا توجد طلبيات خارجية مطابقة</h4>
               <p className="text-xs text-slate-500">
-                سجل طلبيات تصنيع العدسات الخاصة أو مواصفات الأجهزة السمعية الخارجية لتتبع الموردين وتفادي أي تأخير.
+                سجل الطلبيات الخارجية حسب الفرع، المورد الخارجي، والسعر بالريال السعودي (ر.س).
               </p>
               {onOpenNewLabOrder && (
                 <button
@@ -1196,229 +1313,240 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   className="mt-2 min-h-[44px] py-2 px-5 rounded-2xl bg-sky-600 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>إصدار طلبية معمل جديدة الآن</span>
+                  <span>إصدار طلبية خارجية جديدة</span>
                 </button>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-              {filteredLabOrders.map((order) => {
-                const deliveryStatus = getOrderDeliveryStatus(order);
-                return (
-                  <div
-                    key={order.id}
-                    className={`bg-slate-900/90 border rounded-2xl p-4 sm:p-5 transition shadow-md flex flex-col justify-between space-y-3 text-right ${
-                      deliveryStatus.status === 'overdue'
-                        ? 'border-rose-500/50 bg-rose-950/10'
-                        : deliveryStatus.status === 'due_today'
-                        ? 'border-amber-500/50 bg-amber-950/10'
-                        : 'border-slate-800/80 hover:border-sky-500/30'
-                    }`}
-                  >
-                    <div>
-                      {/* Top Bar: Order Number & Delivery Badge */}
-                      <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-slate-800/80">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-black text-sky-400 text-xs sm:text-sm">
-                            {order.orderNumber}
-                          </span>
-                          {order.isUrgent && (
-                            <span className="text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full font-bold">
-                              🔥 مستعجل VIP
-                            </span>
-                          )}
-                        </div>
-                        <span className={`text-[11px] font-bold px-2.5 py-1 rounded-xl border flex items-center gap-1 ${deliveryStatus.color}`}>
-                          {deliveryStatus.label}
-                        </span>
-                      </div>
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-md">
+              <div className="px-4 py-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-white flex items-center gap-1.5">
+                  <span>🔬 جدول الطلبيات الخارجية (تصنيع حسب الفرع — ر.س)</span>
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-mono">
+                    {filteredLabOrders.length}
+                  </span>
+                </span>
+                <span className="font-mono font-bold text-emerald-300">
+                  🇸🇦 الإجمالي: {filteredLabOrders.reduce((s, o) => s + getOrderPriceSAR(o), 0).toLocaleString()} ر.س
+                </span>
+              </div>
 
-                      {/* Supplier/Lab and Patient Header */}
-                      <div className="space-y-1 mb-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-slate-400">المعمل / المورد:</span>
-                          <span className="text-xs font-bold text-amber-300 font-sans">
-                            {order.labName}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-slate-400">العميل / المريض:</span>
-                          <span className="text-xs font-bold text-white font-sans flex items-center gap-1">
-                            <span>{order.patientName}</span>
-                            <span className="text-slate-500 text-[11px] font-mono">({order.patientPhone})</span>
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-slate-400">الصنف والمواصفات:</span>
-                          <span className="text-xs text-sky-300 font-semibold truncate max-w-[240px]">
-                            {order.lensType}
-                          </span>
-                        </div>
-                      </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-950 text-slate-400 border-b border-slate-800 font-bold">
+                      <th className="py-2.5 px-3 whitespace-nowrap">متى طُلبت والتنبيه</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">العميل / لمن طُلبت</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">الفرع المرسل</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">جدول قياسات العدسات</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">اعتماد الإدارة المختصة</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">المورد والشات</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">السعر (ر.س)</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">الحالة والإجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80">
+                    {filteredLabOrders.map((order) => {
+                      const deliveryStatus = getOrderDeliveryStatus(order);
+                      const sup = resolveOrderSupplier(order);
+                      const priceSar = getOrderPriceSAR(order);
+                      const draftStatus = draftLabStatusMap[order.id] ?? order.status;
+                      const isStatusDirty = draftStatus !== order.status;
+                      const rx = order.refractionDetails;
+                      const chatCount = order.supplierChatMessages?.length || 0;
 
-                      {/* Rx Refraction Measurements Table (تفاصيل المقاسات الخاصة) */}
-                      {order.refractionDetails && (
-                        <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800/80 mb-2.5 text-[11px] space-y-1.5">
-                          <span className="text-[10px] font-bold text-slate-400 block border-b border-slate-800/80 pb-1">
-                            📐 تفاصيل مقاسات العدسات الخاصة (Rx Refraction):
-                          </span>
-                          <div className="grid grid-cols-2 gap-2 text-center font-mono">
-                            <div className="bg-slate-900/80 p-1.5 rounded-lg border border-slate-800">
-                              <span className="text-[10px] text-sky-400 font-bold block mb-0.5">العين اليمنى (OD)</span>
-                              <span className="text-white text-xs block">
-                                SPH: {order.refractionDetails.rightEyeSphere} | CYL: {order.refractionDetails.rightEyeCylinder}
-                              </span>
-                              <span className="text-slate-400 text-[10px] block">
-                                AXIS: {order.refractionDetails.rightEyeAxis}
-                              </span>
+                      return (
+                        <tr
+                          key={order.id}
+                          className={`transition ${
+                            deliveryStatus.status === 'overdue'
+                              ? 'bg-rose-950/20 hover:bg-rose-950/35'
+                              : 'hover:bg-slate-950/60'
+                          }`}
+                        >
+                          {/* 1. Order Date & Elapsed Alert */}
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                            <div className="font-mono font-black text-sky-400">
+                              {order.orderNumber}
+                              {order.isUrgent && <span className="mr-1 text-rose-400">⚡</span>}
                             </div>
-
-                            <div className="bg-slate-900/80 p-1.5 rounded-lg border border-slate-800">
-                              <span className="text-[10px] text-teal-400 font-bold block mb-0.5">العين اليسرى (OS)</span>
-                              <span className="text-white text-xs block">
-                                SPH: {order.refractionDetails.leftEyeSphere} | CYL: {order.refractionDetails.leftEyeCylinder}
-                              </span>
-                              <span className="text-slate-400 text-[10px] block">
-                                AXIS: {order.refractionDetails.leftEyeAxis}
-                              </span>
-                            </div>
-                          </div>
-                          {(order.refractionDetails.pd || order.refractionDetails.addition) && (
-                            <div className="flex items-center justify-between pt-1 text-slate-400 text-[10px]">
-                              <span>مسافة البؤبؤ (PD): <strong className="text-white font-mono">{order.refractionDetails.pd}</strong></span>
-                              {order.refractionDetails.addition && (
-                                <span>إضافة القراءة (ADD): <strong className="text-amber-400 font-mono">{order.refractionDetails.addition}</strong></span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Financial Summary Card (المبلغ الإجمالي، الواصل، المتبقي) */}
-                      <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-950/80 rounded-xl border border-slate-800 text-center font-mono text-xs">
-                        <div>
-                          <span className="text-[10px] text-slate-400 block font-sans">المبلغ الإجمالي</span>
-                          <span className="font-black text-white">{order.priceYER.toLocaleString()}</span>
-                          <span className="text-[9px] text-slate-500 font-sans block">ر.ي</span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-emerald-400 font-bold block font-sans">المبلغ الواصل</span>
-                          <span className="font-black text-emerald-300">{order.paidYER.toLocaleString()}</span>
-                          <span className="text-[9px] text-emerald-500/80 font-sans block">ر.ي</span>
-                        </div>
-                        <div>
-                          <span className={`text-[10px] font-bold block font-sans ${order.remainingYER > 0 ? 'text-amber-400' : 'text-slate-400'}`}>
-                            المبلغ المتبقي
-                          </span>
-                          <span className={`font-black ${order.remainingYER > 0 ? 'text-amber-300' : 'text-slate-400'}`}>
-                            {order.remainingYER.toLocaleString()}
-                          </span>
-                          <span className="text-[9px] text-slate-500 font-sans block">ر.ي</span>
-                        </div>
-                      </div>
-
-                      {/* Expected Delivery Date & Notes */}
-                      <div className="flex items-center justify-between text-xs pt-2">
-                        <span className="text-slate-400 flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                          <span>موعد التسليم: <strong className="text-white font-mono">{order.expectedDeliveryDate}</strong></span>
-                        </span>
-                        <span className="text-slate-400 text-[11px]">
-                          الفرع: {order.branchName}
-                        </span>
-                      </div>
-                      {order.notes && (
-                        <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/60 mt-1">
-                          {order.notes}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Action Buttons: Status Change, WhatsApp Notification, Print */}
-                    <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                      {/* One-touch Status Progression (Draft + Explicit Save) */}
-                      {(() => {
-                        const draftStatus = draftLabStatusMap[order.id] ?? order.status;
-                        const isStatusDirty = draftStatus !== order.status;
-                        return (
-                          <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                            <span className="text-slate-400 whitespace-nowrap">الحالة:</span>
-                            <select
-                              value={draftStatus}
-                              onChange={(e) => {
-                                const nextVal = e.target.value as LabOrderStatus;
-                                setDraftLabStatusMap((prev) => {
-                                  const next = { ...prev };
-                                  if (nextVal === order.status) {
-                                    delete next[order.id];
-                                  } else {
-                                    next[order.id] = nextVal;
-                                  }
-                                  return next;
-                                });
-                              }}
-                              className={`flex-1 border rounded-xl px-2.5 py-1.5 text-white font-bold cursor-pointer focus:border-sky-500 text-xs ${
-                                isStatusDirty ? 'bg-amber-950/60 border-amber-500' : 'bg-slate-950 border-slate-700'
-                              }`}
+                            <div className="text-[11px] text-slate-300 font-mono">📅 {order.orderDate}</div>
+                            <span
+                              className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${deliveryStatus.color}`}
                             >
-                              <option value="مرسلة للمعمل الخارجي">📤 مرسلة للمعمل الخارجي</option>
-                              <option value="قيد التصنيع والقص بالمعمل">⚙️ قيد التصنيع والقص بالمعمل</option>
-                              <option value="وصلت من المعمل وفحص الجودة">🔍 وصلت من المعمل وفحص الجودة</option>
-                              <option value="جاهزة للتسليم للعميل">📦 جاهزة للتسليم للعميل</option>
-                              <option value="تم التسليم للعميل">✅ تم التسليم للعميل</option>
-                              <option value="ملغاة">❌ ملغاة</option>
-                            </select>
-                            {isStatusDirty && onUpdateLabOrderStatus && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onUpdateLabOrderStatus(order.id, draftStatus);
+                              {deliveryStatus.label}
+                            </span>
+                          </td>
+
+                          {/* 2. Customer Name, Requested For & Group */}
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="font-bold text-white">{order.patientName}</div>
+                            {order.requestedFor && order.requestedFor !== order.patientName && (
+                              <div className="text-[10px] text-sky-300 font-semibold">
+                                🎯 لمن طُلبت: {order.requestedFor}
+                              </div>
+                            )}
+                            {order.customerGroupName && (
+                              <div className="text-[10px] text-teal-300 font-semibold">
+                                👥 {order.customerGroupName}
+                              </div>
+                            )}
+                            {order.patientPhone && (
+                              <div className="text-[10px] text-slate-400 font-mono">📱 {order.patientPhone}</div>
+                            )}
+                            {order.invoiceAttachmentUrl && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">
+                                🧾 فاتورة مرفقة
+                              </span>
+                            )}
+                          </td>
+
+                          {/* 3. Sending Branch */}
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                            <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-bold inline-block">
+                              🏢 {order.branchName}
+                            </span>
+                          </td>
+
+                          {/* 4. Compact Lens Prescription Table */}
+                          <td className="py-2 px-2.5 align-top min-w-[205px]">
+                            {rx ? (
+                              <div className="bg-slate-950/90 border border-slate-800 rounded-lg p-1.5 text-[10px] font-mono space-y-1">
+                                <div className="flex items-center justify-between text-teal-300">
+                                  <span className="font-sans font-bold">OD:</span>
+                                  <span>
+                                    {rx.rightEyeSphere || '0.00'} / {rx.rightEyeCylinder || '0.00'} × {rx.rightEyeAxis || '—'}
+                                    {rx.rightEyeAdd ? ` (+${rx.rightEyeAdd.replace(/^\+/, '')})` : ''}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-sky-300">
+                                  <span className="font-sans font-bold">OS:</span>
+                                  <span>
+                                    {rx.leftEyeSphere || '0.00'} / {rx.leftEyeCylinder || '0.00'} × {rx.leftEyeAxis || '—'}
+                                    {rx.leftEyeAdd ? ` (+${rx.leftEyeAdd.replace(/^\+/, '')})` : ''}
+                                  </span>
+                                </div>
+                                {rx.pd && (
+                                  <div className="text-[10px] text-slate-400 border-t border-slate-800 pt-0.5 text-center font-bold">
+                                    IPD: {rx.pd}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-500">حسب الوصفة</span>
+                            )}
+                          </td>
+
+                          {/* 5. Department Approval */}
+                          <td className="py-2.5 px-3 align-top space-y-1">
+                            <div className="text-slate-200 font-semibold text-[11px]">
+                              🛡️ {order.departmentApproval || 'إدارة البصريات'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOrderApproval(order)}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                order.isApproved !== false
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+                                  : 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+                              }`}
+                              title="انقر لتبديل اعتماد الإدارة المختصة"
+                            >
+                              {order.isApproved !== false ? '✅ معتمدة' : '⏳ اعتماد الإدارة'}
+                            </button>
+                          </td>
+
+                          {/* 6. Linked External Supplier + Persistent Chat Modal */}
+                          <td className="py-2.5 px-3 align-top space-y-1.5">
+                            <div className="text-amber-300 font-bold text-[11px] truncate max-w-[190px]">
+                              🏭 {sup.name}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveChatOrderId(order.id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              title="فتح شات متابعة الطلبية وإرسال القياسات وصورة الفاتورة للمورد"
+                            >
+                              <span>💬</span>
+                              <span>شات المورد</span>
+                              {chatCount > 0 && (
+                                <span className="bg-emerald-500/30 text-emerald-200 px-1.5 rounded-full font-mono text-[10px]">
+                                  {chatCount}
+                                </span>
+                              )}
+                            </button>
+                          </td>
+
+                          {/* 7. Price in SAR */}
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="font-mono font-black text-emerald-300 text-sm whitespace-nowrap">
+                              🇸🇦 {priceSar.toLocaleString()} ر.س
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate max-w-[170px]">
+                              {order.lensType}
+                            </div>
+                          </td>
+
+                          {/* 7. Status & Print */}
+                          <td className="py-2.5 px-3 align-top space-y-1.5 min-w-[180px]">
+                            <div className="flex items-center gap-1">
+                              <select
+                                value={draftStatus}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value as LabOrderStatus;
                                   setDraftLabStatusMap((prev) => {
                                     const next = { ...prev };
-                                    delete next[order.id];
+                                    if (nextVal === order.status) delete next[order.id];
+                                    else next[order.id] = nextVal;
                                     return next;
                                   });
-                                  onShowToast(`تم حفظ حالة الطلبية (${order.orderNumber}) بنجاح`, 'success');
                                 }}
-                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap"
+                                className={`flex-1 border rounded-lg px-2 py-1 text-white font-bold text-[11px] cursor-pointer outline-none ${
+                                  isStatusDirty
+                                    ? 'bg-amber-950/60 border-amber-500'
+                                    : 'bg-slate-950 border-slate-700'
+                                }`}
                               >
-                                💾 حفظ
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      <div className="flex items-center gap-2">
-                        {/* WhatsApp Notify Button */}
-                        <button
-                          type="button"
-                          onClick={() => handleSendLabOrderWhatsApp(order)}
-                          className="flex-1 min-h-[40px] px-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-                          title="إرسال إشعار متابعة جاهزية الطلبية عبر واتساب لتجنب التأخير"
-                        >
-                          <span>💬</span>
-                          <span>إشعار العميل عبر واتساب</span>
-                        </button>
-
-                        {/* Print Job Order Button */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedLabOrderForPrint(order);
-                            setTimeout(() => window.print(), 100);
-                          }}
-                          className="min-h-[40px] px-3 bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-                          title="طباعة أمر تشغيل المعمل وتفاصيل المقاسات"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>أمر الشغل</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                                <option value="مرسلة للمعمل الخارجي">📤 مرسلة للمورد</option>
+                                <option value="قيد التصنيع والقص بالمعمل">⚙️ قيد التصنيع</option>
+                                <option value="وصلت من المعمل وفحص الجودة">🔍 وصلت للفرع</option>
+                                <option value="جاهزة للتسليم للعميل">📦 جاهزة للتسليم</option>
+                                <option value="تم التسليم للعميل">✅ تم الاستلام</option>
+                                <option value="ملغاة">❌ ملغاة</option>
+                              </select>
+                              {isStatusDirty && onUpdateLabOrderStatus && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateLabOrderStatus(order.id, draftStatus);
+                                    setDraftLabStatusMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[order.id];
+                                      return next;
+                                    });
+                                    onShowToast(`تم حفظ حالة الطلبية (${order.orderNumber}) بنجاح`, 'success');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                                >
+                                  💾 حفظ
+                                </button>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedLabOrderForPrint(order)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>طباعة الطلبية</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -1465,9 +1593,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 ) : (
                   suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {isAdmin
-                        ? `${s.name} (${s.company}) - رصيد: ${s.balanceDueYER.toLocaleString()} ر.ي`
-                        : `${s.name} (${s.company})`}
+                      {s.name}
                     </option>
                   ))
                 )}
@@ -1751,7 +1877,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 >
                   {allowedBranchTills.map((t) => (
                     <option key={t.id} value={t.name}>
-                      {isAdmin ? `${t.name} (${t.currentBalanceYER.toLocaleString()} ر.ي)` : `${t.name} 🔒`}
+                      {t.name}
                     </option>
                   ))}
                 </select>
@@ -1763,7 +1889,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 >
                   {bankAccounts.map((b) => (
                     <option key={b.id} value={`${b.bankName} (${b.accountNumber})`}>
-                      {b.bankName} - {b.accountNumber}
+                      {b.bankName}
                     </option>
                   ))}
                 </select>
@@ -2020,6 +2146,104 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         }}
         onClose={() => setRefItemToDelete(null)}
       />
+
+      {selectedLabOrderForPrint && (
+        <Modal
+          isOpen={!!selectedLabOrderForPrint}
+          onClose={() => setSelectedLabOrderForPrint(null)}
+          title={`طلبية خارجية (${selectedLabOrderForPrint.orderNumber})`}
+          subtitle={selectedLabOrderForPrint.branchName}
+          maxWidth="md"
+        >
+          <div className="space-y-3 text-xs text-slate-200">
+            <div className="grid grid-cols-2 gap-2.5 bg-slate-950/80 p-3.5 rounded-2xl border border-slate-800">
+              <div><span className="text-slate-400">العميل:</span> <strong>{selectedLabOrderForPrint.patientName}</strong></div>
+              <div><span className="text-slate-400">لمن طُلبت:</span> <strong>{selectedLabOrderForPrint.requestedFor || selectedLabOrderForPrint.patientName}</strong></div>
+              <div><span className="text-slate-400">المجموعة:</span> <strong>{selectedLabOrderForPrint.customerGroupName || '—'}</strong></div>
+              <div><span className="text-slate-400">الفرع المرسل:</span> <strong>{selectedLabOrderForPrint.branchName}</strong></div>
+              <div><span className="text-slate-400">تاريخ الطلب:</span> <strong className="font-mono">{selectedLabOrderForPrint.orderDate}</strong></div>
+              <div><span className="text-slate-400">اعتماد الإدارة:</span> <strong>{selectedLabOrderForPrint.departmentApproval || 'إدارة البصريات'}</strong></div>
+              <div><span className="text-slate-400">المورد:</span> <strong>{resolveOrderSupplier(selectedLabOrderForPrint).name}</strong></div>
+              <div className="col-span-2"><span className="text-slate-400">المواصفات:</span> <strong>{selectedLabOrderForPrint.lensType}</strong></div>
+              <div className="col-span-2 text-emerald-300 font-black text-sm">
+                السعر: 🇸🇦 {getOrderPriceSAR(selectedLabOrderForPrint).toLocaleString()} ر.س
+              </div>
+            </div>
+
+            {selectedLabOrderForPrint.refractionDetails && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-center text-xs border-collapse border border-slate-800 rounded-xl overflow-hidden">
+                  <thead>
+                    <tr className="bg-slate-950 text-slate-300 font-bold">
+                      <th className="py-1.5 px-2 border border-slate-800">العين</th>
+                      <th className="py-1.5 px-2 border border-slate-800">SPH</th>
+                      <th className="py-1.5 px-2 border border-slate-800">CYL</th>
+                      <th className="py-1.5 px-2 border border-slate-800">AXIS</th>
+                      <th className="py-1.5 px-2 border border-slate-800">ADD</th>
+                      <th className="py-1.5 px-2 border border-slate-800">IPD</th>
+                    </tr>
+                  </thead>
+                  <tbody className="font-mono bg-slate-900">
+                    <tr>
+                      <td className="py-1.5 px-2 border border-slate-800 font-sans font-bold text-teal-300">OD اليمين</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.rightEyeSphere || '0.00'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.rightEyeCylinder || '0.00'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.rightEyeAxis || '—'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.rightEyeAdd || '—'}</td>
+                      <td rowSpan={2} className="py-1.5 px-2 border border-slate-800 font-bold text-white">
+                        {selectedLabOrderForPrint.refractionDetails.pd || '—'}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 px-2 border border-slate-800 font-sans font-bold text-sky-300">OS اليسار</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.leftEyeSphere || '0.00'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.leftEyeCylinder || '0.00'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.leftEyeAxis || '—'}</td>
+                      <td className="py-1.5 px-2 border border-slate-800">{selectedLabOrderForPrint.refractionDetails.leftEyeAdd || '—'}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const ord = selectedLabOrderForPrint;
+                  setSelectedLabOrderForPrint(null);
+                  setActiveChatOrderId(ord.id);
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+              >
+                💬 شات ومتابعة المورد
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
+              >
+                🖨️ طباعة
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Supplier Order Chat & Follow-Up Modal */}
+      {onSaveLabOrder && (
+        <SupplierOrderChatModal
+          isOpen={!!activeChatOrder}
+          onClose={() => setActiveChatOrderId(null)}
+          order={activeChatOrder}
+          onSaveOrder={onSaveLabOrder}
+          centerInfo={center}
+          suppliers={suppliers}
+          currencies={currencies}
+          currentUserRole={currentUserRole}
+          currentUserName={currentUserName}
+        />
+      )}
     </div>
   );
 };

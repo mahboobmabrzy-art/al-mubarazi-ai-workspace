@@ -560,7 +560,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   >
                     {allowedCashTills.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {isCashierRestricted ? `${t.name} 🔒` : t.name}
+                        {t.name}
                       </option>
                     ))}
                   </select>
@@ -572,9 +572,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   >
                     {bankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {isSalesRole
-                          ? `${b.bankName} - ${b.accountNumber}`
-                          : `${b.bankName} - ${b.accountNumber} (${b.currentBalanceYER.toLocaleString()} ر.ي)`}
+                        {b.bankName}
                       </option>
                     ))}
                   </select>
@@ -629,7 +627,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                       <option value="">-- اختر المورد المستفيد (اختياري) --</option>
                       {suppliers.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name} ({s.company}) — المتبقي له: {s.balanceDueYER.toLocaleString()} ر.ي
+                          {s.name}
                         </option>
                       ))}
                     </select>
@@ -660,7 +658,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                       <option value="">-- اختر من الكادر أو اكتب الاسم يدوياً بالأعلى --</option>
                       {staff.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.roleLabel})
+                          {m.name}
                         </option>
                       ))}
                     </select>
@@ -715,7 +713,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                   </option>
                   {openInvoices.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} | {inv.customerName} | متبقي: {inv.remainingYER.toLocaleString()} ر.ي ({inv.paymentTerm})
+                      {inv.invoiceNumber}
                     </option>
                   ))}
                 </select>

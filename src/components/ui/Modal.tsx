@@ -1,4 +1,4 @@
-import React, { useEffect, useState, ReactNode } from 'react';
+import React, { useEffect, ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -22,29 +22,9 @@ export const Modal: React.FC<ModalProps> = ({
   icon,
   children,
   maxWidth,
-  size,
-  hasUnsavedChanges = false,
-  unsavedMessage = 'يوجد تعديلات غير محفوظة داخل هذه النافذة. هل تريد تجاهل التعديلات والخروج؟'
+  size
 }) => {
-  const [showUnsavedConfirm, setShowUnsavedConfirm] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) {
-      setShowUnsavedConfirm(false);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!hasUnsavedChanges) {
-      setShowUnsavedConfirm(false);
-    }
-  }, [hasUnsavedChanges]);
-
   const handleRequestClose = () => {
-    if (hasUnsavedChanges) {
-      setShowUnsavedConfirm(true);
-      return;
-    }
     onClose();
   };
 
@@ -53,17 +33,13 @@ export const Modal: React.FC<ModalProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (hasUnsavedChanges) {
-          setShowUnsavedConfirm(true);
-        } else {
-          onClose();
-        }
+        onClose();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, hasUnsavedChanges]);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -126,34 +102,6 @@ export const Modal: React.FC<ModalProps> = ({
             >
               <X className="w-4 h-4 stroke-[2.5]" />
             </button>
-          </div>
-        )}
-
-        {/* Inline Unsaved Changes Guard Banner */}
-        {showUnsavedConfirm && (
-          <div className="shrink-0 bg-amber-950/95 border-b border-amber-500/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 z-30">
-            <div className="text-xs font-bold text-amber-200 leading-relaxed">
-              ⚠️ {unsavedMessage}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowUnsavedConfirm(false)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer active:scale-95"
-              >
-                ↩️ البقاء للحفظ
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowUnsavedConfirm(false);
-                  onClose();
-                }}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer active:scale-95"
-              >
-                🗑️ تجاهل والخروج
-              </button>
-            </div>
           </div>
         )}
 

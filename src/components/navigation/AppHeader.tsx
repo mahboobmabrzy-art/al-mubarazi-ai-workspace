@@ -480,16 +480,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* External Rx Lab Orders Button (Admin Only) */}
-        {isAdmin && onOpenLabOrdersModal && (
+        {/* External Rx Lab Orders Button (Accessible to Admin & Branch Staff) */}
+        {onOpenLabOrdersModal && (
           <button
             type="button"
             onClick={onOpenLabOrdersModal}
             className="h-9 px-2.5 rounded-xl border border-slate-800 bg-slate-950 hover:border-teal-500/50 hover:bg-slate-900 text-teal-400 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
-            title="طلبيات تصنيع العدسات بالمعامل الخارجية ومتابعة مواعيد التسليم"
+            title="طلبيات تصنيع العدسات والطلبيات الخارجية للفرع ومتابعتها مع الإدارة والمورد"
           >
             <span>🔬</span>
-            <span>المعامل</span>
+            <span>الطلبيات الخارجية</span>
           </button>
         )}
 

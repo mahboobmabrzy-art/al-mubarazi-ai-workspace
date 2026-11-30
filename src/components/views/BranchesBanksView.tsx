@@ -24,6 +24,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { NumericInput } from '../ui/NumericInput';
+import { PhoneContactInput } from '../ui/PhoneContactInput';
 import { ConfirmDeleteModal } from '../ConfirmDeleteModal';
 import { DocumentCaptureField } from '../ui/DocumentCaptureField';
 import {
@@ -223,8 +224,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       description: gDescription.trim()
     };
     if (onUpdateCustomerGroup) onUpdateCustomerGroup(updated);
-    setEditingGroup(updated);
-    onShowToast(`تم تحديث مجموعة العملاء: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setEditingGroup(null);
+    onShowToast(`تم تحديث مجموعة العملاء: ${updated.name}`, 'success');
   };
 
   const handleSaveExpenseCategory = (e: React.FormEvent) => {
@@ -237,8 +238,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       description: catDesc.trim() || undefined
     };
     if (onUpdateExpenseCategory) onUpdateExpenseCategory(updated);
-    setEditingExpenseCat(updated);
-    onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setEditingExpenseCat(null);
+    onShowToast(`تم تحديث تصنيف المصروفات: ${updated.name}`, 'success');
   };
 
   // Open Edit Branch
@@ -267,8 +268,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       isMain: bIsMain
     };
     onUpdateBranch(updated);
-    setEditingBranch(updated);
-    onShowToast(`تم تحديث بيانات الفرع: ${updated.name} — يمكنك المتابعة أو الضغط على × للخروج`, 'success');
+    setEditingBranch(null);
+    onShowToast(`تم تحديث بيانات الفرع: ${updated.name}`, 'success');
   };
 
   const buildCurrencyPayload = (
@@ -329,7 +330,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       ...payload
     };
     onUpdateCashTill(updated);
-    setEditingTill(updated);
+    setEditingTill(null);
   };
 
   // Perform Till Audit & Check Variance
@@ -372,7 +373,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       ...payload
     };
     onUpdateBankAccount(updated);
-    setEditingBank(updated);
+    setEditingBank(null);
   };
 
   // Add Manual Bank Deposit
@@ -412,12 +413,13 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
         recordedBy: currentUserRole === 'admin' ? 'المدير / المحاسب' : 'موظف الفرع'
       });
     }
-    onShowToast(`تم تسجيل إشعار الإيداع للعميل ${newDep.depositorName} بانتظار التأكيد والمطابقة — يمكنك إضافة إيداع آخر أو الإغلاق بزر ×`, 'info');
+    onShowToast(`تم تسجيل إشعار الإيداع للعميل ${newDep.depositorName} بانتظار التأكيد والمطابقة`, 'info');
     setDepositorName('');
     setDepositAmount(0);
     setDepositRef('');
     setDepositInvoiceNum('');
     setDepositNotes('');
+    setShowAddDepositModal(false);
     setDepositAttachmentImage(null);
   };
 
@@ -1190,12 +1192,12 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
           <div>
             <label className="block text-slate-300 mb-1">هاتف الفرع:</label>
-            <input
-              type="text"
+            <PhoneContactInput
               value={bPhone}
-              onChange={(e) => setBPhone(e.target.value)}
+              onChange={setBPhone}
+              onToast={onShowToast}
               placeholder="770375650"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
+              className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono"
             />
           </div>
 

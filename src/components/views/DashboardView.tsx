@@ -1558,10 +1558,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onChange={(e) => setAuditUserFilter(e.target.value)}
               className="min-h-[40px] bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer outline-none max-w-full sm:max-w-[260px]"
             >
-              <option value="all">جميع المستخدمين ({activityLogs.length})</option>
+              <option value="all">جميع المستخدمين</option>
               {auditUserOptions.map((u) => (
                 <option key={u.name} value={u.name}>
-                  {u.name} ({u.count})
+                  {u.name}
                 </option>
               ))}
             </select>
