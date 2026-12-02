@@ -386,13 +386,13 @@ export default function App() {
 
     const storedBranch = storageService.getBranchFilter();
     const initialBranchId =
-      normalizedRole === 'sales'
-        ? normalizedSession.branchId || resolveEffectiveBranchId(true, normalizedSession.branchId, storedBranch, branches, staff, 'sales')
+      normalizedRole !== 'admin'
+        ? normalizedSession.branchId || resolveEffectiveBranchId(true, normalizedSession.branchId, storedBranch, branches, staff, normalizedRole)
         : storedBranch || 'all';
 
     const savedTab = storageService.getActiveTab() as AppNavTab | null;
     const defaultTab: AppNavTab = normalizedRole === 'admin' ? 'dashboard' : 'sales';
-    const validTabIds = new Set<AppNavTab>(['sales', 'suppliers', 'expenses', 'dashboard', 'settings']);
+    const validTabIds = new Set<AppNavTab>(['sales', 'suppliers', 'expenses', 'dashboard', 'settings', 'staff']);
     const restoredTab: AppNavTab =
       savedTab && validTabIds.has(savedTab) && securityService.canAccessTab(normalizedRole, savedTab)
         ? savedTab
@@ -455,14 +455,16 @@ export default function App() {
   const [receiptModalInitialType, setReceiptModalInitialType] = useState<'قبض' | 'صرف' | undefined>(undefined);
   const [receiptModalInitialChannel, setReceiptModalInitialChannel] = useState<'till' | 'bank' | undefined>(undefined);
 
-  const isAdmin = normalizeRole(currentUserRole) === 'admin';
+  const effectiveUserRole = normalizeRole(currentUserRole);
+  const isAdmin = effectiveUserRole === 'admin';
+  const isBranchManager = effectiveUserRole === 'branch_manager';
   const effectiveSalesBranchId = resolveEffectiveBranchId(
     !isAdmin,
     authSession.branchId,
     selectedBranchId,
     branches,
     staff,
-    currentUserRole
+    effectiveUserRole
   );
   const effectiveActiveBranchId = isAdmin ? selectedBranchId : effectiveSalesBranchId;
 
@@ -525,7 +527,7 @@ export default function App() {
       const nextRole = normalizeRole(next.role);
       setCurrentUserRole(nextRole);
       storageService.saveUserRole(nextRole);
-      if (nextRole === 'sales' && next.branchId) {
+      if (nextRole !== 'admin' && next.branchId) {
         setSelectedBranchId(next.branchId);
         storageService.saveBranchFilter(next.branchId);
       }
@@ -555,11 +557,11 @@ export default function App() {
       setAuthSession(next);
       storageService.saveAuthSession(next);
       const nextRole = normalizeRole(next.role);
-      if (nextRole !== normalizeRole(currentUserRole)) {
+      if (nextRole !== effectiveUserRole) {
         setCurrentUserRole(nextRole);
         storageService.saveUserRole(nextRole);
       }
-      if (nextRole === 'sales' && next.branchId) {
+      if (nextRole !== 'admin' && next.branchId) {
         setSelectedBranchId(next.branchId);
         storageService.saveBranchFilter(next.branchId);
       }
@@ -1229,10 +1231,12 @@ export default function App() {
     if (
       !isAdmin &&
       tabId !== 'receipt' &&
-      !securityService.canAccessTab('sales', tabId)
+      !securityService.canAccessTab(effectiveUserRole, tabId)
     ) {
       showToast(
-        '🔒 هذه الشاشة مخصصة للإدارة والمحاسبة فقط',
+        isBranchManager
+          ? '🔒 هذه الشاشة مخصصة للإدارة والمحاسبة العامة فقط'
+          : '🔒 هذه الشاشة مخصصة لمدير الفرع أو الإدارة والمحاسبة فقط',
         'info'
       );
       return;
@@ -1343,22 +1347,25 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Enforce strict RBAC tab & modal lock whenever role is 'sales'
+  // Enforce strict RBAC tab & modal lock whenever role is branch_manager or sales
   useEffect(() => {
     if (!isAdmin) {
-      if (!securityService.canAccessTab('sales', currentTab)) {
+      if (!securityService.canAccessTab(effectiveUserRole, currentTab)) {
         setCurrentTab('sales');
+      }
+      if (effectiveUserRole === 'sales') {
+        setShowLabOrdersModal(false);
       }
       setShowCurrencyModal(false);
       setShowGoogleSheetsModal(false);
       setShowDailyExportHubModal(false);
     }
-  }, [isAdmin, currentTab]);
+  }, [isAdmin, effectiveUserRole, currentTab]);
 
-  // User Role Switcher - admin can lock into branch sales mode; unlocking back to admin requires Admin PIN
+  // User Role Switcher - admin can preview branch_manager or sales mode; unlocking back to admin requires Admin PIN
   const handleRoleChange = (role: UserRole) => {
     const normalized = normalizeRole(role);
-    if (normalized === normalizeRole(currentUserRole)) return;
+    if (normalized === effectiveUserRole) return;
 
     if (normalized === 'admin') {
       // Strictly gate switching back to Manager / Accountant behind Admin PIN modal
@@ -1367,18 +1374,18 @@ export default function App() {
       return;
     }
 
-    const applySalesSwitch = () => {
+    const applyBranchRoleSwitch = () => {
       const targetBranch = branches.find((b) => b.id === selectedBranchId) || branches[0];
       const updatedSession: AuthUserSession = {
         ...authSession,
-        role: 'sales',
+        role: normalized,
         branchId: targetBranch?.id || authSession.branchId || 'all',
         branchName: targetBranch?.name || authSession.branchName || 'الفرع النشط',
         token: authSession.token || `session-${Date.now()}`
       };
 
-      setCurrentUserRole('sales');
-      storageService.saveUserRole('sales');
+      setCurrentUserRole(normalized);
+      storageService.saveUserRole(normalized);
       setAuthSession(updatedSession);
       storageService.saveAuthSession(updatedSession);
 
@@ -1387,10 +1394,18 @@ export default function App() {
         storageService.saveBranchFilter(targetBranch.id);
       }
       openTabDirectly('sales');
-      showToast('تم التبديل إلى وضع موظف المبيعات — يمكنك العودة للوحة المدير بضغطة زر في أي وقت 💼', 'info');
+      showToast(
+        normalized === 'branch_manager'
+          ? 'تم التبديل إلى وضع مدير الفرع (المبيعات، الطلبيات، المصروفات، والمشتريات المعزولة) 🏢'
+          : 'تم التبديل إلى وضع موظف المبيعات (المبيعات وسندات القبض فقط) 💼',
+        'info'
+      );
     };
 
-    guardNavigation('التبديل إلى وضع موظف المبيعات', applySalesSwitch);
+    guardNavigation(
+      normalized === 'branch_manager' ? 'التبديل إلى وضع مدير الفرع' : 'التبديل إلى وضع موظف المبيعات',
+      applyBranchRoleSwitch
+    );
   };
 
   // Quick Session Lock (قفل الجلسة السريع لكاونتر المبيعات لمنع التلاعب)
@@ -1447,11 +1462,12 @@ export default function App() {
     storageService.saveAuthSession(normalizedSession);
     setCurrentUserRole(normalizedRole);
     storageService.saveUserRole(normalizedRole);
-    if (normalizedRole === 'sales') {
+    if (normalizedRole !== 'admin') {
       setSelectedBranchId(normalizedSession.branchId);
       storageService.saveBranchFilter(normalizedSession.branchId);
       openTabDirectly('sales');
-      showToast(`مرحباً ${normalizedSession.name} — تم فتح واجهة ${normalizedSession.branchName} المعزولة`, 'success');
+      const roleBanner = normalizedRole === 'branch_manager' ? '[مدير الفرع]' : '[موظف المبيعات]';
+      showToast(`مرحباً ${normalizedSession.name} ${roleBanner} — تم فتح واجهة ${normalizedSession.branchName} المعزولة`, 'success');
     } else {
       setSelectedBranchId('all');
       storageService.saveBranchFilter('all');
@@ -3626,7 +3642,7 @@ export default function App() {
       <Sidebar
         currentTab={currentTab}
         onSelectTab={handleSelectTab}
-        currentUserRole={isAdmin ? 'admin' : 'sales'}
+        currentUserRole={effectiveUserRole}
         onChangeUserRole={handleRoleChange}
         center={centerInfo}
         isCollapsed={isSidebarCollapsed}
@@ -3648,7 +3664,7 @@ export default function App() {
           branches={scopedBranchesForUI}
           selectedBranchId={effectiveActiveBranchId}
           onSelectBranch={handleBranchFilterChange}
-          currentUserRole={isAdmin ? 'admin' : 'sales'}
+          currentUserRole={effectiveUserRole}
           isOnline={isOnline}
           isInstallable={isInstallable}
           isInstalled={isInstalled}
@@ -3657,7 +3673,11 @@ export default function App() {
           onOpenMobileMenu={() => setIsMobileDrawerOpen(true)}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          searchPlaceholder={isAdmin ? 'بحث في الفواتير والعملاء والمرضى...' : 'بحث في فواتير الوردية الحالية...'}
+          searchPlaceholder={
+            isAdmin
+              ? 'بحث في الفواتير والعملاء والمرضى...'
+              : 'بحث في فواتير الوردية الحالية...'
+          }
           alertsCount={totalActiveAlertsCount}
           onOpenAuditModal={() => setShowAuditModal(true)}
           activeCurrency={activeCurrency}
@@ -3666,7 +3686,7 @@ export default function App() {
           onOpenGoogleSheetsModal={isAdmin ? () => setShowGoogleSheetsModal(true) : undefined}
           onOpenDailyExportHub={isAdmin ? () => setShowDailyExportHubModal(true) : undefined}
           labOrdersOverdueCount={overdueLabOrdersCount}
-          onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+          onOpenLabOrdersModal={isAdmin || isBranchManager ? () => setShowLabOrdersModal(true) : undefined}
           onQuickLock={handleQuickLockSession}
           onRequestSupervisor={handleRequestSupervisor}
           onReturnToAdmin={() => handleRoleChange('admin')}
@@ -3679,6 +3699,7 @@ export default function App() {
           onOpenDocumentArchive={() => setShowDocumentArchiveModal(true)}
           documentArchiveCount={scopedDocArchivesForUI.length}
           onOpenBackupModal={isAdmin ? () => setShowBackupModal(true) : undefined}
+          onOpenBankVoucher={() => openTab('receipt')}
           onSelectTab={(tab) => openTab(tab)}
           isReceiptModalOpen={showReceiptModal}
         />
@@ -3697,11 +3718,21 @@ export default function App() {
           style={{ paddingBottom: '140px', touchAction: 'auto' }}
         >
           {!isAdmin && (
-            <div className="bg-slate-900/95 border border-amber-500/25 rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-1.5 text-amber-300 font-bold">
-                <span>👤</span>
+            <div
+              className={`bg-slate-900/95 border rounded-2xl px-3 py-2 shadow-md flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                isBranchManager ? 'border-sky-500/35' : 'border-amber-500/25'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-1.5 font-bold ${
+                  isBranchManager ? 'text-sky-300' : 'text-amber-300'
+                }`}
+              >
+                <span>{isBranchManager ? '🏢' : '💼'}</span>
                 <span>
-                  وضع موظف المبيعات ({authSession.branchName}) — مقتصر على إدخالات الوردية الحالية والفرع المخصص فقط
+                  {isBranchManager
+                    ? `وضع مدير الفرع (${authSession.branchName}) — المبيعات وسندات القبض، الطلبيات، المصروفات والمشتريات للفرع فقط`
+                    : `وضع موظف المبيعات (${authSession.branchName}) — مقتصر على فواتير المبيعات وسندات القبض للوردية الحالية فقط`}
                 </span>
               </div>
             </div>
@@ -3729,7 +3760,7 @@ export default function App() {
               staff={scopedStaffForUI}
               selectedBranchId={effectiveActiveBranchId}
               center={centerInfo}
-              currentUserRole={isAdmin ? 'admin' : 'sales'}
+              currentUserRole={effectiveUserRole}
               currencyConfigs={currencies}
               activeCurrency={activeCurrency}
               onAddInvoice={handleAddInvoice}
@@ -3742,7 +3773,7 @@ export default function App() {
               onAddInsuranceClaim={handleAddInsuranceClaim}
               onPayInstallment={handlePayInvoiceInstallment}
               onOpenReceiptModal={() => setShowReceiptModal(true)}
-              onOpenBranchLabOrders={() => setShowLabOrdersModal(true)}
+              onOpenBranchLabOrders={isAdmin || isBranchManager ? () => setShowLabOrdersModal(true) : undefined}
               labOrders={
                 isAdmin
                   ? resolveBranchLabOrders(effectiveActiveBranchId, branches, labOrders, false)
@@ -3839,7 +3870,7 @@ export default function App() {
                 />
               )}
 
-              {currentTab === 'suppliers' && (
+              {(isAdmin || isBranchManager) && currentTab === 'suppliers' && (
                 <SuppliersView
                   suppliers={suppliers}
                   supplyInvoices={isAdmin ? supplyInvoices : activeSalesSupplyInvoices}
@@ -3856,8 +3887,8 @@ export default function App() {
                   onUpdatePurchaseRefItem={isAdmin ? handleUpdatePurchaseRefItem : undefined}
                   onDeletePurchaseRefItem={isAdmin ? handleDeletePurchaseRefItem : undefined}
                   center={centerInfo}
-                  currentUserRole={isAdmin ? 'admin' : 'sales'}
-                  currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'موظف الفرع')}
+                  currentUserRole={effectiveUserRole}
+                  currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'مدير الفرع')}
                   onAddSupplier={isAdmin ? handleAddSupplier : undefined}
                   onDeleteSupplier={isAdmin ? handleDeleteSupplier : undefined}
                   onRecordSupplierPayment={handleRecordSupplierPayment}
@@ -3876,7 +3907,7 @@ export default function App() {
                 />
               )}
 
-              {currentTab === 'expenses' && (
+              {(isAdmin || isBranchManager) && currentTab === 'expenses' && (
                 <ExpensesWorkshopView
                   tickets={isAdmin ? tickets : []}
                   expenses={isAdmin ? expenses : activeSalesExpenses}
@@ -3887,7 +3918,7 @@ export default function App() {
                   bankAccounts={isAdmin ? bankAccounts : []}
                   selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
-                  currentUserRole={isAdmin ? 'admin' : 'sales'}
+                  currentUserRole={effectiveUserRole}
                   onAddTicket={handleAddMaintenance}
                   onDeleteTicket={handleDeleteMaintenance}
                   onUpdateTicketStatus={handleUpdateMaintenanceStatus}
@@ -3942,7 +3973,7 @@ export default function App() {
                 />
               )}
 
-              {currentTab === 'staff' && (
+              {(isAdmin || isBranchManager) && currentTab === 'staff' && (
                 <StaffAttendanceAdvancesView
                   staff={scopedStaffForUI}
                   attendance={isAdmin ? attendance : []}
@@ -3951,7 +3982,7 @@ export default function App() {
                   cashTills={scopedTillsForUI}
                   selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
-                  currentUserRole={isAdmin ? 'admin' : 'sales'}
+                  currentUserRole={effectiveUserRole}
                   invoices={isAdmin ? invoices : activeSalesInvoices}
                   initialSubTab={staffInitialSubTab}
                   onAddStaff={handleAddStaff}
@@ -4088,7 +4119,7 @@ export default function App() {
             activeBranchId={effectiveActiveBranchId}
             customers={isAdmin ? customers : activeSalesCustomers}
             center={centerInfo}
-            currentUserRole={isAdmin ? 'admin' : 'sales'}
+            currentUserRole={effectiveUserRole}
             onResolveAlert={handleResolveAlert}
             onMarkAlertRead={handleMarkAlertRead}
             onMarkAllAlertsRead={handleMarkAllAlertsRead}
@@ -4108,7 +4139,7 @@ export default function App() {
             invoice={selectedReceiptInvoice}
             center={centerInfo}
             printerConfig={printerSettings}
-            currentUserRole={isAdmin ? 'admin' : 'sales'}
+            currentUserRole={effectiveUserRole}
             onClose={() => setSelectedReceiptInvoice(null)}
           />
         </Suspense>
@@ -4191,7 +4222,7 @@ export default function App() {
             activeCurrency={activeCurrency}
             center={centerInfo}
             initialVoucher={receiptModalInitialVoucher}
-            currentUserRole={isAdmin ? 'admin' : 'sales'}
+            currentUserRole={effectiveUserRole}
             lockedBranchId={effectiveActiveBranchId}
             expenseCategories={expenseCategories}
             suppliers={suppliers}
@@ -4232,8 +4263,8 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* External Rx Lab Lens Orders Modal (Branch-Isolated for Sales & Full for Admin) */}
-      {showLabOrdersModal && (
+      {/* External Rx Lab Lens Orders Modal (Branch-Isolated for Branch Manager & Full for Admin) */}
+      {showLabOrdersModal && (isAdmin || isBranchManager) && (
         <Suspense fallback={null}>
           <ExternalLabOrdersModal
             isOpen={showLabOrdersModal}
@@ -4246,8 +4277,8 @@ export default function App() {
             centerInfo={centerInfo}
             branches={scopedBranchesForUI}
             activeBranchId={effectiveActiveBranchId}
-            currentUserRole={isAdmin ? 'admin' : 'sales'}
-            currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'موظف الفرع')}
+            currentUserRole={effectiveUserRole}
+            currentUserName={authSession.name || (isAdmin ? 'الإدارة العامة' : 'مدير الفرع')}
             suppliers={suppliers}
             customerGroups={customerGroups}
             currencies={currencies}
@@ -4334,8 +4365,8 @@ export default function App() {
             documents={scopedDocArchivesForUI}
             branches={scopedBranchesForUI}
             selectedBranchId={effectiveActiveBranchId}
-            currentUserRole={isAdmin ? 'admin' : 'sales'}
-            recordedByName={authSession.name || (isAdmin ? 'المدير العام' : 'موظف المبيعات')}
+            currentUserRole={effectiveUserRole}
+            recordedByName={authSession.name || (isAdmin ? 'المدير العام' : isBranchManager ? 'مدير الفرع' : 'موظف المبيعات')}
             onAddDocument={handleAddDocumentArchive}
             onDeleteDocument={handleDeleteDocumentArchive}
             onShowToast={showToast}

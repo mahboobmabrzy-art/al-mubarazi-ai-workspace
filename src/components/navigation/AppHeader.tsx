@@ -12,11 +12,15 @@ const ADMIN_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string;
   { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' }
 ];
 
-const SALES_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
+const BRANCH_MANAGER_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
   { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' },
   { id: 'expenses', label: 'المصروفات التشغيلية', shortLabel: 'المصروفات', icon: '💸' },
   { id: 'suppliers', label: 'مشتريات عدسات وإطارات', shortLabel: 'مشتريات', icon: '🚚' },
   { id: 'staff', label: 'سلف الموظفين', shortLabel: 'السلف', icon: '💵' }
+];
+
+const SALES_CORE_TABS: Array<{ id: AppNavTab; label: string; shortLabel: string; icon: string }> = [
+  { id: 'sales', label: 'المبيعات والفواتير', shortLabel: 'المبيعات', icon: '🧾' }
 ];
 
 interface AppHeaderProps {
@@ -107,8 +111,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 }) => {
   const effectiveRole = normalizeRole(currentUserRole);
   const isAdmin = effectiveRole === 'admin';
+  const isBranchManager = effectiveRole === 'branch_manager';
   const isBranchLocked = !isAdmin;
-  const visibleCoreTabs = isAdmin ? ADMIN_CORE_TABS : SALES_CORE_TABS;
+  const visibleCoreTabs = isAdmin
+    ? ADMIN_CORE_TABS
+    : isBranchManager
+    ? BRANCH_MANAGER_CORE_TABS
+    : SALES_CORE_TABS;
   const coreNavScrollRef = useRef<HTMLDivElement>(null);
   const toolsScrollRef = useRef<HTMLDivElement>(null);
 
@@ -324,7 +333,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <div
           ref={coreNavScrollRef}
           className={`flex-1 grid ${
-            isAdmin ? 'grid-cols-5' : 'grid-cols-4'
+            isAdmin
+              ? 'grid-cols-5'
+              : isBranchManager
+              ? 'grid-cols-4'
+              : onOpenBankVoucher
+              ? 'grid-cols-2'
+              : 'grid-cols-1'
           } items-center gap-1 sm:gap-1.5`}
         >
           {visibleCoreTabs.map((item) => {
@@ -348,6 +363,23 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               </button>
             );
           })}
+          {!isAdmin && !isBranchManager && onOpenBankVoucher && (
+            <button
+              id="nav-receipt-quick"
+              type="button"
+              onClick={onOpenBankVoucher}
+              className={`min-h-[44px] sm:h-10 min-w-0 px-1 sm:px-3 py-1 sm:py-0 rounded-xl font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 cursor-pointer active:scale-95 ${
+                isReceiptModalOpen
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-600/30 ring-1 ring-emerald-300/40'
+                  : 'bg-slate-900/90 text-emerald-300 hover:text-white hover:bg-slate-800 border border-emerald-500/30'
+              }`}
+              title="إصدار سند قبض للوردية الحالية"
+            >
+              <span className="text-sm sm:text-base shrink-0 leading-none">💵</span>
+              <span className="text-[11px] sm:text-xs hidden sm:inline truncate">سند القبض</span>
+              <span className="text-[10px] sm:hidden truncate max-w-full leading-tight">سند قبض</span>
+            </button>
+          )}
         </div>
 
         <button
@@ -480,8 +512,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {/* External Rx Lab Orders Button (Accessible to Admin & Branch Staff) */}
-        {onOpenLabOrdersModal && (
+        {/* External Rx Lab Orders Button (Accessible to Admin & Branch Manager only) */}
+        {(isAdmin || isBranchManager) && onOpenLabOrdersModal && (
           <button
             type="button"
             onClick={onOpenLabOrdersModal}

@@ -118,6 +118,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onRegisterQuickSave
 }) => {
   const isAdmin = currentUserRole === 'admin';
+  const isBranchManager = currentUserRole === 'branch_manager';
   const isBranchRestricted = !isAdmin;
   const effectiveBranchId = resolveEffectiveBranchId(
     isBranchRestricted,
@@ -138,10 +139,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   useEffect(() => {
-    if (!isAdmin && activeTab !== 'invoices') {
+    if (!isAdmin && !(isBranchManager && activeTab === 'external_orders') && activeTab !== 'invoices') {
       setActiveTab('invoices');
     }
-  }, [isAdmin, activeTab]);
+  }, [isAdmin, isBranchManager, activeTab]);
   const [labStatusFilter, setLabStatusFilter] = useState<string>('all');
   const [selectedLabOrderForPrint, setSelectedLabOrderForPrint] = useState<ExternalLabOrder | null>(null);
   const [activeChatOrderId, setActiveChatOrderId] = useState<string | null>(null);
@@ -692,34 +693,34 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
         </div>
       </div>
 
-      {/* Main Tabs (Admin: all 3 tabs; Sales: strictly supply invoices for lenses/frames) */}
+      {/* Main Tabs (Admin: all 3 tabs; Branch Manager: external orders + supply invoices) */}
       <div className="flex items-center gap-2 border-b border-slate-800 pb-2 overflow-x-auto">
         {isAdmin && (
-          <>
-            <button
-              onClick={() => setActiveTab('suppliers')}
-              className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                activeTab === 'suppliers'
-                  ? 'bg-sky-600 text-white shadow-md'
-                  : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              <Truck className="w-4 h-4" />
-              <span>قائمة الموردين والشركات ({suppliers.length})</span>
-            </button>
+          <button
+            onClick={() => setActiveTab('suppliers')}
+            className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              activeTab === 'suppliers'
+                ? 'bg-sky-600 text-white shadow-md'
+                : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
+            }`}
+          >
+            <Truck className="w-4 h-4" />
+            <span>قائمة الموردين والشركات ({suppliers.length})</span>
+          </button>
+        )}
 
-            <button
-              onClick={() => setActiveTab('external_orders')}
-              className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                activeTab === 'external_orders'
-                  ? 'bg-sky-600 text-white shadow-md'
-                  : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
-              }`}
-            >
-              <span>🔬</span>
-              <span>الطلبيات الخارجية للموردين ({labOrders.length})</span>
-            </button>
-          </>
+        {(isAdmin || isBranchManager) && (
+          <button
+            onClick={() => setActiveTab('external_orders')}
+            className={`min-h-[44px] px-4 py-2 rounded-2xl font-bold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+              activeTab === 'external_orders'
+                ? 'bg-sky-600 text-white shadow-md'
+                : 'bg-slate-900/60 text-slate-400 hover:text-white border border-slate-800'
+            }`}
+          >
+            <span>🔬</span>
+            <span>الطلبيات الخارجية للموردين ({labOrders.length})</span>
+          </button>
         )}
 
         <button
@@ -1237,7 +1238,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       )}
 
       {/* TAB 3: STREAMLINED EXTERNAL ORDERS (Sales-style SAR Table) */}
-      {isAdmin && activeTab === 'external_orders' && (
+      {(isAdmin || isBranchManager) && activeTab === 'external_orders' && (
         <div className="space-y-4">
           {/* External Orders Filter Strip & Quick Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

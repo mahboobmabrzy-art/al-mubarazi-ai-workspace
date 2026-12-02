@@ -488,7 +488,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activityLogs = useMemo(() => {
     const getRoleLabel = (role?: UserRole) => {
       if (!role) return 'النظام';
-      return normalizeRole(role) === 'admin' ? 'مدير عام / محاسب' : 'موظف مبيعات';
+      const eff = normalizeRole(role);
+      if (eff === 'admin') return 'مدير عام / محاسب';
+      if (eff === 'branch_manager') return 'مدير الفرع';
+      return 'موظف مبيعات';
     };
 
     const inferCategory = (a: AuditAlert): 'price_change' | 'invoice_delete' | 'other' => {

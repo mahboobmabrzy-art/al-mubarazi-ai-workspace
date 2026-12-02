@@ -11,7 +11,12 @@ import {
   StaffAttendanceRecord,
   CenterInfo
 } from '../types';
-import { appendRowToSheet, getAccessToken } from './googleSheetsService';
+import {
+  getAccessToken,
+  getMonthlyBranchSheetTitle,
+  MonthlySheetEntry,
+  upsertRowsToMonthlyBranchSheet
+} from './googleSheetsService';
 
 export interface DailyBranchMovementDataset {
   date: string;
@@ -414,7 +419,7 @@ export function exportDailyBranchToExcel(
 }
 
 /**
- * التصدير المباشر لحركة اليوم الكاملة للفرع إلى جدول Google Sheets المعتمد
+ * التصدير المباشر لحركة اليوم الكاملة للفرع إلى ورقة شهرية واحدة لكل فرع في Google Sheets (دون تكرار أو مسح للأيام السابقة)
  */
 export async function exportDailyBranchToGoogleSheets(
   dataset: DailyBranchMovementDataset,
@@ -425,75 +430,173 @@ export async function exportDailyBranchToGoogleSheets(
     throw new Error('يرجى ربط جلسة Google أولاً من نافذة مزامنة Google Sheets');
   }
 
-  let syncedRows = 0;
+  const groupedBySheet = new Map<string, MonthlySheetEntry[]>();
+  const addEntry = (sheetTitle: string, entry: MonthlySheetEntry) => {
+    const list = groupedBySheet.get(sheetTitle) || [];
+    list.push(entry);
+    groupedBySheet.set(sheetTitle, list);
+  };
 
-  // 1. Daily Summary Row
-  await appendRowToSheet('حركة_اليوم_ملخص', [
-    dataset.date,
-    dataset.branchName,
-    center.shortName || center.name || 'المبرزي للبصريات',
-    dataset.summary.totalSalesYER,
-    dataset.summary.cashSalesYER,
-    dataset.summary.creditRemainingYER,
-    dataset.summary.receiptsInYER,
-    dataset.summary.expensesYER,
-    dataset.summary.vouchersOutYER,
-    dataset.summary.netCashFlowYER,
-    dataset.summary.totalTillsBalanceYER,
-    dataset.summary.totalBanksBalanceYER,
-    new Date().toLocaleString('ar-YE')
-  ]);
-  syncedRows++;
+  const nowStr = new Date().toLocaleString('ar-YE');
+  const exportDateStr =
+    dataset.date === 'all' ? new Date().toISOString().slice(0, 10) : dataset.date;
+
+  // 1. Daily Summary Entry routed to the target branch monthly sheet (or general sheet if 'all')
+  const summarySheetTitle = getMonthlyBranchSheetTitle(
+    dataset.branchId === 'all' ? 'الإدارة العامة' : dataset.branchName,
+    exportDateStr
+  );
+  addEntry(summarySheetTitle, {
+    key: `SUM:${exportDateStr}:${dataset.branchId}`,
+    row: [
+      exportDateStr,
+      'ملخص حركة اليوم',
+      `DAY-${exportDateStr}`,
+      center.shortName || center.name || 'المبرزي للبصريات',
+      '',
+      `مبيعات: ${dataset.summary.totalSalesYER.toLocaleString()} | محصل: ${dataset.summary.cashSalesYER.toLocaleString()} | قبض: ${dataset.summary.receiptsInYER.toLocaleString()} | مصروف: ${dataset.summary.expensesYER.toLocaleString()} | صرف: ${dataset.summary.vouchersOutYER.toLocaleString()}`,
+      dataset.branchName,
+      `صناديق: ${dataset.summary.totalTillsBalanceYER.toLocaleString()} | مصارف: ${dataset.summary.totalBanksBalanceYER.toLocaleString()}`,
+      dataset.summary.totalSalesYER,
+      dataset.summary.totalInflowsYER,
+      dataset.summary.totalOutflowsYER,
+      `صافي: ${dataset.summary.netCashFlowYER.toLocaleString()} ر.ي`,
+      nowStr
+    ]
+  });
 
   // 2. Daily Invoices
   for (const inv of dataset.invoices) {
-    await appendRowToSheet('الفواتير', [
-      inv.invoiceNumber,
-      inv.createdAt,
-      inv.customerName,
-      inv.customerPhone || '',
-      inv.branchName || dataset.branchName,
-      inv.paymentTerm,
-      inv.totalYER,
-      inv.paidYER,
-      inv.remainingYER,
-      inv.status,
-      'حركة اليوم للفرع'
-    ]);
-    syncedRows++;
+    const dateStr = String(inv.createdAt || exportDateStr).slice(0, 10);
+    const branch = inv.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'المركز الرئيسي');
+    const itemsText = inv.items.map((it) => `${it.productName} (${it.quantity})`).join(' | ');
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `INV:${inv.invoiceNumber || inv.id}`,
+      row: [
+        dateStr,
+        'فاتورة مبيعات',
+        inv.invoiceNumber || inv.id,
+        inv.customerName || 'عميل نقدي',
+        inv.customerPhone || '',
+        itemsText ? `${inv.paymentTerm} | ${itemsText}` : inv.paymentTerm,
+        branch,
+        inv.bankAccountName || inv.cashTillName || `صندوق ${branch}`,
+        inv.totalYER || 0,
+        inv.paidYER || 0,
+        inv.remainingYER || 0,
+        inv.status || 'جاهز للتسليم',
+        nowStr
+      ]
+    });
   }
 
   // 3. Daily Receipts & Vouchers
   for (const rec of dataset.receipts) {
-    await appendRowToSheet('سندات_القبض', [
-      rec.voucherNumber,
-      rec.date,
-      `${rec.type} - ${rec.partyName}`,
-      rec.amountYER,
-      rec.branchName || dataset.branchName,
-      rec.channelDestination || 'الصندوق',
-      rec.receivedBy,
-      `${rec.category}${rec.notes ? ' | ' + rec.notes : ''}`
-    ]);
-    syncedRows++;
+    const dateStr = String(rec.date || exportDateStr).slice(0, 10);
+    const branch = rec.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'المركز الرئيسي');
+    const isOut = rec.type === 'صرف';
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `REC:${rec.voucherNumber || rec.id}`,
+      row: [
+        dateStr,
+        isOut ? 'سند صرف' : 'سند قبض',
+        rec.voucherNumber || rec.id,
+        rec.partyName || '',
+        '',
+        `${rec.category || ''}${rec.notes ? ' | ' + rec.notes : ''}`,
+        branch,
+        rec.channelDestination || `صندوق ${branch}`,
+        rec.amountYER || 0,
+        isOut ? 0 : rec.amountYER || 0,
+        isOut ? rec.amountYER || 0 : 0,
+        rec.receivedBy || 'أمين الصندوق',
+        nowStr
+      ]
+    });
   }
 
   // 4. Daily Expenses
   for (const exp of dataset.expenses) {
-    await appendRowToSheet('المصروفات', [
-      exp.id,
-      exp.date,
-      exp.title,
-      exp.amountYER,
-      exp.category,
-      exp.branchName || dataset.branchName,
-      exp.notes || ''
-    ]);
-    syncedRows++;
+    const dateStr = String(exp.date || exportDateStr).slice(0, 10);
+    const branch = exp.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'المركز الرئيسي');
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `EXP:${exp.id}`,
+      row: [
+        dateStr,
+        'مصروف تشغيلي',
+        exp.id,
+        exp.recordedBy || 'موظف الفرع',
+        '',
+        `${exp.category || 'عام'}: ${exp.title || ''}${exp.notes ? ' | ' + exp.notes : ''}`,
+        branch,
+        exp.paidFromChannel || `صندوق ${branch}`,
+        exp.amountYER || 0,
+        0,
+        exp.amountYER || 0,
+        'مصروف معتمد',
+        nowStr
+      ]
+    });
   }
 
+  // 5. Daily Supply Invoices
+  for (const sup of dataset.supplyInvoices) {
+    const dateStr = String(sup.date || exportDateStr).slice(0, 10);
+    const branch = sup.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'المركز الرئيسي');
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `SUP:${sup.invoiceNumber || sup.id}`,
+      row: [
+        dateStr,
+        'فاتورة مشتريات',
+        sup.invoiceNumber || sup.id,
+        sup.supplierName || 'مورد',
+        '',
+        sup.itemsDescription || 'توريد بضائع',
+        branch,
+        sup.tillOrBankName || `صندوق ${branch}`,
+        sup.totalAmountYER || 0,
+        0,
+        sup.paidAmountYER || 0,
+        `متبقي: ${(sup.remainingAmountYER || 0).toLocaleString()} ر.ي`,
+        nowStr
+      ]
+    });
+  }
+
+  // 6. Daily Advances
+  for (const adv of dataset.advances) {
+    const dateStr = String(adv.date || exportDateStr).slice(0, 10);
+    const matchedTill = dataset.cashTills.find((t) => t.id === adv.paidFromCashTillId);
+    const branch = matchedTill?.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'الإدارة العامة');
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `ADV:${adv.id}`,
+      row: [
+        dateStr,
+        adv.type || 'سلفة موظف',
+        adv.id,
+        adv.staffName || '',
+        '',
+        `قسط شهري: ${(adv.monthlyDeductionYER || 0).toLocaleString()} ر.ي${adv.notes ? ' | ' + adv.notes : ''}`,
+        branch,
+        adv.paidFromCashTillName || `صندوق ${branch}`,
+        adv.amountYER || 0,
+        0,
+        adv.amountYER || 0,
+        adv.repaymentStatus || 'قيد الخصم',
+        nowStr
+      ]
+    });
+  }
+
+  let syncedRows = 0;
+  for (const [sheetTitle, entries] of groupedBySheet.entries()) {
+    const res = await upsertRowsToMonthlyBranchSheet(sheetTitle, entries);
+    syncedRows += res.appended + res.updated;
+  }
+
+  const sheetNamesList = Array.from(groupedBySheet.keys()).join('، ');
   return {
     syncedRows,
-    message: `تم ترحيل حركة اليوم الكاملة لفرع (${dataset.branchName}) بواقع ${syncedRows} سجل مباشر إلى Google Sheets`
+    message: `تم ترحيل وتحديث ${syncedRows} سجل في الجدول الشهري الموحد (${sheetNamesList}) دون تكرار أو حذف`
   };
 }

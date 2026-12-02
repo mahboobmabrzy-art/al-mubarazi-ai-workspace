@@ -216,8 +216,9 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
   const [searchTerm, setSearchTerm] = useState('');
   const [branchFilter, setBranchFilter] = useState('all');
 
-  const roleTitles: Record<'admin' | 'sales', { label: string; badge: string }> = {
+  const roleTitles: Record<'admin' | 'branch_manager' | 'sales', { label: string; badge: string }> = {
     admin: { label: 'المدير / المحاسب', badge: 'emerald' },
+    branch_manager: { label: 'مدير الفرع', badge: 'sky' },
     sales: { label: 'موظف المبيعات', badge: 'amber' }
   };
 
@@ -237,7 +238,13 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
     const finalSalary = totalCalculatedSalary > 0 ? totalCalculatedSalary : sSalary;
     const managerNameVal = sManagerName.trim() || center.name || 'الإدارة العامة';
 
-    const normalizedRole = isGenAdmin ? 'admin' : sRole === 'admin' ? 'admin' : 'sales';
+    const normalizedRole = isGenAdmin
+      ? 'admin'
+      : sRole === 'admin'
+      ? 'admin'
+      : sRole === 'branch_manager'
+      ? 'branch_manager'
+      : 'sales';
     const nextBranchId = isGenAdmin ? 'all' : b ? b.id : editingStaff.branchId;
     const nextBranchName = isGenAdmin ? 'عام لجميع الفروع' : b ? b.name : editingStaff.branchName;
     const branchChanged = nextBranchId !== editingStaff.branchId;
@@ -1715,11 +1722,12 @@ export const StaffAttendanceAdvancesView: React.FC<StaffAttendanceAdvancesViewPr
             <div>
               <label className="block text-slate-300 font-bold mb-1">المسمى الإداري والصلاحية:</label>
               <select
-                value={sRole === 'admin' ? 'admin' : 'sales'}
-                onChange={(e) => setSRole(e.target.value as 'admin' | 'sales')}
+                value={sRole === 'admin' ? 'admin' : sRole === 'branch_manager' ? 'branch_manager' : 'sales'}
+                onChange={(e) => setSRole(e.target.value as 'admin' | 'branch_manager' | 'sales')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
               >
                 <option value="sales">موظف المبيعات</option>
+                <option value="branch_manager">مدير الفرع</option>
                 <option value="admin">المدير / المحاسب</option>
               </select>
             </div>

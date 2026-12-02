@@ -79,7 +79,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
 
   const effectiveBranchId =
-    currentUserRole === 'sales' && selectedBranchId !== 'all' ? selectedBranchId : branchFilter;
+    currentUserRole !== 'admin' && selectedBranchId !== 'all' ? selectedBranchId : branchFilter;
 
   const dataset = useMemo(
     () =>
@@ -275,7 +275,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
               </label>
               <select
                 value={effectiveBranchId}
-                disabled={currentUserRole === 'sales' && selectedBranchId !== 'all'}
+                disabled={currentUserRole !== 'admin' && selectedBranchId !== 'all'}
                 onChange={(e) => setBranchFilter(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-sky-500"
               >
@@ -362,7 +362,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
               >
                 <span>📑</span>
                 <span>
-                  {isExportingSheets ? 'جاري الترحيل إلى Google Sheets...' : 'ترحيل حركة اليوم إلى Google Sheets'}
+                  {isExportingSheets ? 'جاري الترحيل إلى الورقة الشهرية...' : 'ترحيل إلى Google Sheets (ورقة الفرع الشهرية)'}
                 </span>
               </button>
             </div>

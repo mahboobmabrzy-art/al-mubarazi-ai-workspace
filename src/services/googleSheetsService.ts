@@ -333,8 +333,583 @@ export const getCurrentUser = (): User | null => {
   return auth.currentUser;
 };
 
+const knownSpreadsheetTabsCache = new Map<string, Set<string>>();
+
+export const MONTHLY_BRANCH_HEADERS = [
+  'معرف السجل',
+  'التاريخ',
+  'نوع الحركة',
+  'المرجع / الرقم',
+  'الطرف / العميل / المورد',
+  'رقم الجوال',
+  'التفاصيل / البيان',
+  'الفرع',
+  'القناة المالية',
+  'المبلغ الإجمالي (ر.ي)',
+  'المدفوع / الوارد (ر.ي)',
+  'المتبقي / الصادر (ر.ي)',
+  'الحالة / الاعتماد',
+  'وقت الترحيل'
+];
+
+export function extractMonthKey(rawDate?: string): string {
+  const s = String(rawDate || '').trim();
+  const isoMatch = s.match(/(\d{4})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}`;
+  }
+  const slashMatch = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (slashMatch) {
+    return `${slashMatch[3]}-${slashMatch[2].padStart(2, '0')}`;
+  }
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function sanitizeSheetTitle(rawTitle: string): string {
+  const cleaned = String(rawTitle || '')
+    .replace(/[\[\]\*\?:\/\\]/g, '-')
+    .replace(/^'+|'+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || 'الفرع').slice(0, 95);
+}
+
+export function getMonthlyBranchSheetTitle(branchName?: string, rawDate?: string): string {
+  const raw = String(branchName || '').trim();
+  const isGlobal =
+    !raw ||
+    raw === 'all' ||
+    raw === 'كافة الفروع' ||
+    raw === 'كافة فروع صنعاء' ||
+    raw === 'كافة الفروع والإدارات' ||
+    raw === 'جميع فروع صنعاء';
+  const resolvedBranch = isGlobal ? 'الإدارة العامة' : raw;
+  const monthKey = extractMonthKey(rawDate);
+  return sanitizeSheetTitle(`${resolvedBranch}_${monthKey}`);
+}
+
+function escapeA1SheetName(sheetTitle: string): string {
+  return `'${sheetTitle.replace(/'/g, "''")}'`;
+}
+
+async function ensureSheetExists(
+  activeId: string,
+  sheetTitle: string,
+  token: string,
+  forceRefresh = false
+): Promise<void> {
+  let tabSet = knownSpreadsheetTabsCache.get(activeId);
+  if (!tabSet || forceRefresh) {
+    const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}?fields=sheets.properties(sheetId,title)`;
+    const metaRes = await fetchWithTimeout(
+      metaUrl,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` }
+      },
+      8000
+    );
+    if (metaRes.status === 401) {
+      clearStoredAccessTokenOnly();
+      throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+    }
+    if (!metaRes.ok) {
+      const errText = await metaRes.text();
+      throw new Error(`تعذر قراءة أوراق جدول Google (${metaRes.status}): ${errText}`);
+    }
+    const metaJson = (await metaRes.json()) as {
+      sheets?: Array<{ properties?: { sheetId?: number; title?: string } }>;
+    };
+    tabSet = new Set(
+      (metaJson.sheets || [])
+        .map((s) => s.properties?.title)
+        .filter((t): t is string => Boolean(t))
+    );
+    knownSpreadsheetTabsCache.set(activeId, tabSet);
+  }
+
+  if (tabSet.has(sheetTitle)) return;
+
+  const createUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}:batchUpdate`;
+  const createRes = await fetchWithTimeout(
+    createUrl,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        requests: [
+          {
+            addSheet: {
+              properties: {
+                title: sheetTitle,
+                rightToLeft: true
+              }
+            }
+          }
+        ]
+      })
+    },
+    8000
+  );
+
+  if (createRes.status === 401) {
+    clearStoredAccessTokenOnly();
+    throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+  }
+
+  if (!createRes.ok) {
+    const errText = await createRes.text();
+    if (errText.includes('already exists')) {
+      tabSet.add(sheetTitle);
+      return;
+    }
+    throw new Error(`تعذر إنشاء ورقة الشهر للفرع [${sheetTitle}] (${createRes.status}): ${errText}`);
+  }
+
+  tabSet.add(sheetTitle);
+}
+
+export interface MonthlySheetEntry {
+  key: string;
+  row: (string | number)[];
+}
+
 /**
- * إلحاق صف جديد في جدول جوجل بواسطة Sheets API v4
+ * كتابة وتحديث السجلات في الورقة الشهرية الموحدة للفرع دون حذف البيانات السابقة أو تكرار الصفوف
+ */
+export async function upsertRowsToMonthlyBranchSheet(
+  sheetTitle: string,
+  entries: MonthlySheetEntry[],
+  headers: string[] = MONTHLY_BRANCH_HEADERS
+): Promise<{ updated: number; appended: number }> {
+  if (entries.length === 0) return { updated: 0, appended: 0 };
+
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error('جلسة Google Sheets غير نشطة — يرجى ربط أو تجديد الجلسة من أيقونة المزامنة');
+  }
+
+  const activeId = getSpreadsheetId();
+  await ensureSheetExists(activeId, sheetTitle, token);
+
+  // Deduplicate incoming batch by key (latest payload wins)
+  const dedupedMap = new Map<string, MonthlySheetEntry>();
+  for (const entry of entries) {
+    if (!entry.key) continue;
+    dedupedMap.set(entry.key, entry);
+  }
+  const dedupedEntries = Array.from(dedupedMap.values());
+  if (dedupedEntries.length === 0) return { updated: 0, appended: 0 };
+
+  const encodedRange = encodeURIComponent(`${escapeA1SheetName(sheetTitle)}!A:A`);
+  const readUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/${encodedRange}`;
+  let readRes = await fetchWithTimeout(
+    readUrl,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` }
+    },
+    8000
+  );
+
+  if (readRes.status === 401) {
+    clearStoredAccessTokenOnly();
+    throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+  }
+
+  if (!readRes.ok && readRes.status === 400) {
+    // Cache might be stale if tab was manually renamed/deleted; refresh and re-ensure
+    await ensureSheetExists(activeId, sheetTitle, token, true);
+    readRes = await fetchWithTimeout(
+      readUrl,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` }
+      },
+      8000
+    );
+  }
+
+  if (!readRes.ok) {
+    const errText = await readRes.text();
+    throw new Error(`تعذر قراءة ورقة [${sheetTitle}] (${readRes.status}): ${errText}`);
+  }
+
+  const readJson = (await readRes.json()) as { values?: string[][] };
+  const colA = readJson.values || [];
+  const isSheetEmpty = colA.length === 0;
+
+  const existingRowByKey = new Map<string, number>();
+  colA.forEach((cellRow, idx) => {
+    const k = String(cellRow?.[0] || '').trim();
+    if (k && idx > 0) {
+      existingRowByKey.set(k, idx + 1);
+    } else if (k && idx === 0 && k !== headers[0]) {
+      existingRowByKey.set(k, 1);
+    }
+  });
+
+  const colCount = headers.length;
+  const lastColLetter = String.fromCharCode(64 + colCount); // e.g., N for 14 columns
+  const normalizeRow = (entry: MonthlySheetEntry): (string | number)[] => {
+    const out: (string | number)[] = [entry.key, ...entry.row];
+    while (out.length < colCount) out.push('');
+    return out.slice(0, colCount);
+  };
+
+  const updateData: Array<{ range: string; values: (string | number)[][] }> = [];
+  const appendRows: (string | number)[][] = [];
+
+  if (isSheetEmpty) {
+    appendRows.push(headers);
+  }
+
+  for (const entry of dedupedEntries) {
+    const normalized = normalizeRow(entry);
+    const existingRowNum = existingRowByKey.get(entry.key);
+    if (existingRowNum) {
+      updateData.push({
+        range: `${escapeA1SheetName(sheetTitle)}!A${existingRowNum}:${lastColLetter}${existingRowNum}`,
+        values: [normalized]
+      });
+    } else {
+      appendRows.push(normalized);
+    }
+  }
+
+  if (updateData.length > 0) {
+    const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values:batchUpdate`;
+    const batchRes = await fetchWithTimeout(
+      batchUrl,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: updateData
+        })
+      },
+      10000
+    );
+    if (batchRes.status === 401) {
+      clearStoredAccessTokenOnly();
+      throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+    }
+    if (!batchRes.ok) {
+      const errText = await batchRes.text();
+      throw new Error(`فشل تحديث السجلات في [${sheetTitle}] (${batchRes.status}): ${errText}`);
+    }
+  }
+
+  if (appendRows.length > 0) {
+    const appendRange = encodeURIComponent(`${escapeA1SheetName(sheetTitle)}!A1`);
+    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/${appendRange}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+    const appendRes = await fetchWithTimeout(
+      appendUrl,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          majorDimension: 'ROWS',
+          values: appendRows
+        })
+      },
+      10000
+    );
+    if (appendRes.status === 401) {
+      clearStoredAccessTokenOnly();
+      throw new Error('انتهت صلاحية رمز جلسة Google — يرجى تجديد الربط بنقرة واحدة من أيقونة المزامنة');
+    }
+    if (!appendRes.ok) {
+      const errText = await appendRes.text();
+      throw new Error(`فشل إلحاق السجلات في [${sheetTitle}] (${appendRes.status}): ${errText}`);
+    }
+  }
+
+  return {
+    updated: updateData.length,
+    appended: isSheetEmpty ? Math.max(0, appendRows.length - 1) : appendRows.length
+  };
+}
+
+function buildMonthlyEntryForEntity(
+  entity: SyncQueueItem['entity'],
+  p: any,
+  fallbackBranchName?: string,
+  fallbackDate?: string,
+  actionNote?: string
+): { sheetTitle: string; entry: MonthlySheetEntry } | null {
+  if (!p) return null;
+  const nowStr = new Date().toLocaleString('ar-YE');
+  const defaultDate = fallbackDate || new Date().toISOString().slice(0, 10);
+
+  switch (entity) {
+    case 'invoice': {
+      const dateStr = String(p.createdAt || p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.invoiceNumber || p.id || `INV-${Date.now()}`;
+      const itemsText = Array.isArray(p.items)
+        ? p.items.map((it: any) => `${it.productName || ''} (${it.quantity || 1})`).join(' | ')
+        : p.notes || '';
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `INV:${ref}`,
+          row: [
+            dateStr,
+            'فاتورة مبيعات',
+            ref,
+            p.customerName || p.patientName || 'عميل نقدي',
+            p.customerPhone || p.patientPhone || '',
+            itemsText ? `${p.paymentTerm || 'نقداً'} | ${itemsText}` : p.paymentTerm || 'نقداً',
+            branch,
+            p.bankAccountName || p.cashTillName || `صندوق ${branch}`,
+            p.totalYER || p.totalAmountYER || 0,
+            p.paidYER || 0,
+            p.remainingYER || 0,
+            actionNote || p.status || 'جاهز للتسليم',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'receipt': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.voucherNumber || p.id || `REC-${Date.now()}`;
+      const isOut = p.type === 'صرف';
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `REC:${ref}`,
+          row: [
+            dateStr,
+            isOut ? 'سند صرف' : 'سند قبض',
+            ref,
+            p.partyName || p.customerName || '',
+            '',
+            `${p.category || ''}${p.notes ? ' | ' + p.notes : ''}`.trim() || 'سند مالي',
+            branch,
+            p.channelDestination || (p.channelType === 'bank' ? 'حساب مصرفي' : `صندوق ${branch}`),
+            p.amountYER || 0,
+            isOut ? 0 : p.amountYER || 0,
+            isOut ? p.amountYER || 0 : 0,
+            p.receivedBy || 'أمين الصندوق',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'expense': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.id || `EXP-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `EXP:${ref}`,
+          row: [
+            dateStr,
+            'مصروف تشغيلي',
+            ref,
+            p.recordedBy || 'موظف الفرع',
+            '',
+            `${p.category || 'عام'}: ${p.title || ''}${p.notes ? ' | ' + p.notes : ''}`,
+            branch,
+            p.paidFromChannel || `صندوق ${branch}`,
+            p.amountYER || 0,
+            0,
+            p.amountYER || 0,
+            'مصروف معتمد',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'supply_invoice': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.invoiceNumber || p.id || `SUP-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `SUP:${ref}`,
+          row: [
+            dateStr,
+            'فاتورة مشتريات',
+            ref,
+            p.supplierName || 'مورد',
+            '',
+            p.itemsDescription || 'توريد بضائع',
+            branch,
+            p.tillOrBankName || `صندوق ${branch}`,
+            p.totalAmountYER || 0,
+            0,
+            p.paidAmountYER || 0,
+            `متبقي: ${(p.remainingAmountYER || 0).toLocaleString()} ر.ي`,
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'advance': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'الإدارة العامة';
+      const ref = p.id || `ADV-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `ADV:${ref}`,
+          row: [
+            dateStr,
+            p.type || 'سلفة موظف',
+            ref,
+            p.staffName || '',
+            '',
+            `قسط شهري: ${(p.monthlyDeductionYER || 0).toLocaleString()} ر.ي${p.notes ? ' | ' + p.notes : ''}`,
+            branch,
+            p.paidFromCashTillName || `صندوق ${branch}`,
+            p.amountYER || 0,
+            0,
+            p.amountYER || 0,
+            p.repaymentStatus || 'قيد الخصم',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'sales_return': {
+      const dateStr = String(p.createdAt || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.returnNumber || p.id || `RET-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `RET:${ref}`,
+          row: [
+            dateStr,
+            'مردود مبيعات',
+            ref,
+            p.customerName || '',
+            '',
+            `أصل الفاتورة: ${p.originalInvoiceNumber || '-'} | ${p.reason || ''}`,
+            branch,
+            p.refundChannelType === 'حساب_مصرفي'
+              ? `${p.bankAccountName || 'مصرف'} (${p.bankReferenceNumber || ''})`
+              : p.cashTillName || `صندوق ${branch}`,
+            p.returnAmountYER || 0,
+            0,
+            p.returnAmountYER || 0,
+            p.approvedBy ? `اعتماد: ${p.approvedBy}` : p.recordedBy || '',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'eod_report': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.reportNumber || p.id || `EOD-${dateStr}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `EOD:${dateStr}:${p.branchId || branch}`,
+          row: [
+            dateStr,
+            'إغلاق نهاية الدوام',
+            ref,
+            p.cashierName || '',
+            '',
+            `مبيعات: ${(p.totalSalesYER || 0).toLocaleString()} | نقدي: ${(p.cashSalesYER || 0).toLocaleString()} | قبض: ${(p.receiptsCollectedYER || 0).toLocaleString()} | مصروف: ${(p.expensesPaidYER || 0).toLocaleString()} | جرد: ${(p.actualCountedCashYER || 0).toLocaleString()} (${p.varianceStatus || 'مطابق'})`,
+            branch,
+            p.depositChannelName || `صندوق ${branch}`,
+            p.totalSalesYER || 0,
+            p.netCashFlowYER || 0,
+            p.expensesPaidYER || 0,
+            p.custodyCleared ? `مخلى العهدة (${p.depositReferenceNumber || ''})` : 'قيد الانتظار',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'bank_deposit': {
+      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
+      const ref = p.referenceNumber || p.id || `DEP-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
+        entry: {
+          key: `DEP:${ref}`,
+          row: [
+            dateStr,
+            'إيداع وإخلاء عهدة',
+            ref,
+            p.depositorName || '',
+            '',
+            p.notes || 'إيداع عهدة الوردية',
+            branch,
+            p.bankName || 'تسليم نقدي',
+            p.amountYER || 0,
+            0,
+            p.amountYER || 0,
+            p.status || 'بانتظار التأكيد',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    case 'staff': {
+      const dateStr = String(p.hireDate || defaultDate).slice(0, 10);
+      const branch = p.branchName || fallbackBranchName || 'الإدارة العامة';
+      const ref = p.id || `STF-${Date.now()}`;
+      return {
+        sheetTitle: getMonthlyBranchSheetTitle(branch, defaultDate),
+        entry: {
+          key: `STF:${ref}`,
+          row: [
+            dateStr,
+            'سجل موظف',
+            ref,
+            p.name || '',
+            p.phone || '',
+            `${p.profession || p.roleLabel || ''} | ${p.shift || ''} | عمولة ${p.commissionPercentage || 0}%`,
+            branch,
+            'الموارد البشرية',
+            p.salaryYER || p.baseSalaryYER || 0,
+            0,
+            0,
+            p.active === false ? 'موقوف' : 'نشط',
+            nowStr
+          ]
+        }
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+/**
+ * إلحاق صف جديد في جدول جوجل بواسطة Sheets API v4 (مع الحفاظ على التوافقية السابقة)
  */
 export async function appendRowToSheet(
   sheetName: string,
@@ -345,8 +920,10 @@ export async function appendRowToSheet(
     throw new Error('جلسة Google Sheets غير نشطة — يرجى ربط أو تجديد الجلسة من أيقونة المزامنة');
   }
 
-  const encodedSheet = encodeURIComponent(sheetName);
   const activeId = getSpreadsheetId();
+  await ensureSheetExists(activeId, sheetName, token);
+
+  const encodedSheet = encodeURIComponent(escapeA1SheetName(sheetName));
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/${encodedSheet}!A1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
 
   const res = await fetchWithTimeout(
@@ -358,7 +935,7 @@ export async function appendRowToSheet(
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        range: `${sheetName}!A1`,
+        range: `${escapeA1SheetName(sheetName)}!A1`,
         majorDimension: 'ROWS',
         values: [rowValues]
       })
@@ -373,25 +950,6 @@ export async function appendRowToSheet(
 
   if (!res.ok) {
     const errText = await res.text();
-    // If sheet doesn't exist, try appending to default Sheet1
-    if (res.status === 400 && errText.includes('Unable to parse range')) {
-      const fallbackUrl = `https://sheets.googleapis.com/v4/spreadsheets/${activeId}/values/Sheet1!A1:append?valueInputOption=USER_ENTERED`;
-      const fallbackRes = await fetchWithTimeout(
-        fallbackUrl,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            values: [[sheetName, ...rowValues]]
-          })
-        },
-        8000
-      );
-      if (fallbackRes.ok) return true;
-    }
     throw new Error(`فشلت المزامنة مع Google Sheets (${res.status}): ${errText}`);
   }
 
@@ -399,156 +957,38 @@ export async function appendRowToSheet(
 }
 
 /**
- * مزامنة عنصر من طابور العمليات المعلقة
+ * مزامنة عنصر من طابور العمليات المعلقة إلى الورقة الشهرية الموحدة للفرع
  */
 export async function syncQueueItem(item: SyncQueueItem): Promise<boolean> {
   const p = item.payload;
   if (!p) return true;
 
-  switch (item.entity) {
-    case 'invoice':
-      return await appendRowToSheet('الفواتير', [
-        p.invoiceNumber || p.id,
-        p.createdAt || p.date || new Date().toISOString().slice(0, 10),
-        p.customerName || p.patientName || 'عميل نقدي',
-        p.customerPhone || p.patientPhone || '',
-        p.branchName || 'المركز الرئيسي',
-        p.paymentTerm || 'نقداً',
-        p.totalYER || p.totalAmountYER || 0,
-        p.paidYER || 0,
-        p.remainingYER || 0,
-        p.status || 'جاهز للتسليم',
-        item.action === 'create' ? 'فاتورة جديدة' : 'تحديث'
-      ]);
-
-    case 'receipt':
-      return await appendRowToSheet('سندات_القبض', [
-        p.voucherNumber || p.id,
-        p.date || new Date().toISOString().slice(0, 10),
-        p.partyName || p.customerName || '',
-        p.amountYER || 0,
-        p.branchName || 'المركز الرئيسي',
-        p.channelDestination || (p.channelType === 'bank' ? 'حساب مصرفي' : `صندوق ${p.branchName || 'الفرع'}`),
-        p.receivedBy || 'أمين الصندوق',
-        p.notes || ''
-      ]);
-
-    case 'branch':
-      return await appendRowToSheet('الفروع', [
-        p.code || '',
-        p.name || '',
-        p.city || 'صنعاء',
-        p.address || '',
-        p.phone || '',
-        p.isMain ? 'نعم (رئيسي)' : 'فرعي'
-      ]);
-
-    case 'expense':
-      return await appendRowToSheet('المصروفات', [
-        p.id || '',
-        p.date || new Date().toISOString().slice(0, 10),
-        p.title || '',
-        p.amountYER || 0,
-        p.category || 'عام',
-        p.branchName || '',
-        p.notes || ''
-      ]);
-
-    case 'staff':
-      return await appendRowToSheet('الموظفون', [
-        p.id || '',
-        p.hireDate || new Date().toISOString().slice(0, 10),
-        p.name || '',
-        p.profession || p.roleLabel || '',
-        p.branchName || '',
-        p.salaryYER || p.baseSalaryYER || 0,
-        p.commissionPercentage ? `${p.commissionPercentage}%` : '0%',
-        p.phone || '',
-        p.shift || ''
-      ]);
-
-    case 'advance':
-      return await appendRowToSheet('السلف_والمسحوبات', [
-        p.id || '',
-        p.date || new Date().toISOString().slice(0, 10),
-        p.staffName || '',
-        p.amountYER || 0,
-        p.type || 'سلفة شخصية',
-        p.monthlyDeductionYER || 0,
-        p.repaymentStatus || 'قيد الخصم'
-      ]);
-
-    case 'supply_invoice':
-      return await appendRowToSheet('فواتير_المشتريات_والموردين', [
-        p.invoiceNumber || p.id || '',
-        p.date || new Date().toISOString().slice(0, 10),
-        p.supplierName || '',
-        p.itemsDescription || '',
-        p.totalAmountYER || 0,
-        p.paidAmountYER || 0,
-        p.remainingAmountYER || 0,
-        p.branchName || ''
-      ]);
-
-    case 'eod_report':
-      return await appendRowToSheet('إغلاق_نهاية_الدوام', [
-        p.reportNumber || p.id || '',
-        p.date || new Date().toISOString().slice(0, 10),
-        p.branchName || '',
-        p.cashierName || '',
-        p.totalSalesYER || 0,
-        p.cashSalesYER || 0,
-        p.creditSalesYER || 0,
-        p.insuranceSalesYER || 0,
-        p.receiptsCollectedYER || 0,
-        p.expensesPaidYER || 0,
-        p.netCashFlowYER || 0,
-        p.actualCountedCashYER || 0,
-        p.cashVarianceYER || 0,
-        p.varianceStatus || 'مطابق تماماً',
-        p.depositChannelName || '',
-        p.depositReferenceNumber || '',
-        p.depositorName || '',
-        p.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار'
-      ]);
-
-    case 'bank_deposit':
-      return await appendRowToSheet('إيداعات_وإخلاء_العهدة', [
-        p.date || new Date().toISOString().slice(0, 16).replace('T', ' '),
-        p.branchName || '',
-        p.bankName || '',
-        p.amountYER || 0,
-        p.referenceNumber || '',
-        p.depositorName || '',
-        p.status || 'بانتظار التأكيد',
-        p.notes || ''
-      ]);
-
-    case 'sales_return':
-      return await appendRowToSheet('مردودات_المبيعات', [
-        p.returnNumber || p.id || '',
-        p.createdAt || new Date().toISOString().slice(0, 16).replace('T', ' '),
-        p.originalInvoiceNumber || '',
-        p.customerName || '',
-        p.branchName || '',
-        p.returnAmountYER || 0,
-        p.currency || 'YER',
-        p.returnAmountInCurrency || p.returnAmountYER || 0,
-        p.refundChannelType === 'حساب_مصرفي'
-          ? `${p.bankAccountName || 'مصرف'} (${p.bankReferenceNumber || ''})`
-          : (p.cashTillName || 'صندوق الفرع'),
-        p.reason || '',
-        p.recordedBy || '',
-        p.approvedBy || ''
-      ]);
-
-    default:
-      return true;
+  if (item.entity === 'branch') {
+    return await appendRowToSheet('الفروع', [
+      p.code || '',
+      p.name || '',
+      p.city || 'صنعاء',
+      p.address || '',
+      p.phone || '',
+      p.isMain ? 'نعم (رئيسي)' : 'فرعي'
+    ]);
   }
+
+  const built = buildMonthlyEntryForEntity(
+    item.entity,
+    p,
+    p.branchName,
+    undefined,
+    item.action === 'create' ? undefined : 'تحديث'
+  );
+  if (!built) return true;
+
+  await upsertRowsToMonthlyBranchSheet(built.sheetTitle, [built.entry]);
+  return true;
 }
 
 /**
- * تصدير فوري ومباشر لعنصر محدد إلى Google Sheets مع ضمان النسخ والتسجيل
+ * تصدير فوري ومباشر لعنصر محدد إلى الورقة الشهرية الموحدة للفرع في Google Sheets
  */
 export async function exportImmediateToGoogleSheets(
   entity: 'invoice' | 'receipt' | 'expense' | 'supply_invoice' | 'staff' | 'advance' | 'eod_report' | 'sales_return',
@@ -558,139 +998,18 @@ export async function exportImmediateToGoogleSheets(
     const token = await getAccessToken();
 
     if (token) {
-      let sheetName = 'الفواتير';
-      let rowValues: (string | number)[] = [];
-
-      if (entity === 'invoice') {
-        sheetName = 'الفواتير';
-        rowValues = [
-          data.invoiceNumber || data.id,
-          data.createdAt || data.date || new Date().toISOString().slice(0, 10),
-          data.customerName || 'عميل نقدي',
-          data.customerPhone || '',
-          data.branchName || 'المركز الرئيسي',
-          data.paymentTerm || 'نقداً',
-          data.totalYER || data.totalAmountYER || 0,
-          data.paidYER || 0,
-          data.remainingYER || 0,
-          data.status || 'جاهز للتسليم',
-          'تصدير فوري'
-        ];
-      } else if (entity === 'receipt') {
-        sheetName = 'سندات_القبض';
-        rowValues = [
-          data.voucherNumber || data.id,
-          data.date || new Date().toISOString().slice(0, 10),
-          data.partyName || '',
-          data.amountYER || 0,
-          data.branchName || 'المركز الرئيسي',
-          data.channelDestination || (data.channelType === 'bank' ? 'حساب مصرفي' : `صندوق ${data.branchName || 'الفرع'}`),
-          data.receivedBy || 'أمين الصندوق',
-          data.notes || ''
-        ];
-      } else if (entity === 'expense') {
-        sheetName = 'المصروفات';
-        rowValues = [
-          data.id || '',
-          data.date || new Date().toISOString().slice(0, 10),
-          data.title || '',
-          data.amountYER || 0,
-          data.category || 'عام',
-          data.branchName || '',
-          data.notes || ''
-        ];
-      } else if (entity === 'supply_invoice') {
-        sheetName = 'فواتير_المشتريات_والموردين';
-        rowValues = [
-          data.invoiceNumber || data.id || '',
-          data.date || new Date().toISOString().slice(0, 10),
-          data.supplierName || '',
-          data.itemsDescription || '',
-          data.totalAmountYER || 0,
-          data.paidAmountYER || 0,
-          data.remainingAmountYER || 0,
-          data.branchName || ''
-        ];
-      } else if (entity === 'staff') {
-        sheetName = 'الموظفون';
-        rowValues = [
-          data.id || '',
-          data.hireDate || new Date().toISOString().slice(0, 10),
-          data.name || '',
-          data.profession || data.roleLabel || '',
-          data.branchName || '',
-          data.salaryYER || data.baseSalaryYER || 0,
-          data.commissionPercentage ? `${data.commissionPercentage}%` : '0%',
-          data.phone || '',
-          data.shift || ''
-        ];
-      } else if (entity === 'advance') {
-        sheetName = 'السلف_والمسحوبات';
-        rowValues = [
-          data.id || '',
-          data.date || new Date().toISOString().slice(0, 10),
-          data.staffName || '',
-          data.amountYER || 0,
-          data.type || 'سلفة شخصية',
-          data.monthlyDeductionYER || 0,
-          data.repaymentStatus || 'قيد الخصم'
-        ];
-      } else if (entity === 'eod_report') {
-        sheetName = 'إغلاق_نهاية_الدوام';
-        rowValues = [
-          data.reportNumber || data.id || '',
-          data.date || new Date().toISOString().slice(0, 10),
-          data.branchName || '',
-          data.cashierName || '',
-          data.totalSalesYER || 0,
-          data.cashSalesYER || 0,
-          data.creditSalesYER || 0,
-          data.insuranceSalesYER || 0,
-          data.receiptsCollectedYER || 0,
-          data.expensesPaidYER || 0,
-          data.netCashFlowYER || 0,
-          data.actualCountedCashYER || 0,
-          data.cashVarianceYER || 0,
-          data.varianceStatus || 'مطابق تماماً',
-          data.depositChannelName || '',
-          data.depositReferenceNumber || '',
-          data.depositorName || '',
-          data.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار',
-          data.salesReturnsYER || 0,
-          data.netCashFlowSAR || 0,
-          data.netCashFlowUSD || 0,
-          data.advancesPaidYER || 0,
-          data.supplyPurchasesYER || 0
-        ];
-      } else if (entity === 'sales_return') {
-        sheetName = 'مردودات_المبيعات';
-        rowValues = [
-          data.returnNumber || data.id || '',
-          data.createdAt || new Date().toISOString().slice(0, 16).replace('T', ' '),
-          data.originalInvoiceNumber || '',
-          data.customerName || '',
-          data.branchName || '',
-          data.returnAmountYER || 0,
-          data.currency || 'YER',
-          data.returnAmountInCurrency || data.returnAmountYER || 0,
-          data.refundChannelType === 'حساب_مصرفي'
-            ? `${data.bankAccountName || 'مصرف'} (${data.bankReferenceNumber || ''})`
-            : (data.cashTillName || 'صندوق الفرع'),
-          data.reason || '',
-          data.recordedBy || '',
-          data.approvedBy || ''
-        ];
+      const built = buildMonthlyEntryForEntity(entity, data, data?.branchName);
+      if (built) {
+        await upsertRowsToMonthlyBranchSheet(built.sheetTitle, [built.entry]);
+        return {
+          success: true,
+          message: `تم الترحيل تلقائياً في ورقة الفرع الشهرية [${built.sheetTitle}] بجدول Google Sheets`,
+          method: 'api'
+        };
       }
-
-      await appendRowToSheet(sheetName, rowValues);
-      return {
-        success: true,
-        message: `تم إدراج الصف تلقائياً في ورقة [${sheetName}] بجدول Google Sheets`,
-        method: 'api'
-      };
     }
   } catch (err: any) {
-    console.warn('Sheets API background append deferred to queue:', err);
+    console.warn('Sheets API background upsert deferred to queue:', err);
   }
 
   // Enqueue in persistent offline-first queue (without interrupting user with OAuth popups) + clipboard fallback
@@ -713,7 +1032,7 @@ export async function exportImmediateToGoogleSheets(
 }
 
 /**
- * تصدير البيانات الشاملة إلى جدول جوجل دفعة واحدة
+ * تصدير البيانات الشاملة إلى جدول جوجل موزعة تلقائياً على ورقة شهرية واحدة لكل فرع دون تكرار
  */
 export async function exportAllDataToGoogleSheets(
   invoices: InvoiceRecord[],
@@ -726,75 +1045,53 @@ export async function exportAllDataToGoogleSheets(
     throw new Error('يرجى تسجيل الدخول بحساب Google أولاً للتصدير');
   }
 
+  const groupedBySheet = new Map<string, MonthlySheetEntry[]>();
+  const pushToSheet = (sheetTitle: string, entry: MonthlySheetEntry) => {
+    const list = groupedBySheet.get(sheetTitle) || [];
+    list.push(entry);
+    groupedBySheet.set(sheetTitle, list);
+  };
+
+  for (const inv of invoices) {
+    const built = buildMonthlyEntryForEntity('invoice', inv, inv.branchName);
+    if (built) pushToSheet(built.sheetTitle, built.entry);
+  }
+
+  for (const rec of receipts) {
+    const built = buildMonthlyEntryForEntity('receipt', rec, rec.branchName);
+    if (built) pushToSheet(built.sheetTitle, built.entry);
+  }
+
+  for (const exp of expenses) {
+    const built = buildMonthlyEntryForEntity('expense', exp, exp.branchName);
+    if (built) pushToSheet(built.sheetTitle, built.entry);
+  }
+
   let totalCount = 0;
-
-  // 1. Export Invoices
-  for (const inv of invoices.slice(0, 20)) {
-    try {
-      await appendRowToSheet('الفواتير', [
-        inv.invoiceNumber,
-        inv.createdAt || new Date().toISOString().slice(0, 10),
-        inv.customerName,
-        inv.customerPhone || '',
-        inv.branchName,
-        inv.paymentTerm,
-        inv.totalYER,
-        inv.paidYER,
-        inv.remainingYER,
-        inv.status,
-        'تصدير شامل'
-      ]);
-      totalCount++;
-    } catch (e) {
-      console.warn('Invoice sync skipped row', e);
-    }
+  for (const [sheetTitle, entries] of groupedBySheet.entries()) {
+    const res = await upsertRowsToMonthlyBranchSheet(sheetTitle, entries);
+    totalCount += res.appended + res.updated;
   }
 
-  // 2. Export Receipts
-  for (const rec of receipts.slice(0, 15)) {
-    try {
-      await appendRowToSheet('سندات_القبض', [
-        rec.voucherNumber,
-        rec.date,
-        rec.partyName,
-        rec.amountYER,
-        rec.branchName || 'المركز الرئيسي',
-        rec.channelDestination || 'الصندوق الرئيسي',
-        rec.receivedBy,
-        rec.notes || ''
-      ]);
-      totalCount++;
-    } catch (e) {
-      console.warn('Receipt sync skipped row', e);
-    }
-  }
-
-  // 3. Export Branches
-  for (const b of branches) {
-    try {
-      await appendRowToSheet('الفروع', [
-        b.code,
-        b.name,
-        b.city,
-        b.address,
-        b.phone,
-        b.isMain ? 'رئيسي' : 'فرعي'
-      ]);
-      totalCount++;
-    } catch (e) {
-      console.warn('Branch sync skipped row', e);
-    }
+  // Keep branch directory updated safely via upsert
+  if (branches.length > 0) {
+    const branchHeaders = ['الرمز', 'اسم الفرع', 'المدينة', 'العنوان', 'الهاتف', 'النوع'];
+    const branchEntries: MonthlySheetEntry[] = branches.map((b) => ({
+      key: b.code || b.id,
+      row: [b.name, b.city, b.address, b.phone, b.isMain ? 'رئيسي' : 'فرعي']
+    }));
+    await upsertRowsToMonthlyBranchSheet('الفروع', branchEntries, branchHeaders).catch(() => {});
   }
 
   return {
     success: true,
     syncedCount: totalCount,
-    message: `تم تصدير ${totalCount} سجلاً بنجاح إلى جدول جوجل المركزي`
+    message: `تم ترحيل وتحديث ${totalCount} سجل بنجاح في ${groupedBySheet.size} ورقة شهرية للفروع دون تكرار`
   };
 }
 
 /**
- * ترحيل وإغلاق كافة حركات الوردية / اليوم دفعة واحدة إلى Google Sheets مع ضمان الجدولة عند عدم توفر اتصال
+ * ترحيل وإغلاق كافة حركات الوردية / اليوم دفعة واحدة إلى الورقة الشهرية الموحدة للفرع في Google Sheets
  */
 export async function exportShiftClosureToGoogleSheets(payload: {
   invoices: InvoiceRecord[];
@@ -821,218 +1118,89 @@ export async function exportShiftClosureToGoogleSheets(payload: {
   const { invoices, receipts, expenses, advances, supplyInvoices, salesReturns = [], eodReport } = payload;
   const token = await getAccessToken();
 
-  let syncedInvoices = 0;
-  let syncedReceipts = 0;
-  let syncedExpenses = 0;
-  let syncedAdvances = 0;
-  let syncedSupplies = 0;
-  let syncedReturns = 0;
-  let queuedCount = 0;
+  const groupedBySheet = new Map<
+    string,
+    Array<{ entity: SyncQueueItem['entity']; entry: MonthlySheetEntry; rawRecord: any }>
+  >();
 
-  const tryPushOrQueue = async (
+  const enqueueRecord = (
     entity: SyncQueueItem['entity'],
-    sheetName: string,
-    rowValues: (string | number)[],
-    rawRecord: any
-  ): Promise<boolean> => {
-    if (token && (typeof navigator === 'undefined' || navigator.onLine)) {
-      try {
-        await appendRowToSheet(sheetName, rowValues);
-        return true;
-      } catch {
-        syncQueueService.enqueue(entity, 'create', rawRecord);
-        queuedCount++;
-        return false;
-      }
-    } else {
-      syncQueueService.enqueue(entity, 'create', rawRecord);
-      queuedCount++;
-      return false;
-    }
+    rawRecord: any,
+    actionNote?: string
+  ) => {
+    const built = buildMonthlyEntryForEntity(
+      entity,
+      rawRecord,
+      eodReport.branchName,
+      eodReport.date,
+      actionNote
+    );
+    if (!built) return;
+    const list = groupedBySheet.get(built.sheetTitle) || [];
+    list.push({ entity, entry: built.entry, rawRecord: { ...rawRecord, branchName: rawRecord.branchName || eodReport.branchName } });
+    groupedBySheet.set(built.sheetTitle, list);
   };
 
-  for (const inv of invoices) {
-    const ok = await tryPushOrQueue(
-      'invoice',
-      'الفواتير',
-      [
-        inv.invoiceNumber || inv.id,
-        inv.createdAt || eodReport.date,
-        inv.customerName || 'عميل نقدي',
-        inv.customerPhone || '',
-        inv.branchName || eodReport.branchName,
-        inv.paymentTerm || 'نقداً',
-        inv.totalYER || 0,
-        inv.paidYER || 0,
-        inv.remainingYER || 0,
-        inv.status || 'جاهز للتسليم',
-        `إغلاق دوام (${eodReport.reportNumber})`
-      ],
-      inv
-    );
-    if (ok) syncedInvoices++;
-  }
-
-  for (const rec of receipts) {
-    const ok = await tryPushOrQueue(
-      'receipt',
-      'سندات_القبض',
-      [
-        rec.voucherNumber || rec.id,
-        rec.date || eodReport.date,
-        rec.partyName || '',
-        rec.amountYER || 0,
-        rec.branchName || eodReport.branchName,
-        rec.channelDestination || `صندوق ${rec.branchName || eodReport.branchName}`,
-        rec.receivedBy || eodReport.cashierName,
-        rec.notes || ''
-      ],
-      rec
-    );
-    if (ok) syncedReceipts++;
-  }
-
-  for (const exp of expenses) {
-    const ok = await tryPushOrQueue(
-      'expense',
-      'المصروفات',
-      [
-        exp.id || '',
-        exp.date || eodReport.date,
-        exp.title || '',
-        exp.amountYER || 0,
-        exp.category || 'تشغيلي',
-        exp.branchName || eodReport.branchName,
-        exp.notes || ''
-      ],
-      exp
-    );
-    if (ok) syncedExpenses++;
-  }
-
-  for (const adv of advances) {
-    const ok = await tryPushOrQueue(
-      'advance',
-      'السلف_والمسحوبات',
-      [
-        adv.id || '',
-        adv.date || eodReport.date,
-        adv.staffName || '',
-        adv.amountYER || 0,
-        adv.type || 'سلفة شخصية',
-        adv.monthlyDeductionYER || 0,
-        adv.repaymentStatus || 'قيد الخصم'
-      ],
-      adv
-    );
-    if (ok) syncedAdvances++;
-  }
-
-  for (const sup of supplyInvoices) {
-    const ok = await tryPushOrQueue(
-      'supply_invoice',
-      'فواتير_المشتريات_والموردين',
-      [
-        sup.invoiceNumber || sup.id,
-        sup.date || eodReport.date,
-        sup.supplierName || '',
-        sup.itemsDescription || '',
-        sup.totalAmountYER || 0,
-        sup.paidAmountYER || 0,
-        sup.remainingAmountYER || 0,
-        sup.branchName || eodReport.branchName
-      ],
-      sup
-    );
-    if (ok) syncedSupplies++;
-  }
-
-  for (const ret of salesReturns) {
-    const ok = await tryPushOrQueue(
-      'sales_return',
-      'مردودات_المبيعات',
-      [
-        ret.returnNumber || ret.id,
-        ret.createdAt || eodReport.date,
-        ret.originalInvoiceNumber || '',
-        ret.customerName || '',
-        ret.branchName || eodReport.branchName,
-        ret.returnAmountYER || 0,
-        ret.currency || 'YER',
-        ret.returnAmountInCurrency || ret.returnAmountYER || 0,
-        ret.refundChannelType === 'حساب_مصرفي'
-          ? `${ret.bankAccountName || 'مصرف'} (${ret.bankReferenceNumber || ''})`
-          : (ret.cashTillName || `صندوق ${ret.branchName || eodReport.branchName}`),
-        ret.reason || '',
-        ret.recordedBy || eodReport.cashierName,
-        ret.approvedBy || ''
-      ],
-      ret
-    );
-    if (ok) syncedReturns++;
-  }
-
-  const eodOk = await tryPushOrQueue(
-    'eod_report',
-    'إغلاق_نهاية_الدوام',
-    [
-      eodReport.reportNumber,
-      eodReport.date,
-      eodReport.branchName,
-      eodReport.cashierName,
-      eodReport.totalSalesYER,
-      eodReport.cashSalesYER,
-      eodReport.creditSalesYER,
-      eodReport.insuranceSalesYER,
-      eodReport.receiptsCollectedYER,
-      eodReport.expensesPaidYER,
-      eodReport.netCashFlowYER,
-      eodReport.actualCountedCashYER,
-      eodReport.cashVarianceYER,
-      eodReport.varianceStatus,
-      eodReport.depositChannelName || '',
-      eodReport.depositReferenceNumber || '',
-      eodReport.depositorName || '',
-      eodReport.custodyCleared ? 'مخلى العهدة' : 'قيد الانتظار',
-      eodReport.salesReturnsYER || 0,
-      eodReport.netCashFlowSAR || 0,
-      eodReport.netCashFlowUSD || 0,
-      eodReport.advancesPaidYER || 0,
-      eodReport.supplyPurchasesYER || 0
-    ],
-    eodReport
+  invoices.forEach((inv) =>
+    enqueueRecord('invoice', inv, `إغلاق دوام (${eodReport.reportNumber})`)
   );
+  receipts.forEach((rec) => enqueueRecord('receipt', rec));
+  expenses.forEach((exp) => enqueueRecord('expense', exp));
+  advances.forEach((adv) => enqueueRecord('advance', adv));
+  supplyInvoices.forEach((sup) => enqueueRecord('supply_invoice', sup));
+  salesReturns.forEach((ret) => enqueueRecord('sales_return', ret));
+  enqueueRecord('eod_report', eodReport);
 
   if (eodReport.custodyCleared && eodReport.depositReferenceNumber) {
-    await tryPushOrQueue(
-      'bank_deposit',
-      'إيداعات_وإخلاء_العهدة',
-      [
-        eodReport.custodyClearedAt || eodReport.date,
-        eodReport.branchName,
-        eodReport.depositChannelName || 'تسليم نقدي',
-        eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
-        eodReport.depositReferenceNumber,
-        eodReport.depositorName || eodReport.cashierName,
-        eodReport.depositChannelType === 'cash_handover' ? 'مسلم نقداً للإدارة' : 'بانتظار مطابقة المحاسب',
-        `إخلاء عهدة وردية ${eodReport.reportNumber}`
-      ],
-      {
-        date: eodReport.custodyClearedAt || eodReport.date,
-        branchName: eodReport.branchName,
-        bankName: eodReport.depositChannelName || 'تسليم نقدي',
-        amountYER: eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
-        referenceNumber: eodReport.depositReferenceNumber,
-        depositorName: eodReport.depositorName || eodReport.cashierName,
-        status: eodReport.depositChannelType === 'cash_handover' ? 'مؤكد ومطابق' : 'بانتظار التأكيد',
-        notes: `إخلاء عهدة وردية ${eodReport.reportNumber}`
-      }
-    );
+    enqueueRecord('bank_deposit', {
+      date: eodReport.custodyClearedAt || eodReport.date,
+      branchName: eodReport.branchName,
+      bankName: eodReport.depositChannelName || 'تسليم نقدي',
+      amountYER: eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
+      referenceNumber: eodReport.depositReferenceNumber,
+      depositorName: eodReport.depositorName || eodReport.cashierName,
+      status: eodReport.depositChannelType === 'cash_handover' ? 'مؤكد ومطابق' : 'بانتظار التأكيد',
+      notes: `إخلاء عهدة وردية ${eodReport.reportNumber}`
+    });
   }
 
-  const syncedRows = syncedInvoices + syncedReceipts + syncedExpenses + syncedAdvances + syncedSupplies + syncedReturns;
-  const totalMovements = invoices.length + receipts.length + expenses.length + advances.length + supplyInvoices.length + salesReturns.length;
-  const syncedToApi = Boolean(token) && eodOk && queuedCount === 0;
+  let syncedRows = 0;
+  let queuedCount = 0;
+  let allSheetsSynced = Boolean(token) && (typeof navigator === 'undefined' || navigator.onLine);
+  const targetMonthlySheet = getMonthlyBranchSheetTitle(eodReport.branchName, eodReport.date);
+
+  for (const [sheetTitle, items] of groupedBySheet.entries()) {
+    if (token && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        const res = await upsertRowsToMonthlyBranchSheet(
+          sheetTitle,
+          items.map((i) => i.entry)
+        );
+        syncedRows += res.appended + res.updated;
+      } catch {
+        allSheetsSynced = false;
+        items.forEach((i) => {
+          syncQueueService.enqueue(i.entity, 'create', i.rawRecord);
+          queuedCount++;
+        });
+      }
+    } else {
+      allSheetsSynced = false;
+      items.forEach((i) => {
+        syncQueueService.enqueue(i.entity, 'create', i.rawRecord);
+        queuedCount++;
+      });
+    }
+  }
+
+  const totalMovements =
+    invoices.length +
+    receipts.length +
+    expenses.length +
+    advances.length +
+    supplyInvoices.length +
+    salesReturns.length;
+  const syncedToApi = allSheetsSynced && queuedCount === 0;
 
   return {
     syncedToApi,
@@ -1047,7 +1215,7 @@ export async function exportShiftClosureToGoogleSheets(payload: {
     },
     queuedCount,
     message: syncedToApi
-      ? `تم إغلاق الدوام وترحيل جميع الحركات (${syncedRows} حركة + تقرير الإغلاق) فوراً إلى Google Sheets وتصفير الواجهة!`
-      : `تم إغلاق الدوام وتصفير الواجهة، وحفظ ${totalMovements} حركة مع تقرير الإغلاق في طابور المزامنة الآلية مع Google Sheets`
+      ? `تم إغلاق الدوام وترحيل ${syncedRows} سجل إلى ورقة الفرع الشهرية [${targetMonthlySheet}] دون تكرار وتصفير الواجهة!`
+      : `تم إغلاق الدوام وتصفير الواجهة، وحفظ ${totalMovements} حركة مع تقرير الإغلاق في طابور المزامنة الآلية لورقة [${targetMonthlySheet}]`
   };
 }

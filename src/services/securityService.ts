@@ -13,6 +13,8 @@ const DEFAULT_SUPERVISOR_PIN = '1234';
 export interface RolePermissionRule {
   canAccessDashboard: boolean;
   canAccessSales: boolean;
+  canAccessReceipts: boolean;
+  canAccessLabOrders: boolean;
   canAccessInsurance: boolean;
   canAccessCustomers: boolean;
   canAccessSuppliers: boolean;
@@ -35,12 +37,19 @@ export interface RolePermissionRule {
   canExportFinancials: boolean;
 }
 
-export const normalizeRole = (role: UserRole): 'admin' | 'sales' =>
-  role === 'admin' ? 'admin' : 'sales';
+export type EffectiveUserRole = 'admin' | 'branch_manager' | 'sales';
+
+export const normalizeRole = (role: UserRole): EffectiveUserRole => {
+  if (role === 'admin') return 'admin';
+  if (role === 'branch_manager') return 'branch_manager';
+  return 'sales';
+};
 
 const ADMIN_PERMISSIONS: RolePermissionRule = {
   canAccessDashboard: true,
   canAccessSales: true,
+  canAccessReceipts: true,
+  canAccessLabOrders: true,
   canAccessInsurance: true,
   canAccessCustomers: true,
   canAccessSuppliers: true,
@@ -63,15 +72,44 @@ const ADMIN_PERMISSIONS: RolePermissionRule = {
   canExportFinancials: true
 };
 
-const SALES_PERMISSIONS: RolePermissionRule = {
+const BRANCH_MANAGER_PERMISSIONS: RolePermissionRule = {
   canAccessDashboard: false,
   canAccessSales: true,
+  canAccessReceipts: true,
+  canAccessLabOrders: true,
   canAccessInsurance: false,
   canAccessCustomers: false,
-  canAccessSuppliers: true, // Restricted inside SuppliersView strictly to daily lens/frame purchase entry
-  canAccessExpenses: true, // Restricted inside ExpensesWorkshopView strictly to daily operational expense entry
+  canAccessSuppliers: true, // Branch-isolated purchases & lab orders management
+  canAccessExpenses: true, // Branch-isolated daily operational expenses entry
   canAccessBranches: false,
-  canAccessStaff: true, // Restricted inside StaffAttendanceAdvancesView strictly to daily personal advances entry
+  canAccessStaff: true, // Branch-isolated staff advances entry
+  canAccessSettings: false,
+  canDeleteInvoices: false,
+  canEditInvoices: false,
+  canEditFinancials: false,
+  canDeleteExpenses: false,
+  canSendWhatsApp: true,
+  canDeleteBranches: false,
+  canDeleteTills: false,
+  canDeleteBanks: false,
+  canDeleteProducts: false,
+  canEditBranches: false,
+  canEditBanks: false,
+  canResetData: false,
+  canExportFinancials: false
+};
+
+const SALES_PERMISSIONS: RolePermissionRule = {
+  canAccessDashboard: false,
+  canAccessSales: true, // Strictly Sales & Invoices + Receipt Vouchers only
+  canAccessReceipts: true,
+  canAccessLabOrders: false,
+  canAccessInsurance: false,
+  canAccessCustomers: false,
+  canAccessSuppliers: false,
+  canAccessExpenses: false,
+  canAccessBranches: false,
+  canAccessStaff: false,
   canAccessSettings: false,
   canDeleteInvoices: false,
   canEditInvoices: false,
@@ -90,7 +128,7 @@ const SALES_PERMISSIONS: RolePermissionRule = {
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissionRule> = {
   admin: ADMIN_PERMISSIONS,
-  branch_manager: SALES_PERMISSIONS,
+  branch_manager: BRANCH_MANAGER_PERMISSIONS,
   sales: SALES_PERMISSIONS,
   technician: SALES_PERMISSIONS
 };

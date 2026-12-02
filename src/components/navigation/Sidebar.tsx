@@ -53,14 +53,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const effectiveRole = normalizeRole(currentUserRole);
   const isAdmin = effectiveRole === 'admin';
+  const isBranchManager = effectiveRole === 'branch_manager';
 
-  // Navigation tabs definitions strictly scoped for admin vs sales
+  // Navigation tabs definitions strictly scoped for admin vs branch_manager vs sales
   const NAV_ITEMS: {
     id: AppNavTab;
     label: string;
     englishKey: string;
     icon: React.ReactNode;
-    roles: ('admin' | 'sales')[];
+    roles: ('admin' | 'branch_manager' | 'sales')[];
     badge?: string;
   }[] = [
     {
@@ -68,21 +69,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'المبيعات والفواتير',
       englishKey: 'Invoices & Sales',
       icon: <Receipt className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'sales']
+      roles: ['admin', 'branch_manager', 'sales']
     },
     {
       id: 'suppliers',
       label: isAdmin ? 'الموردون والمشتريات' : 'مشتريات عدسات وإطارات',
       englishKey: 'Suppliers & Purchases',
       icon: <Truck className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'sales']
+      roles: ['admin', 'branch_manager']
     },
     {
       id: 'expenses',
       label: isAdmin ? 'المصروفات' : 'المصروفات التشغيلية',
       englishKey: 'Expenses',
       icon: <Wrench className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'sales']
+      roles: ['admin', 'branch_manager']
     },
     {
       id: 'dashboard',
@@ -96,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: isAdmin ? 'الموظفون والحضور والغياب' : 'سلف الموظفين',
       englishKey: 'Staff & Advances',
       icon: <Users className="w-5 h-5 shrink-0" />,
-      roles: ['admin', 'sales']
+      roles: ['admin', 'branch_manager']
     },
     {
       id: 'settings',
@@ -111,8 +112,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     item.roles.includes(effectiveRole)
   );
 
-  const roleLabels: Record<'admin' | 'sales', { title: string; color: string }> = {
+  const roleLabels: Record<'admin' | 'branch_manager' | 'sales', { title: string; color: string }> = {
     admin: { title: 'المدير / المحاسب', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
+    branch_manager: { title: 'مدير الفرع', color: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
     sales: { title: 'موظف المبيعات', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30' }
   };
 
@@ -193,12 +195,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span
                   className={`text-[9.5px] px-2 py-0.5 rounded-md font-bold border ${roleLabels[effectiveRole].color}`}
                 >
-                  {isAdmin ? '🛡️ ' : '💼 '}
+                  {isAdmin ? '🛡️ ' : isBranchManager ? '🏢 ' : '💼 '}
                   {roleLabels[effectiveRole].title}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span className="truncate font-bold">{authSession?.name || (isAdmin ? 'المدير / المحاسب' : 'موظف المبيعات')}</span>
+                <span className="truncate font-bold">{authSession?.name || (isAdmin ? 'المدير / المحاسب' : isBranchManager ? 'مدير الفرع' : 'موظف المبيعات')}</span>
                 <span className="text-[10px] text-emerald-400 font-mono">متصل</span>
               </div>
               {authSession?.branchName && (
@@ -272,8 +274,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <label className="text-[10px] text-slate-400 block font-semibold">
                     التبديل السريع بضغطة زر:
                   </label>
-                  <div className="grid grid-cols-2 gap-1 text-[10px]">
-                    {(['admin', 'sales'] as const).map((r) => (
+                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                    {(['admin', 'branch_manager', 'sales'] as const).map((r) => (
                       <button
                         key={r}
                         type="button"
@@ -281,13 +283,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onChangeUserRole(r);
                           onCloseMobile();
                         }}
-                        className={`py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
+                        className={`py-1.5 px-1 rounded-lg border text-center transition cursor-pointer font-semibold truncate ${
                           effectiveRole === r
                             ? 'bg-sky-600 border-sky-500 text-white shadow-sm'
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {r === 'admin' ? '🛡️ المدير / المحاسب' : '💼 موظف المبيعات'}
+                        {r === 'admin' ? '🛡️ المدير' : r === 'branch_manager' ? '🏢 مدير فرع' : '💼 مبيعات'}
                       </button>
                     ))}
                   </div>

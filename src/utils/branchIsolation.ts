@@ -258,7 +258,7 @@ export function authenticateStaffByPhoneAndPin(
         staffId: member.id,
         email: member.email || `staff.${member.id}@mabarzi-optics.ye`,
         name: member.name,
-        role: 'sales',
+        role: normalizedRole,
         branchId,
         branchName,
         assignedCashTillId: resolvedTill?.id,
@@ -676,7 +676,11 @@ export function validateAndSyncStaffSession(
       matchedStaff.role === 'admin' ||
       matchedStaff.staffScope === 'general_admin' ||
       matchedStaff.branchId === 'all';
-    const nextRole = isGeneralAdmin ? ('admin' as const) : ('sales' as const);
+    const nextRole = isGeneralAdmin
+      ? ('admin' as const)
+      : normalizeRole(matchedStaff.role) === 'branch_manager'
+      ? ('branch_manager' as const)
+      : ('sales' as const);
     const targetBranch = isGeneralAdmin
       ? undefined
       : branches.find((b) => b.id === matchedStaff.branchId) || branches[0];

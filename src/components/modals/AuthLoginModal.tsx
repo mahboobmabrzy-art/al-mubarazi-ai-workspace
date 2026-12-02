@@ -356,10 +356,16 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   currentRoleNormalized === 'admin'
                     ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+                    : currentRoleNormalized === 'branch_manager'
+                    ? 'bg-sky-500/15 border border-sky-500/30 text-sky-300'
                     : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
                 }`}
               >
-                {currentRoleNormalized === 'admin' ? '🛡️ المدير العام' : '💼 موظف فرع'}
+                {currentRoleNormalized === 'admin'
+                  ? '🛡️ المدير العام'
+                  : currentRoleNormalized === 'branch_manager'
+                  ? '🏢 مدير الفرع'
+                  : '💼 موظف المبيعات'}
               </span>
             </div>
 
@@ -371,7 +377,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
             <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800 pt-1.5">
               <span>نطاق العرض: <strong className="text-slate-200">{currentSession.branchName}</strong></span>
               <span className="text-[10px] text-slate-500 font-mono">
-                {currentRoleNormalized === 'sales' ? '🔒 فرع معزول' : '🌐 كافة الفروع'}
+                {currentRoleNormalized !== 'admin' ? '🔒 فرع معزول' : '🌐 كافة الفروع'}
               </span>
             </div>
           </div>
