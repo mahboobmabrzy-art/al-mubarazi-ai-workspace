@@ -40,7 +40,7 @@ import {
   CustomerGroupItem,
   CurrencyConfig
 } from '../../types';
-import { DEFAULT_OPTICAL_CATALOG } from '../../data/mockData';
+import { DEFAULT_OPTICAL_CATALOG, DEFAULT_SUPPLIER_CATEGORIES } from '../../data/mockData';
 import { exportImmediateToGoogleSheets } from '../../services/googleSheetsService';
 import {
   resolveEffectiveBranchId,
@@ -77,6 +77,8 @@ interface SuppliersViewProps {
   onNavigateToSettings?: () => void;
   activeBranchName?: string;
   opticalCatalog?: OpticalCatalogSettings;
+  supplierCategories?: string[];
+  onAddSupplierCategory?: (category: string) => void;
   customerGroups?: CustomerGroupItem[];
   currencies?: CurrencyConfig[];
   onDirtyChange?: (isDirty: boolean) => void;
@@ -112,11 +114,20 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   onNavigateToSettings,
   activeBranchName,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
+  supplierCategories = DEFAULT_SUPPLIER_CATEGORIES,
+  onAddSupplierCategory,
   customerGroups: _customerGroups = [],
   currencies = [],
   onDirtyChange,
   onRegisterQuickSave
 }) => {
+  const mergedSupplierCategories = Array.from(
+    new Set([
+      ...DEFAULT_SUPPLIER_CATEGORIES,
+      ...(supplierCategories || []),
+      ...suppliers.map((s) => (s.category || '').trim()).filter(Boolean)
+    ])
+  );
   const isAdmin = currentUserRole === 'admin';
   const isBranchManager = currentUserRole === 'branch_manager';
   const isBranchRestricted = !isAdmin;
@@ -172,7 +183,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   // Supply Invoice Form State with editable date
   const [invSupplierId, setInvSupplierId] = useState(suppliers[0]?.id || '');
   const [invDate, setInvDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [invCategory, setInvCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
+  const [invCategory, setInvCategory] = useState<string>('عدسات طبية ورقمية');
+  const [showNewInvCatInput, setShowNewInvCatInput] = useState(false);
+  const [newInvCatDraft, setNewInvCatDraft] = useState('');
   const [invItemsDesc, setInvItemsDesc] = useState('');
   const [invTotalAmount, setInvTotalAmount] = useState<number>(50000);
   const [invPaidAmount, setInvPaidAmount] = useState<number>(25000);
@@ -249,7 +262,9 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [refItemName, setRefItemName] = useState('');
   const [refItemType, setRefItemType] = useState('');
   const [refItemMeasurement, setRefItemMeasurement] = useState('');
-  const [refItemCategory, setRefItemCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
+  const [refItemCategory, setRefItemCategory] = useState<string>('عدسات طبية ورقمية');
+  const [showNewRefCatInput, setShowNewRefCatInput] = useState(false);
+  const [newRefCatDraft, setNewRefCatDraft] = useState('');
   const [editingRefItem, setEditingRefItem] = useState<PurchaseReferenceItem | null>(null);
   const [refItemToDelete, setRefItemToDelete] = useState<PurchaseReferenceItem | null>(null);
 
@@ -755,15 +770,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
 
         {activeTab === 'suppliers' && (
           <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-bold scrollbar-none pb-1 sm:pb-0">
-            {(
-              [
-                'all',
-                'عدسات طبية ورقمية',
-                'إطارات ونظارات شمسية',
-                'سماعات رقمية وملحقات',
-                'أجهزة فحص ومعدات ورشة'
-              ] as const
-            ).map((cat) => (
+            {['all', ...mergedSupplierCategories].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setCategoryFilter(cat)}
@@ -988,15 +995,51 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                 </div>
                 <div className="flex flex-col justify-end gap-1.5">
                   <select
-                    value={refItemCategory}
-                    onChange={(e) => setRefItemCategory(e.target.value as SupplierItem['category'])}
+                    value={showNewRefCatInput ? '__ADD_NEW_SUP_CAT__' : refItemCategory}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_SUP_CAT__') {
+                        setShowNewRefCatInput(true);
+                        setNewRefCatDraft('');
+                      } else {
+                        setShowNewRefCatInput(false);
+                        setRefItemCategory(e.target.value);
+                      }
+                    }}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white text-[11px]"
                   >
-                    <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
-                    <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                    <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                    <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                    {mergedSupplierCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__ADD_NEW_SUP_CAT__">➕ إضافة فئة موردين جديدة...</option>
                   </select>
+                  {showNewRefCatInput && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={newRefCatDraft}
+                        onChange={(e) => setNewRefCatDraft(e.target.value)}
+                        placeholder="اسم الفئة..."
+                        className="flex-1 bg-slate-900 border border-emerald-500/60 rounded-xl px-2 py-1 text-white text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = newRefCatDraft.trim();
+                          if (!clean) return;
+                          onAddSupplierCategory?.(clean);
+                          setRefItemCategory(clean);
+                          setShowNewRefCatInput(false);
+                          setNewRefCatDraft('');
+                          onShowToast(`تمت إضافة "${clean}" وتعميمها على الفروع ✅`, 'success');
+                        }}
+                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-[10px] cursor-pointer shrink-0"
+                      >
+                        ✓
+                      </button>
+                    </div>
+                  )}
                   <div className="flex gap-1.5">
                     <button
                       type="submit"
@@ -1616,19 +1659,51 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
             <div>
               <label className="block text-slate-300 font-semibold mb-1">تصنيف المشتريات *</label>
               <select
-                value={invCategory}
-                onChange={(e) => setInvCategory(e.target.value as SupplierItem['category'])}
+                value={showNewInvCatInput ? '__ADD_NEW_SUP_CAT__' : invCategory}
+                onChange={(e) => {
+                  if (e.target.value === '__ADD_NEW_SUP_CAT__') {
+                    setShowNewInvCatInput(true);
+                    setNewInvCatDraft('');
+                  } else {
+                    setShowNewInvCatInput(false);
+                    setInvCategory(e.target.value);
+                  }
+                }}
                 className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm"
               >
-                <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
-                <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                {isAdmin && (
-                  <>
-                    <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                    <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
-                  </>
-                )}
+                {mergedSupplierCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value="__ADD_NEW_SUP_CAT__">➕ إضافة فئة موردين جديدة...</option>
               </select>
+              {showNewInvCatInput && (
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <input
+                    type="text"
+                    value={newInvCatDraft}
+                    onChange={(e) => setNewInvCatDraft(e.target.value)}
+                    placeholder="اكتب اسم الفئة الجديدة..."
+                    className="flex-1 bg-slate-950 border border-emerald-500/60 rounded-xl px-2.5 py-1.5 text-white text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newInvCatDraft.trim();
+                      if (!clean) return;
+                      onAddSupplierCategory?.(clean);
+                      setInvCategory(clean);
+                      setShowNewInvCatInput(false);
+                      setNewInvCatDraft('');
+                      onShowToast(`تمت إضافة "${clean}" وتعميمها على الفروع ✅`, 'success');
+                    }}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    ✓ إضافة
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1888,11 +1963,24 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                   onChange={(e) => setInvChannelName(e.target.value)}
                   className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-bold"
                 >
-                  {bankAccounts.map((b) => (
-                    <option key={b.id} value={`${b.bankName} (${b.accountNumber})`}>
-                      {b.bankName}
-                    </option>
-                  ))}
+                  {bankAccounts.map((b) => {
+                    const splitCount = b.currencyBalances
+                      ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                      : 0;
+                    const cTag =
+                      splitCount > 1
+                        ? '💱 متعدد العملات'
+                        : b.currency === 'SAR'
+                        ? '🇸🇦 ر.س'
+                        : b.currency === 'USD'
+                        ? '🇺🇸 $'
+                        : '🇾🇪 ر.ي';
+                    return (
+                      <option key={b.id} value={`${b.bankName} (${b.accountNumber})`}>
+                        {isBranchRestricted ? b.bankName : `${b.bankName} (${cTag})`}
+                      </option>
+                    );
+                  })}
                 </select>
               ) : (
                 <input

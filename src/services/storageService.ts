@@ -62,6 +62,8 @@ import {
   INITIAL_LAB_ORDERS,
   INITIAL_SUPPLY_INVOICES,
   DEFAULT_OPTICAL_CATALOG,
+  DEFAULT_BANK_DIRECTORY,
+  DEFAULT_SUPPLIER_CATEGORIES,
   DEFAULT_PRINTER_CONFIG,
   INITIAL_STAFF_CHAT_MESSAGES,
   INITIAL_PURCHASE_REFERENCE_ITEMS
@@ -464,9 +466,28 @@ export const storageService = {
       const item = localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES);
       if (item === null) {
         safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, INITIAL_EXPENSE_CATEGORIES);
+        try {
+          localStorage.setItem('mabarzi_unified_exp_cats_seeded_v1', '1');
+        } catch {}
         return INITIAL_EXPENSE_CATEGORIES;
       }
-      return JSON.parse(item) as ExpenseCategoryItem[];
+      const parsed = JSON.parse(item) as ExpenseCategoryItem[];
+      const seededFlag = localStorage.getItem('mabarzi_unified_exp_cats_seeded_v1');
+      if (!seededFlag && Array.isArray(parsed)) {
+        const existingNames = new Set(parsed.map((c) => String(c.name || '').trim()));
+        const additions = INITIAL_EXPENSE_CATEGORIES.filter(
+          (std) => !existingNames.has(std.name.trim())
+        );
+        const merged = additions.length > 0 ? [...parsed, ...additions] : parsed;
+        if (additions.length > 0) {
+          safeSet(STORAGE_KEYS.EXPENSE_CATEGORIES, merged);
+        }
+        try {
+          localStorage.setItem('mabarzi_unified_exp_cats_seeded_v1', '1');
+        } catch {}
+        return merged;
+      }
+      return Array.isArray(parsed) ? parsed : INITIAL_EXPENSE_CATEGORIES;
     } catch {
       return INITIAL_EXPENSE_CATEGORIES;
     }
@@ -694,7 +715,36 @@ export const storageService = {
   },
 
   getOpticalCatalog(): OpticalCatalogSettings {
-    return safeGet<OpticalCatalogSettings>(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
+    const raw = safeGet<OpticalCatalogSettings>(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
+    const existingBanks = this.getBankAccounts().map((b) => b.bankName).filter(Boolean);
+    const existingSupCats = this.getSuppliers().map((s) => s.category).filter(Boolean);
+    const mergedBanks = Array.from(
+      new Set([
+        ...(Array.isArray(raw.bankDirectory) && raw.bankDirectory.length > 0
+          ? raw.bankDirectory
+          : DEFAULT_BANK_DIRECTORY),
+        ...DEFAULT_BANK_DIRECTORY,
+        ...existingBanks
+      ])
+    );
+    const mergedSupCats = Array.from(
+      new Set([
+        ...(Array.isArray(raw.supplierCategories) && raw.supplierCategories.length > 0
+          ? raw.supplierCategories
+          : DEFAULT_SUPPLIER_CATEGORIES),
+        ...DEFAULT_SUPPLIER_CATEGORIES,
+        ...existingSupCats
+      ])
+    );
+    return {
+      ...DEFAULT_OPTICAL_CATALOG,
+      ...raw,
+      items: Array.isArray(raw.items) && raw.items.length > 0 ? raw.items : DEFAULT_OPTICAL_CATALOG.items,
+      types: Array.isArray(raw.types) && raw.types.length > 0 ? raw.types : DEFAULT_OPTICAL_CATALOG.types,
+      colors: Array.isArray(raw.colors) && raw.colors.length > 0 ? raw.colors : DEFAULT_OPTICAL_CATALOG.colors,
+      bankDirectory: mergedBanks,
+      supplierCategories: mergedSupCats
+    };
   },
   saveOpticalCatalog(catalog: OpticalCatalogSettings): boolean {
     return safeSet(STORAGE_KEYS.OPTICAL_CATALOG, catalog);

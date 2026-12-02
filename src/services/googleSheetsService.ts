@@ -823,9 +823,14 @@ function buildMonthlyEntryForEntity(
     }
 
     case 'eod_report': {
-      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const dateStr = String(p.remittanceDate || p.date || defaultDate).slice(0, 10);
       const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
       const ref = p.reportNumber || p.id || `EOD-${dateStr}`;
+      const managerName = p.branchManagerName || p.depositorName || p.cashierName || '';
+      const bankName = p.depositBankName || p.depositChannelName || `صندوق ${branch}`;
+      const depCurrency = p.depositCurrency || 'YER';
+      const depAmount = p.depositedAmountInCurrency ?? p.depositedAmountYER ?? p.actualCountedCashYER ?? 0;
+      const depRef = p.depositReferenceNumber || ref;
       return {
         sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
         entry: {
@@ -834,15 +839,15 @@ function buildMonthlyEntryForEntity(
             dateStr,
             'إغلاق نهاية الدوام',
             ref,
-            p.cashierName || '',
-            '',
-            `مبيعات: ${(p.totalSalesYER || 0).toLocaleString()} | نقدي: ${(p.cashSalesYER || 0).toLocaleString()} | قبض: ${(p.receiptsCollectedYER || 0).toLocaleString()} | مصروف: ${(p.expensesPaidYER || 0).toLocaleString()} | جرد: ${(p.actualCountedCashYER || 0).toLocaleString()} (${p.varianceStatus || 'مطابق'})`,
+            managerName,
+            `${depAmount.toLocaleString()} ${depCurrency}`,
+            `الفرع: ${branch} | مدير الفرع: ${managerName} | البنك/المصرف: ${bankName} | المرجع: ${depRef} | المبلغ: ${depAmount.toLocaleString()} ${depCurrency} | التاريخ: ${dateStr} | مبيعات: ${(p.totalSalesYER || 0).toLocaleString()} | نقدي: ${(p.cashSalesYER || 0).toLocaleString()} | مصروف: ${(p.expensesPaidYER || 0).toLocaleString()} | جرد: ${(p.actualCountedCashYER || 0).toLocaleString()} (${p.varianceStatus || 'مطابق'})`,
             branch,
-            p.depositChannelName || `صندوق ${branch}`,
+            bankName,
             p.totalSalesYER || 0,
             p.netCashFlowYER || 0,
             p.expensesPaidYER || 0,
-            p.custodyCleared ? `مخلى العهدة (${p.depositReferenceNumber || ''})` : 'قيد الانتظار',
+            p.custodyCleared ? `مخلى العهدة (${depRef})` : 'قيد الانتظار',
             nowStr
           ]
         }
@@ -850,25 +855,30 @@ function buildMonthlyEntryForEntity(
     }
 
     case 'bank_deposit': {
-      const dateStr = String(p.date || defaultDate).slice(0, 10);
+      const dateStr = String(p.remittanceDate || p.date || defaultDate).slice(0, 10);
       const branch = p.branchName || fallbackBranchName || 'المركز الرئيسي';
       const ref = p.referenceNumber || p.id || `DEP-${Date.now()}`;
+      const managerName = p.branchManagerName || p.depositorName || '';
+      const bankName = p.bankName || 'تسليم نقدي';
+      const cur = p.currency || 'YER';
+      const nativeAmt = p.amountInCurrency ?? p.amountYER ?? 0;
+      const amtYER = p.amountYER ?? nativeAmt;
       return {
         sheetTitle: getMonthlyBranchSheetTitle(branch, dateStr),
         entry: {
           key: `DEP:${ref}`,
           row: [
             dateStr,
-            'إيداع وإخلاء عهدة',
+            'توريد نقدية نهاية الدوام',
             ref,
-            p.depositorName || '',
-            '',
-            p.notes || 'إيداع عهدة الوردية',
+            managerName,
+            `${nativeAmt.toLocaleString()} ${cur}`,
+            `الفرع: ${branch} | مدير الفرع: ${managerName} | البنك/المصرف: ${bankName} | المرجع: ${ref} | المبلغ: ${nativeAmt.toLocaleString()} ${cur} | التاريخ: ${dateStr}`,
             branch,
-            p.bankName || 'تسليم نقدي',
-            p.amountYER || 0,
+            bankName,
+            amtYER,
             0,
-            p.amountYER || 0,
+            amtYER,
             p.status || 'بانتظار التأكيد',
             nowStr
           ]
@@ -1152,10 +1162,16 @@ export async function exportShiftClosureToGoogleSheets(payload: {
   enqueueRecord('eod_report', eodReport);
 
   if (eodReport.custodyCleared && eodReport.depositReferenceNumber) {
+    const effectiveRemitDate = eodReport.remittanceDate || eodReport.date;
     enqueueRecord('bank_deposit', {
-      date: eodReport.custodyClearedAt || eodReport.date,
+      date: effectiveRemitDate,
+      remittanceDate: effectiveRemitDate,
+      branchId: eodReport.branchId,
       branchName: eodReport.branchName,
-      bankName: eodReport.depositChannelName || 'تسليم نقدي',
+      branchManagerName: eodReport.branchManagerName || eodReport.depositorName || eodReport.cashierName,
+      bankName: eodReport.depositBankName || eodReport.depositChannelName || 'تسليم نقدي',
+      amountInCurrency: eodReport.depositedAmountInCurrency ?? eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
+      currency: eodReport.depositCurrency || 'YER',
       amountYER: eodReport.depositedAmountYER ?? eodReport.actualCountedCashYER,
       referenceNumber: eodReport.depositReferenceNumber,
       depositorName: eodReport.depositorName || eodReport.cashierName,

@@ -62,6 +62,7 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   onUpdateClaim,
   onDeleteClaim,
   insuranceCompanies,
+  onAddInsuranceCompany,
   branches,
   staff,
   center,
@@ -78,6 +79,8 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
+  const [showQuickAddCompany, setShowQuickAddCompany] = useState(false);
+  const [quickAddCompanyName, setQuickAddCompanyName] = useState('');
   const [selectedClaimForPrint, setSelectedClaimForPrint] = useState<InsuranceClaimRecord | null>(null);
   const [editingClaim, setEditingClaim] = useState<InsuranceClaimRecord | null>(null);
   const [selectedClaimForStatus, setSelectedClaimForStatus] = useState<InsuranceClaimRecord | null>(null);
@@ -1017,8 +1020,16 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                     شركة التأمين الصحي <span className="text-rose-500">*</span>
                   </label>
                   <select
-                    value={formData.insuranceCompanyId}
-                    onChange={(e) => handleCompanyChange(e.target.value)}
+                    value={showQuickAddCompany ? '__ADD_NEW_INSURANCE__' : formData.insuranceCompanyId}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_INSURANCE__') {
+                        setShowQuickAddCompany(true);
+                        setQuickAddCompanyName('');
+                      } else {
+                        setShowQuickAddCompany(false);
+                        handleCompanyChange(e.target.value);
+                      }
+                    }}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer text-right"
                   >
                     {insuranceCompanies.map((c) => (
@@ -1026,7 +1037,46 @@ export const InsuranceClaimsView: React.FC<InsuranceClaimsViewProps> = ({
                         {c.name} (خصم {c.defaultDiscountPercentage}% - تحمّل {c.defaultCopayPercentage}%)
                       </option>
                     ))}
+                    <option value="__ADD_NEW_INSURANCE__">➕ إضافة شركة تأمين جديدة...</option>
                   </select>
+                  {showQuickAddCompany && (
+                    <div className="flex items-center gap-1.5 mt-1.5">
+                      <input
+                        type="text"
+                        value={quickAddCompanyName}
+                        onChange={(e) => setQuickAddCompanyName(e.target.value)}
+                        placeholder="اسم شركة التأمين الجديدة..."
+                        className="flex-1 bg-slate-950 border border-sky-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = quickAddCompanyName.trim();
+                          if (!clean) return;
+                          const created: InsuranceCompanyItem = {
+                            id: `ins-${Date.now()}`,
+                            name: clean,
+                            code: `INS-${Math.floor(100 + Math.random() * 900)}`,
+                            defaultDiscountPercentage: 15,
+                            defaultCopayPercentage: 20,
+                            address: center.city || 'صنعاء',
+                            active: true
+                          };
+                          onAddInsuranceCompany?.(created);
+                          setFormData((prev) => ({ ...prev, insuranceCompanyId: created.id }));
+                          setShowQuickAddCompany(false);
+                          setQuickAddCompanyName('');
+                          setClaimFormNotice({
+                            type: 'success',
+                            text: `تمت إضافة "${clean}" وتعميمها على جميع الفروع ✅`
+                          });
+                        }}
+                        className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                      >
+                        ✓ إضافة
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-300 mb-1">

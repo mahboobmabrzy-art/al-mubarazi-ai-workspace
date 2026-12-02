@@ -281,7 +281,7 @@ ${installmentAmountText}
     vouchersOutYER: number;
     netCashFlowYER: number;
     tillsBalanceYER: number;
-    banksBalanceYER: number;
+    banksBalanceYER?: number;
     invoicesCount: number;
   }): string {
     const centerLabel = params.center.name || params.center.shortName || 'المبرزي للبصريات والسمعيات';
@@ -304,8 +304,11 @@ ${installmentAmountText}
 ━━━━━━━━━━━━━━━━━
 💰 *ملخص السيولة والأرصدة:*
 • صافي الحركة النقدية لليوم: *${params.netCashFlowYER.toLocaleString()} ر.ي*
-• إجمالي رصيد الصناديق: ${params.tillsBalanceYER.toLocaleString()} ر.ي
-• إجمالي رصيد البنوك: ${params.banksBalanceYER.toLocaleString()} ر.ي
+• إجمالي رصيد الصناديق: ${params.tillsBalanceYER.toLocaleString()} ر.ي${
+      typeof params.banksBalanceYER === 'number'
+        ? `\n• إجمالي رصيد البنوك: ${params.banksBalanceYER.toLocaleString()} ر.ي`
+        : ''
+    }
 
 ✅ صادر من النظام المحاسبي المركزي - ${centerLabel}`;
   },

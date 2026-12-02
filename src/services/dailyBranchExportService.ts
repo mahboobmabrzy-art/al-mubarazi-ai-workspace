@@ -9,6 +9,8 @@ import {
   SupplyInvoice,
   StaffAdvanceRecord,
   StaffAttendanceRecord,
+  BankDepositConfirmation,
+  EndOfDayReport,
   CenterInfo
 } from '../types';
 import {
@@ -22,12 +24,15 @@ export interface DailyBranchMovementDataset {
   date: string;
   branchId: string;
   branchName: string;
+  hideBankBalances: boolean;
   invoices: InvoiceRecord[];
   receipts: ReceiptVoucher[];
   expenses: ExpenseItem[];
   supplyInvoices: SupplyInvoice[];
   advances: StaffAdvanceRecord[];
   attendance: StaffAttendanceRecord[];
+  bankDeposits: BankDepositConfirmation[];
+  eodReports: EndOfDayReport[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   summary: {
@@ -69,10 +74,13 @@ export function buildDailyBranchDataset(params: {
   supplyInvoices: SupplyInvoice[];
   advances: StaffAdvanceRecord[];
   attendance: StaffAttendanceRecord[];
+  bankDeposits?: BankDepositConfirmation[];
+  eodReports?: EndOfDayReport[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
+  hideBankBalances?: boolean;
 }): DailyBranchMovementDataset {
-  const { date, branchId, branches } = params;
+  const { date, branchId, branches, hideBankBalances = false } = params;
   const targetBranch = branches.find((b) => b.id === branchId);
   const branchName = branchId === 'all' ? 'كافة فروع صنعاء' : targetBranch?.name || 'الفرع المختار';
 
@@ -104,9 +112,15 @@ export function buildDailyBranchDataset(params: {
   const attendance = params.attendance.filter(
     (att) => matchesBranchByNameOrId(att.branchId, att.branchName) && matchesDate(att.date)
   );
+  const bankDeposits = (params.bankDeposits || []).filter(
+    (dep) => matchesBranchByNameOrId(dep.branchId, dep.branchName) && matchesDate(dep.remittanceDate || dep.date)
+  );
+  const eodReports = (params.eodReports || []).filter(
+    (rep) => matchesBranchByNameOrId(rep.branchId, rep.branchName) && matchesDate(rep.remittanceDate || rep.date)
+  );
   const cashTills = params.cashTills.filter((t) => matchesBranchByNameOrId(t.branchId, t.branchName));
   const bankAccounts = params.bankAccounts.filter((b) =>
-    branchId === 'all' ? true : !b.branchName || (targetBranch ? b.branchName === targetBranch.name : true)
+    branchId === 'all' ? true : !b.branchId || b.branchId === 'all' || b.branchId === branchId || !branches.some((br) => br.id === b.branchId)
   );
 
   const totalSalesYER = invoices.reduce((s, i) => s + (i.totalYER || 0), 0);
@@ -137,7 +151,9 @@ export function buildDailyBranchDataset(params: {
   const netCashFlowYER = totalInflowsYER - totalOutflowsYER;
 
   const totalTillsBalanceYER = cashTills.reduce((s, t) => s + (t.currentBalanceYER || 0), 0);
-  const totalBanksBalanceYER = bankAccounts.reduce((s, b) => s + (b.currentBalanceYER || 0), 0);
+  const totalBanksBalanceYER = hideBankBalances
+    ? 0
+    : bankAccounts.reduce((s, b) => s + (b.currentBalanceYER || 0), 0);
 
   const unifiedMovements: DailyBranchMovementDataset['unifiedMovements'] = [];
 
@@ -221,12 +237,15 @@ export function buildDailyBranchDataset(params: {
     date: date || 'all',
     branchId,
     branchName,
+    hideBankBalances,
     invoices,
     receipts,
     expenses,
     supplyInvoices,
     advances,
     attendance,
+    bankDeposits,
+    eodReports,
     cashTills,
     bankAccounts,
     summary: {
@@ -293,7 +312,9 @@ export function exportDailyBranchToExcel(
     { 'البيان المحاسبي': 'إجمالي التدفقات الخارجة', 'القيمة': dataset.summary.totalOutflowsYER, 'ملاحظات': 'مصروفات + صرف + موردين + سلف' },
     { 'البيان المحاسبي': 'صافي الحركة النقدية للفرع', 'القيمة': dataset.summary.netCashFlowYER, 'ملاحظات': 'الداخل ناقص الخارج' },
     { 'البيان المحاسبي': 'رصيد الصناديق النقدية الحالي', 'القيمة': dataset.summary.totalTillsBalanceYER, 'ملاحظات': `${dataset.cashTills.length} صناديق` },
-    { 'البيان المحاسبي': 'رصيد الحسابات المصرفية الحالي', 'القيمة': dataset.summary.totalBanksBalanceYER, 'ملاحظات': `${dataset.bankAccounts.length} حسابات` }
+    ...(!dataset.hideBankBalances
+      ? [{ 'البيان المحاسبي': 'رصيد الحسابات المصرفية الحالي', 'القيمة': dataset.summary.totalBanksBalanceYER, 'ملاحظات': `${dataset.bankAccounts.length} حسابات` }]
+      : [])
   ];
   XLSX.utils.book_append_sheet(wb, makeSheet(summaryRows, ['البيان المحاسبي', 'القيمة', 'ملاحظات']), 'ملخص_حركة_اليوم');
 
@@ -409,6 +430,45 @@ export function exportDailyBranchToExcel(
     'الموردون_والسلف_والحضور'
   );
 
+  // 7. Unified End-of-Day Cash Remittance Sheet (الجدول الموحد لتوريد النقدية نهاية الدوام)
+  const seenRemitRefs = new Set<string>();
+  const remittanceRows: Record<string, string | number>[] = [];
+
+  dataset.bankDeposits.forEach((dep) => {
+    const ref = dep.referenceNumber || dep.id;
+    seenRemitRefs.add(ref);
+    remittanceRows.push({
+      'اسم الفرع': dep.branchName || dataset.branchName,
+      'مدير الفرع': dep.branchManagerName || dep.depositorName || '-',
+      'اسم البنك/المصرف': dep.bankName || 'تسليم نقدي',
+      'رقم المرجع': ref,
+      'المبلغ': dep.amountInCurrency ?? dep.amountYER ?? 0,
+      'العملة': dep.currency || 'YER',
+      'التاريخ': String(dep.remittanceDate || dep.date || dateLabel).slice(0, 10)
+    });
+  });
+
+  dataset.eodReports.forEach((rep) => {
+    const ref = rep.depositReferenceNumber || rep.reportNumber;
+    if (ref && seenRemitRefs.has(ref)) return;
+    if (ref) seenRemitRefs.add(ref);
+    remittanceRows.push({
+      'اسم الفرع': rep.branchName || dataset.branchName,
+      'مدير الفرع': rep.branchManagerName || rep.depositorName || rep.cashierName || '-',
+      'اسم البنك/المصرف': rep.depositBankName || rep.depositChannelName || 'تسليم نقدي',
+      'رقم المرجع': ref || rep.reportNumber,
+      'المبلغ': rep.depositedAmountInCurrency ?? rep.depositedAmountYER ?? rep.actualCountedCashYER ?? 0,
+      'العملة': rep.depositCurrency || 'YER',
+      'التاريخ': String(rep.remittanceDate || rep.date || dateLabel).slice(0, 10)
+    });
+  });
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    makeSheet(remittanceRows, ['اسم الفرع', 'مدير الفرع', 'اسم البنك/المصرف', 'رقم المرجع', 'المبلغ', 'العملة', 'التاريخ']),
+    'توريدات_نهاية_الدوام'
+  );
+
   const safeBranch = dataset.branchName.replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, '_');
   const safeCenter = (center.shortName || center.name || 'AlMubarazi')
     .trim()
@@ -456,7 +516,9 @@ export async function exportDailyBranchToGoogleSheets(
       '',
       `مبيعات: ${dataset.summary.totalSalesYER.toLocaleString()} | محصل: ${dataset.summary.cashSalesYER.toLocaleString()} | قبض: ${dataset.summary.receiptsInYER.toLocaleString()} | مصروف: ${dataset.summary.expensesYER.toLocaleString()} | صرف: ${dataset.summary.vouchersOutYER.toLocaleString()}`,
       dataset.branchName,
-      `صناديق: ${dataset.summary.totalTillsBalanceYER.toLocaleString()} | مصارف: ${dataset.summary.totalBanksBalanceYER.toLocaleString()}`,
+      dataset.hideBankBalances
+        ? `صناديق: ${dataset.summary.totalTillsBalanceYER.toLocaleString()}`
+        : `صناديق: ${dataset.summary.totalTillsBalanceYER.toLocaleString()} | مصارف: ${dataset.summary.totalBanksBalanceYER.toLocaleString()}`,
       dataset.summary.totalSalesYER,
       dataset.summary.totalInflowsYER,
       dataset.summary.totalOutflowsYER,
@@ -583,6 +645,37 @@ export async function exportDailyBranchToGoogleSheets(
         0,
         adv.amountYER || 0,
         adv.repaymentStatus || 'قيد الخصم',
+        nowStr
+      ]
+    });
+  }
+
+  // 7. Daily End-of-Day Remittances (Unified 7-field output matching googleSheetsService.ts)
+  for (const dep of dataset.bankDeposits) {
+    const dateStr = String(dep.remittanceDate || dep.date || exportDateStr).slice(0, 10);
+    const branch = dep.branchName || (dataset.branchId !== 'all' ? dataset.branchName : 'المركز الرئيسي');
+    const managerName = dep.branchManagerName || dep.depositorName || '';
+    const bankName = dep.bankName || 'تسليم نقدي';
+    const ref = dep.referenceNumber || dep.id;
+    const cur = dep.currency || 'YER';
+    const nativeAmt = dep.amountInCurrency ?? dep.amountYER ?? 0;
+    const amtYER = dep.amountYER ?? nativeAmt;
+
+    addEntry(getMonthlyBranchSheetTitle(branch, dateStr), {
+      key: `DEP:${ref}`,
+      row: [
+        dateStr,
+        'توريد نقدية نهاية الدوام',
+        ref,
+        managerName,
+        `${nativeAmt.toLocaleString()} ${cur}`,
+        `الفرع: ${branch} | مدير الفرع: ${managerName} | البنك/المصرف: ${bankName} | المرجع: ${ref} | المبلغ: ${nativeAmt.toLocaleString()} ${cur} | التاريخ: ${dateStr}`,
+        branch,
+        bankName,
+        amtYER,
+        0,
+        amtYER,
+        dep.status || 'بانتظار التأكيد',
         nowStr
       ]
     });

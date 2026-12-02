@@ -98,6 +98,7 @@ import { syncQueueService } from './services/syncQueueService';
 import { securityService, normalizeRole } from './services/securityService';
 import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
 import { filterRecordsForActiveShift } from './utils/shiftFilter';
+import { DEFAULT_BANK_DIRECTORY, DEFAULT_SUPPLIER_CATEGORIES } from './data/mockData';
 import {
   resolveEffectiveBranchId,
   resolveBranchCashTill,
@@ -741,14 +742,23 @@ export default function App() {
     () =>
       isAdmin
         ? bankAccounts
-        : bankAccounts.map((b) => ({
-            ...b,
-            currentBalanceYER: 0,
-            openingBalanceInCurrency: 0,
-            currentBalanceInCurrency: 0,
-            currencyBalances: undefined
-          })),
-    [isAdmin, bankAccounts]
+        : bankAccounts
+            .filter(
+              (b) =>
+                !b.branchId ||
+                b.branchId === 'all' ||
+                b.branchId === effectiveSalesBranchId ||
+                !branches.some((br) => br.id === b.branchId)
+            )
+            .map((b) => ({
+              ...b,
+              currentBalanceYER: 0,
+              openingBalanceInCurrency: 0,
+              currentBalanceInCurrency: 0,
+              currencyBalances: undefined,
+              branchBalances: undefined
+            })),
+    [isAdmin, bankAccounts, effectiveSalesBranchId, branches]
   );
 
   const handleShiftClosed = (closedAtIso: string) => {
@@ -874,8 +884,28 @@ export default function App() {
           storageService.saveCurrencySettings(ws.currencies);
         }
         if (ws.opticalCatalog) {
-          setOpticalCatalog(ws.opticalCatalog);
-          storageService.saveOpticalCatalog(ws.opticalCatalog);
+          setOpticalCatalog((prev) => {
+            const nextCatalog: OpticalCatalogSettings = {
+              ...prev,
+              ...ws.opticalCatalog,
+              bankDirectory: Array.from(
+                new Set([
+                  ...(ws.opticalCatalog?.bankDirectory || []),
+                  ...(prev.bankDirectory || []),
+                  ...DEFAULT_BANK_DIRECTORY
+                ])
+              ),
+              supplierCategories: Array.from(
+                new Set([
+                  ...(ws.opticalCatalog?.supplierCategories || []),
+                  ...(prev.supplierCategories || []),
+                  ...DEFAULT_SUPPLIER_CATEGORIES
+                ])
+              )
+            };
+            storageService.saveOpticalCatalog(nextCatalog);
+            return nextCatalog;
+          });
         }
         if (ws.printerSettings) {
           setPrinterSettings(ws.printerSettings);
@@ -1525,16 +1555,18 @@ export default function App() {
     storageService.saveBranchFilter(branchId);
   };
 
-  // Multi-currency Till & Bank balance adjuster helper
+  // Multi-currency Till & Bank balance adjuster helper (preserves per-branch movement ledger when branchId provided)
   const applyAccountDeltaYER = <T extends {
     currentBalanceYER: number;
     currency?: 'YER' | 'SAR' | 'USD';
     currentBalanceInCurrency?: number;
     currencyBalances?: Partial<Record<'YER' | 'SAR' | 'USD', number>>;
+    branchBalances?: Record<string, Partial<Record<'YER' | 'SAR' | 'USD', number>>>;
   }>(
     account: T,
     deltaYER: number,
-    clampZero = false
+    clampZero = false,
+    branchMeta?: { branchId?: string; txCurrency?: CurrencyCode; txDeltaInCurrency?: number }
   ): T => {
     const nextYER = clampZero
       ? Math.max(0, account.currentBalanceYER + deltaYER)
@@ -1555,11 +1587,34 @@ export default function App() {
         }
       : undefined;
 
+    let nextBranchBalances = account.branchBalances;
+    if (branchMeta?.branchId && branchMeta.branchId !== 'all') {
+      const txCur: CurrencyCode = branchMeta.txCurrency || cur;
+      const txRate =
+        currencies.find((c) => c.code === txCur)?.rateToYER ||
+        (txCur === 'SAR' ? 140 : txCur === 'USD' ? 535 : 1);
+      const txDelta =
+        branchMeta.txDeltaInCurrency !== undefined
+          ? branchMeta.txDeltaInCurrency
+          : txRate > 0
+          ? Number((deltaYER / txRate).toFixed(2))
+          : deltaYER;
+      const prevBranchMap = account.branchBalances?.[branchMeta.branchId] || {};
+      nextBranchBalances = {
+        ...(account.branchBalances || {}),
+        [branchMeta.branchId]: {
+          ...prevBranchMap,
+          [txCur]: Number(((prevBranchMap[txCur] || 0) + txDelta).toFixed(2))
+        }
+      };
+    }
+
     return {
       ...account,
       currentBalanceYER: nextYER,
       currentBalanceInCurrency: nextInCur,
-      ...(nextCurrencyBalances ? { currencyBalances: nextCurrencyBalances } : {})
+      ...(nextCurrencyBalances ? { currencyBalances: nextCurrencyBalances } : {}),
+      ...(nextBranchBalances ? { branchBalances: nextBranchBalances } : {})
     };
   };
 
@@ -1629,7 +1684,11 @@ export default function App() {
       } else if (newInv.paymentChannelType === 'حساب_مصرفي' && newInv.bankAccountId) {
         const updatedBanks = bankAccounts.map((b) => {
           if (b.id === newInv.bankAccountId) {
-            updatedBankItem = applyAccountDeltaYER(b, newInv.paidYER);
+            updatedBankItem = applyAccountDeltaYER(b, newInv.paidYER, false, {
+              branchId: newInv.branchId,
+              txCurrency: newInv.currency || 'YER',
+              txDeltaInCurrency: newInv.paidInCurrency
+            });
             return updatedBankItem;
           }
           return b;
@@ -1829,7 +1888,10 @@ export default function App() {
         (b) => b.bankName === dest || b.id === dest || dest.includes(b.bankName)
       );
       if (matchedBank) {
-        const nextBank = applyAccountDeltaYER(matchedBank, multiplier * newVoucher.amountYER, true);
+        const voucherBranchObj = branches.find((br) => br.name === newVoucher.branchName);
+        const nextBank = applyAccountDeltaYER(matchedBank, multiplier * newVoucher.amountYER, true, {
+          branchId: voucherBranchObj?.id || (effectiveActiveBranchId !== 'all' ? effectiveActiveBranchId : undefined)
+        });
         const updatedBanks = bankAccounts.map((b) => (b.id === matchedBank.id ? nextBank : b));
         setBankAccounts(updatedBanks);
         storageService.saveBankAccounts(updatedBanks);
@@ -1934,7 +1996,9 @@ export default function App() {
       let nextBank: BankAccountItem | undefined;
       const updatedBanks = bankAccounts.map((b) => {
         if (b.id === bankId) {
-          nextBank = applyAccountDeltaYER(b, payAmt);
+          nextBank = applyAccountDeltaYER(b, payAmt, false, {
+            branchId: target.branchId
+          });
           return nextBank;
         }
         return b;
@@ -2033,15 +2097,19 @@ export default function App() {
   };
 
   const handleAddInsuranceCompany = (company: InsuranceCompanyItem) => {
-    if (!isAdmin) {
-      showToast('🔒 غير مصرح: إضافة وتعديل شركات التأمين مقصور على المدير / المحاسب من الإعدادات', 'error');
+    if (!assertActiveSessionForWrite()) return;
+    const cleanName = company.name.trim();
+    if (!cleanName) return;
+    const duplicate = insuranceCompanies.find((c) => c.name.trim() === cleanName);
+    if (duplicate) {
+      showToast(`شركة التأمين (${cleanName}) موجودة مسبقاً في الدليل المعمّم`, 'info');
       return;
     }
-    const updated = [...insuranceCompanies, company];
+    const updated = [...insuranceCompanies, { ...company, name: cleanName }];
     setInsuranceCompanies(updated);
     storageService.saveInsuranceCompanies(updated);
-    syncRelationalDoc('insuranceCompanies', company).catch(() => {});
-    showToast(`تمت إضافة شركة التأمين (${company.name}) للدليل`, 'success');
+    syncRelationalDoc('insuranceCompanies', updated[updated.length - 1]).catch(() => {});
+    showToast(`تمت إضافة شركة التأمين (${cleanName}) وتعميمها على كافة الفروع`, 'success');
   };
 
   const handleUpdateInsuranceCompany = (company: InsuranceCompanyItem) => {
@@ -2235,7 +2303,11 @@ export default function App() {
       let nextBank: BankAccountItem | undefined;
       const nextBanks = bankAccounts.map((b) => {
         if (b.id === ret.bankAccountId) {
-          nextBank = applyAccountDeltaYER(b, -ret.returnAmountYER, true);
+          nextBank = applyAccountDeltaYER(b, -ret.returnAmountYER, true, {
+            branchId: ret.branchId,
+            txCurrency: ret.currency || 'YER',
+            txDeltaInCurrency: ret.returnAmountInCurrency ? -ret.returnAmountInCurrency : undefined
+          });
           return nextBank;
         }
         return b;
@@ -2843,17 +2915,21 @@ export default function App() {
     showToast(`تم حذف تصنيف العملاء (${target?.name || ''}) وإزالته من كافة القوائم المنسدلة`, 'info');
   };
 
-  // Expense Categories Handlers (ديناميكية ومرنة بالكامل)
+  // Expense Categories Handlers (معمّمة على جميع الفروع وقابلة للإضافة المباشرة)
   const handleAddExpenseCategory = (cat: ExpenseCategoryItem) => {
-    if (!isAdmin) {
-      showToast('🔒 غير مصرح: إضافة بنود المصروفات مقصور على المدير / المحاسب من الإعدادات', 'error');
+    if (!assertActiveSessionForWrite()) return;
+    const cleanName = cat.name.trim();
+    if (!cleanName) return;
+    if (expenseCategories.some((c) => c.name.trim() === cleanName)) {
+      showToast(`بند المصروف (${cleanName}) موجود مسبقاً ومعمّم على كافة الفروع`, 'info');
       return;
     }
-    const updated = [...expenseCategories, cat];
+    const nextCat = { ...cat, name: cleanName };
+    const updated = [...expenseCategories, nextCat];
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
-    syncRelationalDoc('expenseCategories', cat).catch(() => {});
-    showToast(`تمت إضافة تصنيف المصروفات (${cat.name}) وتحديث القوائم المنسدلة فوراً`, 'success');
+    syncRelationalDoc('expenseCategories', nextCat).catch(() => {});
+    showToast(`تمت إضافة بند المصروف (${cleanName}) وتعميمه على كافة الفروع فوراً`, 'success');
   };
 
   const handleUpdateExpenseCategory = (updatedCat: ExpenseCategoryItem) => {
@@ -2932,7 +3008,7 @@ export default function App() {
     showToast(`تم بنجاح تطهير وإعادة ضبط كافة القوائم المنسدلة وفق هوية ${centerInfo.name}`, 'success');
   };
 
-  // Optical Catalog & Local Thermal Printer Settings Handlers
+  // Optical Catalog & Shared Directory Handlers (البنوك والمصارف + فئات الموردين المعمّمة)
   const handleUpdateOpticalCatalog = (nextCatalog: OpticalCatalogSettings) => {
     if (!isAdmin) {
       showToast('🔒 غير مصرح: تعديل قوائم البصريات مقصور على المدير / المحاسب من الإعدادات', 'error');
@@ -2942,6 +3018,43 @@ export default function App() {
     storageService.saveOpticalCatalog(nextCatalog);
     syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
     showToast('تم تحديث قوائم الأصناف والأنواع والألوان في كافة شاشات المبيعات فوراً', 'success');
+  };
+
+  const handleAddBankDirectoryName = (rawName: string) => {
+    if (!assertActiveSessionForWrite()) return;
+    const cleanName = rawName.trim();
+    if (!cleanName) return;
+    const currentList = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
+    if (currentList.some((b) => b.trim() === cleanName)) {
+      return;
+    }
+    const nextCatalog: OpticalCatalogSettings = {
+      ...opticalCatalog,
+      bankDirectory: [...currentList, cleanName]
+    };
+    setOpticalCatalog(nextCatalog);
+    storageService.saveOpticalCatalog(nextCatalog);
+    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
+    showToast(`تمت إضافة (${cleanName}) إلى دليل البنوك والمصارف المعمّم على كافة الفروع`, 'success');
+  };
+
+  const handleAddSupplierCategory = (rawCategory: string) => {
+    if (!assertActiveSessionForWrite()) return;
+    const cleanCat = rawCategory.trim();
+    if (!cleanCat) return;
+    const currentList = opticalCatalog.supplierCategories || DEFAULT_SUPPLIER_CATEGORIES;
+    if (currentList.some((c) => c.trim() === cleanCat)) {
+      showToast(`فئة الموردين (${cleanCat}) موجودة مسبقاً ومعمّمة على كافة الفروع`, 'info');
+      return;
+    }
+    const nextCatalog: OpticalCatalogSettings = {
+      ...opticalCatalog,
+      supplierCategories: [...currentList, cleanCat]
+    };
+    setOpticalCatalog(nextCatalog);
+    storageService.saveOpticalCatalog(nextCatalog);
+    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
+    showToast(`تمت إضافة فئة الموردين (${cleanCat}) وتعميمها على كافة الفروع`, 'success');
   };
 
   const handleUpdatePrinterSettings = (nextPrinter: ThermalPrinterConfig) => {
@@ -3770,6 +3883,7 @@ export default function App() {
               onAddBankDeposit={handleAddBankDeposit}
               onShowToast={showToast}
               insuranceCompanies={insuranceCompanies}
+              onAddInsuranceCompany={handleAddInsuranceCompany}
               onAddInsuranceClaim={handleAddInsuranceClaim}
               onPayInstallment={handlePayInvoiceInstallment}
               onOpenReceiptModal={() => setShowReceiptModal(true)}
@@ -3883,6 +3997,8 @@ export default function App() {
                   selectedBranchId={effectiveActiveBranchId}
                   purchaseReferenceItems={purchaseReferenceItems}
                   opticalCatalog={opticalCatalog}
+                  supplierCategories={opticalCatalog.supplierCategories || DEFAULT_SUPPLIER_CATEGORIES}
+                  onAddSupplierCategory={handleAddSupplierCategory}
                   onAddPurchaseRefItem={isAdmin ? handleAddPurchaseRefItem : undefined}
                   onUpdatePurchaseRefItem={isAdmin ? handleUpdatePurchaseRefItem : undefined}
                   onDeletePurchaseRefItem={isAdmin ? handleDeletePurchaseRefItem : undefined}
@@ -3913,6 +4029,7 @@ export default function App() {
                   expenses={isAdmin ? expenses : activeSalesExpenses}
                   invoices={isAdmin ? invoices : activeSalesInvoices}
                   expenseCategories={expenseCategories}
+                  onAddExpenseCategory={handleAddExpenseCategory}
                   branches={scopedBranchesForUI}
                   cashTills={scopedTillsForUI}
                   bankAccounts={isAdmin ? bankAccounts : []}
@@ -3970,6 +4087,8 @@ export default function App() {
                     setShowReceiptModal(true);
                   }}
                   onArchiveDocument={handleAddDocumentArchive}
+                  bankDirectory={opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY}
+                  onAddBankDirectoryName={handleAddBankDirectoryName}
                 />
               )}
 
@@ -4041,6 +4160,13 @@ export default function App() {
                   onDeleteCustomerGroup={handleDeleteCustomerGroup}
                   opticalCatalog={opticalCatalog}
                   onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
+                  bankDirectory={opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY}
+                  onAddBankDirectoryName={handleAddBankDirectoryName}
+                  supplierCategories={opticalCatalog.supplierCategories || DEFAULT_SUPPLIER_CATEGORIES}
+                  onAddSupplierCategory={handleAddSupplierCategory}
+                  invoices={invoices}
+                  receipts={receipts}
+                  expenses={expenses}
                   printerSettings={printerSettings}
                   onUpdatePrinterSettings={handleUpdatePrinterSettings}
                   onOpenAttendanceView={() => openTab('staff')}
@@ -4225,6 +4351,7 @@ export default function App() {
             currentUserRole={effectiveUserRole}
             lockedBranchId={effectiveActiveBranchId}
             expenseCategories={expenseCategories}
+            onAddExpenseCategory={handleAddExpenseCategory}
             suppliers={suppliers}
             staff={scopedStaffForUI}
             initialVoucherType={receiptModalInitialType}
@@ -4331,6 +4458,7 @@ export default function App() {
             cashTills={scopedTillsForUI}
             bankAccounts={scopedBankAccountsForUI}
             branches={scopedBranchesForUI}
+            staff={isAdmin ? staff : scopedStaffForUI}
             shiftCutoffAt={shiftCutoffAt}
             onShiftClosed={handleShiftClosed}
             onAddBankDeposit={handleAddBankDeposit}
@@ -4416,6 +4544,8 @@ export default function App() {
             supplyInvoices={supplyInvoices}
             advances={advances}
             attendance={attendance}
+            bankDeposits={bankDeposits}
+            eodReports={storageService.getEndOfDayReports()}
             cashTills={cashTills}
             bankAccounts={bankAccounts}
             alertsSummary={{

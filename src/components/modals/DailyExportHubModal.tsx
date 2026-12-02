@@ -9,6 +9,8 @@ import {
   SupplyInvoice,
   StaffAdvanceRecord,
   StaffAttendanceRecord,
+  BankDepositConfirmation,
+  EndOfDayReport,
   CenterInfo,
   UserRole
 } from '../../types';
@@ -35,6 +37,8 @@ interface DailyExportHubModalProps {
   supplyInvoices: SupplyInvoice[];
   advances: StaffAdvanceRecord[];
   attendance: StaffAttendanceRecord[];
+  bankDeposits?: BankDepositConfirmation[];
+  eodReports?: EndOfDayReport[];
   cashTills: CashTillItem[];
   bankAccounts: BankAccountItem[];
   alertsSummary: {
@@ -63,6 +67,8 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
   supplyInvoices,
   advances,
   attendance,
+  bankDeposits = [],
+  eodReports = [],
   cashTills,
   bankAccounts,
   alertsSummary,
@@ -81,6 +87,8 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
   const effectiveBranchId =
     currentUserRole !== 'admin' && selectedBranchId !== 'all' ? selectedBranchId : branchFilter;
 
+  const hideBankBalances = currentUserRole !== 'admin';
+
   const dataset = useMemo(
     () =>
       buildDailyBranchDataset({
@@ -93,8 +101,11 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
         supplyInvoices,
         advances,
         attendance,
+        bankDeposits,
+        eodReports,
         cashTills,
-        bankAccounts
+        bankAccounts,
+        hideBankBalances
       }),
     [
       targetDate,
@@ -106,8 +117,11 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
       supplyInvoices,
       advances,
       attendance,
+      bankDeposits,
+      eodReports,
       cashTills,
-      bankAccounts
+      bankAccounts,
+      hideBankBalances
     ]
   );
 
@@ -155,7 +169,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
       vouchersOutYER: dataset.summary.vouchersOutYER,
       netCashFlowYER: dataset.summary.netCashFlowYER,
       tillsBalanceYER: dataset.summary.totalTillsBalanceYER,
-      banksBalanceYER: dataset.summary.totalBanksBalanceYER,
+      banksBalanceYER: hideBankBalances ? undefined : dataset.summary.totalBanksBalanceYER,
       invoicesCount: dataset.invoices.length
     });
     openWhatsAppSafe(waPhone, msg);
@@ -185,7 +199,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
       vouchersOutYER: dataset.summary.vouchersOutYER,
       netCashFlowYER: dataset.summary.netCashFlowYER,
       tillsBalanceYER: dataset.summary.totalTillsBalanceYER,
-      banksBalanceYER: dataset.summary.totalBanksBalanceYER,
+      banksBalanceYER: hideBankBalances ? undefined : dataset.summary.totalBanksBalanceYER,
       invoicesCount: dataset.invoices.length
     });
     try {
@@ -340,7 +354,7 @@ export const DailyExportHubModal: React.FC<DailyExportHubModalProps> = ({
                 <span>التصدير المباشر لحركة اليوم الكاملة (Excel & Google Sheets)</span>
               </h4>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
-                6 أوراق عمل تفصيلية
+                7 أوراق عمل تفصيلية
               </span>
             </div>
 

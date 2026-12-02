@@ -88,12 +88,14 @@ export interface BankAccountItem {
   bankName: string;
   accountNumber: string;
   accountHolder: string;
+  branchId?: string;
   branchName?: string;
   currentBalanceYER: number;
   currency?: CurrencyCode;
   openingBalanceInCurrency?: number;
   currentBalanceInCurrency?: number;
   currencyBalances?: Partial<Record<CurrencyCode, number>>;
+  branchBalances?: Record<string, Partial<Record<CurrencyCode, number>>>;
 }
 
 export interface CustomerGroupItem {
@@ -303,6 +305,8 @@ export interface OpticalCatalogSettings {
   items: string[];
   types: string[];
   colors: string[];
+  bankDirectory?: string[];
+  supplierCategories?: string[];
 }
 
 export interface ThermalPrinterConfig {
@@ -438,7 +442,7 @@ export interface SupplierItem {
   id: string;
   name: string;
   company: string;
-  category: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
+  category: string;
   phone: string;
   city: string;
   balanceDueYER: number;
@@ -514,12 +518,16 @@ export interface StaffAdvanceRecord {
 export interface BankDepositConfirmation {
   id: string;
   date: string;
+  remittanceDate?: string;
   bankAccountId: string;
   bankName: string;
   branchId?: string;
   branchName?: string;
+  branchManagerName?: string;
   referenceNumber: string;
   amountYER: number;
+  amountInCurrency?: number;
+  currency?: CurrencyCode;
   depositorName: string;
   invoiceId?: string;
   invoiceNumber?: string;
@@ -749,7 +757,7 @@ export interface PurchaseReferenceItem {
   itemName: string; // اسم الصنف
   itemType: string; // النوع
   measurement: string; // القياس
-  category?: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
+  category?: string;
   createdAt?: string;
 }
 
@@ -780,7 +788,7 @@ export interface SupplyInvoice {
   date: string;
   itemsDescription: string;
   lensItems?: LensPurchaseRow[];
-  category: 'عدسات طبية ورقمية' | 'إطارات ونظارات شمسية' | 'سماعات رقمية وملحقات' | 'أجهزة فحص ومعدات ورشة';
+  category: string;
   totalAmountYER: number;
   paidAmountYER: number;
   remainingAmountYER: number;
@@ -864,10 +872,15 @@ export interface EndOfDayReport {
   // 5. Net Cash Deposit & Custody Clearance (إيداع صافي النقدية وإخلاء عهدة الموظف)
   depositChannelType?: 'bank' | 'cash_handover';
   depositBankAccountId?: string;
+  depositBankName?: string;
   depositChannelName?: string;
   depositReferenceNumber?: string;
+  branchManagerName?: string;
   depositorName?: string;
+  depositCurrency?: CurrencyCode;
+  depositedAmountInCurrency?: number;
   depositedAmountYER?: number;
+  remittanceDate?: string;
   custodyCleared?: boolean;
   custodyClearedAt?: string;
 

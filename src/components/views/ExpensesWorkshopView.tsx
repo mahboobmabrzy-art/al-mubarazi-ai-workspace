@@ -60,6 +60,7 @@ interface ExpensesWorkshopViewProps {
   onUpdateTicketStatus: (id: string, status: MaintenanceTicket['status']) => void;
   onAddExpense: (exp: ExpenseItem) => void;
   onDeleteExpense: (id: string) => void;
+  onAddExpenseCategory?: (cat: ExpenseCategoryItem) => void;
   onArchiveDocument?: (doc: Omit<DocumentArchiveRecord, 'id' | 'createdAtIso'>) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
@@ -82,6 +83,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   onUpdateTicketStatus,
   onAddExpense,
   onDeleteExpense,
+  onAddExpenseCategory,
   onArchiveDocument,
   onShowToast,
   onNavigateToSettings,
@@ -113,7 +115,11 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
   // Quick Expense Form State (قسم المصروفات التشغيلية الصافي)
   const [quickExpTitle, setQuickExpTitle] = useState('');
   const [quickExpAmount, setQuickExpAmount] = useState('');
-  const [quickExpCategory, setQuickExpCategory] = useState(() => expenseCategories[0]?.name || 'إيجار ومرافق المقر');
+  const [quickExpCategory, setQuickExpCategory] = useState(() => expenseCategories[0]?.name || 'الكهرباء');
+  const [showQuickAddExpCatInline, setShowQuickAddExpCatInline] = useState(false);
+  const [quickAddExpCatDraft, setQuickAddExpCatDraft] = useState('');
+  const [showModalAddExpCatInline, setShowModalAddExpCatInline] = useState(false);
+  const [modalAddExpCatDraft, setModalAddExpCatDraft] = useState('');
   const [quickExpAttachment, setQuickExpAttachment] = useState<string | null>(null);
 
   const isQuickExpenseDirty = Boolean(
@@ -594,10 +600,18 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   />
                 </div>
 
-                <div className="md:col-span-3">
+                <div className="md:col-span-3 space-y-1.5">
                   <select
-                    value={quickExpCategory}
-                    onChange={(e) => setQuickExpCategory(e.target.value)}
+                    value={showQuickAddExpCatInline ? '__ADD_NEW_EXP_CAT__' : quickExpCategory}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_EXP_CAT__') {
+                        setShowQuickAddExpCatInline(true);
+                        setQuickAddExpCatDraft('');
+                      } else {
+                        setShowQuickAddExpCatInline(false);
+                        setQuickExpCategory(e.target.value);
+                      }
+                    }}
                     className="w-full min-h-[46px] p-2.5 px-3 bg-[#0f172a] border border-[#475569] text-slate-200 text-xs rounded-xl box-border focus:outline-none focus:border-rose-500 cursor-pointer"
                   >
                     {mergedExpenseCategories.map((catName) => (
@@ -605,7 +619,38 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                         {catName}
                       </option>
                     ))}
+                    <option value="__ADD_NEW_EXP_CAT__">➕ إضافة بند مصروف جديد...</option>
                   </select>
+                  {showQuickAddExpCatInline && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={quickAddExpCatDraft}
+                        onChange={(e) => setQuickAddExpCatDraft(e.target.value)}
+                        placeholder="اسم البند الجديد..."
+                        className="flex-1 bg-[#0f172a] border border-rose-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = quickAddExpCatDraft.trim();
+                          if (!clean) return;
+                          onAddExpenseCategory?.({
+                            id: `exp-cat-${Date.now()}`,
+                            name: clean,
+                            description: 'بند مصروفات مضاف ومعمّم على جميع الفروع'
+                          });
+                          setQuickExpCategory(clean);
+                          setShowQuickAddExpCatInline(false);
+                          setQuickAddExpCatDraft('');
+                          onShowToast(`تمت إضافة البند "${clean}" وتعميمه ✅`, 'success');
+                        }}
+                        className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                      >
+                        ✓ إضافة
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="md:col-span-2">
@@ -975,8 +1020,16 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
               </div>
 
               <select
-                value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value)}
+                value={showModalAddExpCatInline ? '__ADD_NEW_EXP_CAT__' : expCategory}
+                onChange={(e) => {
+                  if (e.target.value === '__ADD_NEW_EXP_CAT__') {
+                    setShowModalAddExpCatInline(true);
+                    setModalAddExpCatDraft('');
+                  } else {
+                    setShowModalAddExpCatInline(false);
+                    setExpCategory(e.target.value);
+                  }
+                }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white cursor-pointer"
               >
                 {mergedExpenseCategories.map((catName) => (
@@ -984,7 +1037,38 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                     {catName}
                   </option>
                 ))}
+                <option value="__ADD_NEW_EXP_CAT__">➕ إضافة بند مصروف جديد...</option>
               </select>
+              {showModalAddExpCatInline && (
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <input
+                    type="text"
+                    value={modalAddExpCatDraft}
+                    onChange={(e) => setModalAddExpCatDraft(e.target.value)}
+                    placeholder="اسم بند المصروف الجديد..."
+                    className="flex-1 bg-slate-950 border border-rose-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = modalAddExpCatDraft.trim();
+                      if (!clean) return;
+                      onAddExpenseCategory?.({
+                        id: `exp-cat-${Date.now()}`,
+                        name: clean,
+                        description: 'بند مصروفات مضاف ومعمّم على جميع الفروع'
+                      });
+                      setExpCategory(clean);
+                      setShowModalAddExpCatInline(false);
+                      setModalAddExpCatDraft('');
+                      onShowToast(`تمت إضافة البند "${clean}" وتعميمه ✅`, 'success');
+                    }}
+                    className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    ✓ إضافة
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>

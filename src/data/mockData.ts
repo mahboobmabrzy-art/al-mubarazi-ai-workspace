@@ -210,15 +210,17 @@ export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
   }
 ];
 
-// Dynamic Initial Operating Expense Categories
+// Dynamic Initial Operating Expense Categories (Unified across all branches)
 export const INITIAL_EXPENSE_CATEGORIES: ExpenseCategoryItem[] = [
+  { id: 'exp-cat-electricity', name: 'الكهرباء', description: 'فواتير الكهرباء والمولدات والطاقة الشمسية للفروع' },
+  { id: 'exp-cat-petty', name: 'المصروفات النثرية', description: 'النثريات اليومية، مناديل تنظيف، ضيافة، وأكياس' },
+  { id: 'exp-cat-maintenance', name: 'الصيانة', description: 'صيانة أجهزة الفحص، الورشة، والمعدات والأثاث' },
+  { id: 'exp-cat-charity', name: 'الصدقات', description: 'الصدقات والتبرعات والمساعدات الإنسانية المعتمدة' },
+  { id: 'exp-cat-commissions', name: 'العمولات', description: 'عمولات الموظفين والأطباء والوسطاء والمحصلين' },
   { id: 'exp-cat-1', name: 'قص وتركيب عدسات بالورشة', description: 'أجور الورشة ومعامل قص وتصليب العدسات' },
   { id: 'exp-cat-2', name: 'صيانة ومعدات الورشة', description: 'أدوات الصيانة، المفكات، قطع الغيار والمستهلكات' },
-  { id: 'exp-cat-3', name: 'إيجار ومرافق المقر', description: 'إيجارات الفروع، كهرباء ومولدات، إنترنت، ومياه' },
-  { id: 'exp-cat-salaries', name: 'رواتب وأجور الموظفين والكوادر', description: 'المرتبات والأجور ومستحقات العاملين بالمركز' },
-  { id: 'exp-cat-4', name: 'مشتريات مستهلكات ونثريات', description: 'علب النظارات، مناديل تنظيف، أكياس، ومطبوعات' },
-  { id: 'exp-cat-5', name: 'ضيافة وتسويق', description: 'ضيافة العملاء وإعلانات المركز الترويجية' },
-  { id: 'exp-cat-6', name: 'كهرباء ومياه وخدمات يومية', description: 'فواتير الكهرباء والمياه والنثريات التشغيلية للفرع' }
+  { id: 'exp-cat-3', name: 'إيجار ومرافق المقر', description: 'إيجارات الفروع، إنترنت، ومياه' },
+  { id: 'exp-cat-salaries', name: 'رواتب وأجور الموظفين والكوادر', description: 'المرتبات والأجور ومستحقات العاملين بالمركز' }
 ];
 
 export const DEFAULT_CENTER_INFO: CenterInfo = {
@@ -232,6 +234,30 @@ export const DEFAULT_CENTER_INFO: CenterInfo = {
 };
 
 export const SADA_CENTER_INFO: CenterInfo = DEFAULT_CENTER_INFO;
+
+export const DEFAULT_BANK_DIRECTORY: string[] = [
+  'بنك الكريمي للتمويل الأصغر الإسلامي',
+  'بنك التضامن الإسلامي',
+  'البنك الأهلي اليمني',
+  'بنك سبأ الإسلامي',
+  'بنك اليمن الدولي',
+  'محفظة ون كاش الإلكترونية (OneCash)',
+  'محفظة جيب الإلكترونية (Jeeb)',
+  'محفظة كاش',
+  'محفظة جوالي (Jawali)',
+  'محفظة فلوسك (Floosak)',
+  'شركة النجم للصرافة والتحويلات',
+  'شركة الحزمي للصرافة',
+  'شركة البسيري للصرافة'
+];
+
+export const DEFAULT_SUPPLIER_CATEGORIES: string[] = [
+  'عدسات طبية ورقمية',
+  'عدسات لاصقة طبية وتجميلية',
+  'إطارات ونظارات شمسية',
+  'سماعات رقمية وملحقات',
+  'أجهزة فحص ومعدات ورشة'
+];
 
 export const DEFAULT_OPTICAL_CATALOG: OpticalCatalogSettings = {
   items: [
@@ -262,7 +288,9 @@ export const DEFAULT_OPTICAL_CATALOG: OpticalCatalogSettings = {
     'شفاف كريستال',
     'عنابي / بوردو',
     'رمادي دخاني'
-  ]
+  ],
+  bankDirectory: DEFAULT_BANK_DIRECTORY,
+  supplierCategories: DEFAULT_SUPPLIER_CATEGORIES
 };
 
 export const DEFAULT_PRINTER_CONFIG: ThermalPrinterConfig = {

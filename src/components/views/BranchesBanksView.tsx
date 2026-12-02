@@ -40,6 +40,7 @@ import {
   CurrencyConfig,
   DocumentArchiveRecord
 } from '../../types';
+import { DEFAULT_BANK_DIRECTORY } from '../../data/mockData';
 
 interface BranchesBanksViewProps {
   branches: BranchItem[];
@@ -74,6 +75,8 @@ interface BranchesBanksViewProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onNavigateToSettings?: () => void;
   onOpenBankPaymentVoucher?: () => void;
+  bankDirectory?: string[];
+  onAddBankDirectoryName?: (name: string) => void;
 }
 
 export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
@@ -98,6 +101,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onDeleteCashTill,
   onAddBankAccount,
   onUpdateBankAccount,
+  bankDirectory = DEFAULT_BANK_DIRECTORY,
+  onAddBankDirectoryName,
   onDeleteBankAccount,
   onConfirmDeposit,
   onAddBankDeposit,
@@ -179,6 +184,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   // Bank Form Fields (Multi-currency)
   const [bankName, setBankName] = useState('');
+  const [showCustomBankInput, setShowCustomBankInput] = useState(false);
+  const [customBankNameDraft, setCustomBankNameDraft] = useState('');
+  const [bankBranchId, setBankBranchId] = useState<string>('');
   const [bankAccNum, setBankAccNum] = useState('');
   const [bankHolder, setBankHolder] = useState(center.name);
   const [bankCurrency, setBankCurrency] = useState<CurrencyCode>('YER');
@@ -187,6 +195,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   const [bankBalYER, setBankBalYER] = useState<number>(0);
   const [bankBalSAR, setBankBalSAR] = useState<number>(0);
   const [bankBalUSD, setBankBalUSD] = useState<number>(0);
+
+  const mergedBankDirectory = Array.from(
+    new Set([
+      ...DEFAULT_BANK_DIRECTORY,
+      ...(bankDirectory || []),
+      ...bankAccounts.map((b) => (b.bankName || '').trim()).filter(Boolean)
+    ])
+  );
 
   // Filter for deposits screen
   const [depositFilterStatus, setDepositFilterStatus] = useState<'all' | 'مؤكد ومطابق' | 'بانتظار التأكيد' | 'مرفوض/غير مطابق'>('all');
@@ -362,17 +378,24 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   // Save Bank Account (Edit only)
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bankName.trim() || !editingBank) return;
+    const resolvedName = (showCustomBankInput ? customBankNameDraft : bankName).trim();
+    if (!resolvedName || !editingBank) return;
+    onAddBankDirectoryName?.(resolvedName);
     const payload = buildCurrencyPayload(bankUseSplit, bankCurrency, bankBalance, bankBalYER, bankBalSAR, bankBalUSD);
+    const selectedBr = bankBranchId ? branches.find((b) => b.id === bankBranchId) : undefined;
 
     const updated: BankAccountItem = {
       ...editingBank,
-      bankName: bankName.trim(),
+      bankName: resolvedName,
       accountNumber: bankAccNum.trim() || editingBank.accountNumber,
       accountHolder: bankHolder.trim() || center.name,
+      branchId: selectedBr ? selectedBr.id : undefined,
+      branchName: selectedBr ? selectedBr.name : 'معمّم على جميع الفروع',
       ...payload
     };
     onUpdateBankAccount(updated);
+    setShowCustomBankInput(false);
+    setCustomBankNameDraft('');
     setEditingBank(null);
   };
 
@@ -798,7 +821,25 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                       <span className="text-[11px] text-slate-400 font-mono">رقم الحساب: {b.accountNumber}</span>
                     </div>
                   </div>
-                  <Badge variant="sky">{curCode}</Badge>
+                  <Badge variant="sky">
+                    {b.currencyBalances && Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length > 1
+                      ? '💱 متعدد العملات'
+                      : `${curMeta.symbol} (${curCode})`}
+                  </Badge>
+                </div>
+
+                <div className="text-[10px]">
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border font-bold ${
+                      b.branchId
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                        : 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
+                    }`}
+                  >
+                    {b.branchId
+                      ? `🏢 فرع: ${branches.find((br) => br.id === b.branchId)?.name || b.branchName || 'محدد'}`
+                      : '🌐 معمّم على جميع الفروع (أرصدة مستقلة)'}
+                  </span>
                 </div>
 
                 <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between font-mono tabular-nums">
@@ -808,15 +849,21 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                   </div>
                   <div className="text-left">
                     <span className="text-[10px] text-slate-400 block font-sans">الرصيد المتوفر:</span>
-                    <span className="text-base font-black text-sky-400 block">
-                      {curCode !== 'YER'
-                        ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
-                        : `${b.currentBalanceYER.toLocaleString()} ر.ي`}
-                    </span>
-                    {curCode !== 'YER' && (
-                      <span className="text-[10px] text-slate-400">
-                        ≈ {b.currentBalanceYER.toLocaleString()} ر.ي
-                      </span>
+                    {currentUserRole === 'admin' ? (
+                      <>
+                        <span className="text-base font-black text-sky-400 block">
+                          {curCode !== 'YER'
+                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                            : `${b.currentBalanceYER.toLocaleString()} ر.ي`}
+                        </span>
+                        {curCode !== 'YER' && (
+                          <span className="text-[10px] text-slate-400">
+                            ≈ {b.currentBalanceYER.toLocaleString()} ر.ي
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-xs font-bold text-slate-500">🔒 مخفي عن الفروع</span>
                     )}
                   </div>
                 </div>
@@ -828,6 +875,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                     onClick={() => {
                       setEditingBank(b);
                       setBankName(b.bankName);
+                      setShowCustomBankInput(false);
+                      setCustomBankNameDraft('');
+                      setBankBranchId(b.branchId || '');
                       setBankAccNum(b.accountNumber);
                       setBankHolder(b.accountHolder);
                       const c = b.currency || 'YER';
@@ -929,12 +979,31 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                   ) : (
                     filteredDeposits.map((dep) => (
                       <tr key={dep.id} className="hover:bg-slate-800/30 transition">
-                        <td className="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">{dep.date}</td>
-                        <td className="py-3 px-3 font-bold text-white whitespace-nowrap">{dep.depositorName}</td>
+                        <td className="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">
+                          {dep.remittanceDate || dep.date}
+                        </td>
+                        <td className="py-3 px-3 font-bold text-white whitespace-nowrap">
+                          <div>{dep.branchManagerName || dep.depositorName}</div>
+                          {(dep.branchName || (dep.branchManagerName && dep.depositorName !== dep.branchManagerName)) && (
+                            <div className="text-[10px] text-slate-400 font-normal">
+                              {dep.branchName ? `🏢 ${dep.branchName}` : ''}
+                              {dep.branchManagerName && dep.depositorName !== dep.branchManagerName
+                                ? ` · مودع: ${dep.depositorName}`
+                                : ''}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-3 px-3 text-sky-400 font-semibold whitespace-nowrap">{dep.bankName}</td>
                         <td className="py-3 px-3 font-mono text-slate-300 whitespace-nowrap">{dep.referenceNumber}</td>
                         <td className="py-3 px-3 font-bold font-mono text-emerald-400 whitespace-nowrap">
-                          {dep.amountYER.toLocaleString()} ر.ي
+                          {dep.currency && dep.currency !== 'YER' && typeof dep.amountInCurrency === 'number' ? (
+                            <div>
+                              <div>{dep.amountInCurrency.toLocaleString()} {dep.currency}</div>
+                              <div className="text-[10px] text-slate-400">≈ {dep.amountYER.toLocaleString()} ر.ي</div>
+                            </div>
+                          ) : (
+                            `${dep.amountYER.toLocaleString()} ر.ي`
+                          )}
                         </td>
                         <td className="py-3 px-3 font-mono text-slate-400 whitespace-nowrap">
                           {dep.invoiceNumber || '—'}
@@ -1482,15 +1551,69 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
       >
         <form onSubmit={handleSaveBank} className="space-y-3 text-right text-xs">
           <div>
-            <label className="block text-slate-300 mb-1">اسم المصرف أو المحفظة:</label>
-            <input
-              type="text"
-              required
-              value={bankName}
-              onChange={(e) => setBankName(e.target.value)}
-              placeholder="بنك الكريمي / محفظة ون كاش / بنك التضامن"
+            <label className="block text-slate-300 mb-1">اسم المصرف أو الصراف أو المحفظة:</label>
+            <select
+              value={showCustomBankInput ? '__ADD_NEW_BANK__' : bankName}
+              onChange={(e) => {
+                if (e.target.value === '__ADD_NEW_BANK__') {
+                  setShowCustomBankInput(true);
+                  setCustomBankNameDraft('');
+                } else {
+                  setShowCustomBankInput(false);
+                  setBankName(e.target.value);
+                }
+              }}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
-            />
+            >
+              {mergedBankDirectory.map((bLabel) => (
+                <option key={bLabel} value={bLabel}>
+                  {bLabel}
+                </option>
+              ))}
+              <option value="__ADD_NEW_BANK__">➕ إضافة بنك أو صراف أو محفظة جديدة...</option>
+            </select>
+            {showCustomBankInput && (
+              <div className="flex items-center gap-1.5 mt-2">
+                <input
+                  type="text"
+                  value={customBankNameDraft}
+                  onChange={(e) => setCustomBankNameDraft(e.target.value)}
+                  placeholder="أدخل اسم البنك أو الصراف أو المحفظة الجديدة..."
+                  className="flex-1 bg-slate-950 border border-sky-500/60 rounded-xl p-2 text-white text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = customBankNameDraft.trim();
+                    if (!clean) return;
+                    onAddBankDirectoryName?.(clean);
+                    setBankName(clean);
+                    setShowCustomBankInput(false);
+                    setCustomBankNameDraft('');
+                    onShowToast(`تمت إضافة "${clean}" وتعميمه في دليل البنوك ✅`, 'success');
+                  }}
+                  className="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-xs cursor-pointer shrink-0"
+                >
+                  ✓ إضافة
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">نطاق الفرع:</label>
+            <select
+              value={bankBranchId}
+              onChange={(e) => setBankBranchId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
+            >
+              <option value="">🌐 معمّم على جميع الفروع (أرصدة وحركات مستقلة)</option>
+              {branches.map((br) => (
+                <option key={br.id} value={br.id}>
+                  🏢 مخصص لفرع: {br.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -1640,11 +1763,15 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               onChange={(e) => setDepositBankId(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             >
-              {bankAccounts.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.bankName}
-                </option>
-              ))}
+              {bankAccounts.map((b) => {
+                const cCode = b.currency || 'YER';
+                const cSym = getCurrencyMeta(cCode).symbol;
+                return (
+                  <option key={b.id} value={b.id}>
+                    {b.bankName} ({cSym} - {cCode})
+                  </option>
+                );
+              })}
             </select>
           </div>
 

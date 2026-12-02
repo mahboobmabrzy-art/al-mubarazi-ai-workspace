@@ -51,6 +51,7 @@ interface ReceiptVoucherModalProps {
   initialVoucherType?: 'قبض' | 'صرف';
   initialChannelType?: 'till' | 'bank';
   onAddReceipt: (voucher: ReceiptVoucher) => void;
+  onAddExpenseCategory?: (cat: ExpenseCategoryItem) => void;
   onNavigateToSettings?: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   preferredCashTillId?: string;
@@ -84,6 +85,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   initialVoucherType,
   initialChannelType,
   onAddReceipt,
+  onAddExpenseCategory,
   onNavigateToSettings,
   onShowToast,
   preferredCashTillId
@@ -143,6 +145,8 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const [receivedBy, setReceivedBy] = useState(`أمين الصندوق - ${center.shortName || center.name}`);
   const [referenceInv, setReferenceInv] = useState('');
   const [notes, setNotes] = useState('');
+  const [showQuickAddExpCat, setShowQuickAddExpCat] = useState(false);
+  const [quickAddExpCatDraft, setQuickAddExpCatDraft] = useState('');
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -487,28 +491,69 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     <option value="صيانة وقطع غيار">صيانة وورشة</option>
                   </select>
                 ) : (
-                  <select
-                    value={voucherCategory}
-                    onChange={(e) => handleCategoryChange(e.target.value)}
-                    className="w-full bg-slate-950 border border-rose-500/40 rounded-xl p-2.5 text-xs text-white font-bold focus:border-rose-400"
-                  >
-                    <optgroup label="🏦 تصنيفات الصرف الأساسية">
-                      <option value="إيجارات فرع">🏢 إيجارات فرع</option>
-                      <option value="قسط للمورد">🚚 قسط للمورد</option>
-                      <option value="مسحوبات شخصية">👤 مسحوبات شخصية</option>
-                      <option value="رواتب ومستحقات الكادر">💵 رواتب ومستحقات الكادر</option>
-                      <option value="صيانة وقطع غيار الورشة">🔧 صيانة وقطع غيار الورشة</option>
-                    </optgroup>
-                    {settingsExpenseCategoryNames.length > 0 && (
-                      <optgroup label="⚙️ بنود المصروفات المحددة من الإعدادات">
-                        {settingsExpenseCategoryNames.map((cat) => (
-                          <option key={cat.id} value={cat.name}>
-                            📋 {cat.name}
-                          </option>
-                        ))}
+                  <>
+                    <select
+                      value={showQuickAddExpCat ? '__ADD_NEW_EXP_CAT__' : voucherCategory}
+                      onChange={(e) => {
+                        if (e.target.value === '__ADD_NEW_EXP_CAT__') {
+                          setShowQuickAddExpCat(true);
+                          setQuickAddExpCatDraft('');
+                        } else {
+                          setShowQuickAddExpCat(false);
+                          handleCategoryChange(e.target.value);
+                        }
+                      }}
+                      className="w-full bg-slate-950 border border-rose-500/40 rounded-xl p-2.5 text-xs text-white font-bold focus:border-rose-400"
+                    >
+                      <optgroup label="🏦 تصنيفات الصرف الأساسية">
+                        <option value="إيجارات فرع">🏢 إيجارات فرع</option>
+                        <option value="قسط للمورد">🚚 قسط للمورد</option>
+                        <option value="مسحوبات شخصية">👤 مسحوبات شخصية</option>
+                        <option value="رواتب ومستحقات الكادر">💵 رواتب ومستحقات الكادر</option>
+                        <option value="صيانة وقطع غيار الورشة">🔧 صيانة وقطع غيار الورشة</option>
                       </optgroup>
+                      {settingsExpenseCategoryNames.length > 0 && (
+                        <optgroup label="⚙️ بنود المصروفات المحددة من الإعدادات">
+                          {settingsExpenseCategoryNames.map((cat) => (
+                            <option key={cat.id} value={cat.name}>
+                              📋 {cat.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="__ADD_NEW_EXP_CAT__">➕ إضافة بند صرف / مصروف جديد...</option>
+                    </select>
+                    {showQuickAddExpCat && (
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <input
+                          type="text"
+                          value={quickAddExpCatDraft}
+                          onChange={(e) => setQuickAddExpCatDraft(e.target.value)}
+                          placeholder="اسم البند الجديد..."
+                          className="flex-1 bg-slate-950 border border-rose-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = quickAddExpCatDraft.trim();
+                            if (!clean) return;
+                            onAddExpenseCategory?.({
+                              id: `exp-cat-${Date.now()}`,
+                              name: clean,
+                              description: 'بند صرف مضاف ومعمّم على جميع الفروع'
+                            });
+                            handleCategoryChange(clean);
+                            setShowQuickAddExpCat(false);
+                            setQuickAddExpCatDraft('');
+                            onShowToast(`تمت إضافة بند "${clean}" وتعميمه ✅`, 'success');
+                          }}
+                          className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                        >
+                          ✓ إضافة
+                        </button>
+                      </div>
                     )}
-                  </select>
+                  </>
                 )}
               </div>
 
@@ -570,11 +615,24 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     onChange={(e) => setSelectedBankId(e.target.value)}
                     className="w-full bg-slate-950 border border-purple-500/40 rounded-xl p-2.5 text-xs text-white font-bold"
                   >
-                    {bankAccounts.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.bankName}
-                      </option>
-                    ))}
+                    {bankAccounts.map((b) => {
+                      const splitCount = b.currencyBalances
+                        ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                        : 0;
+                      const cTag =
+                        splitCount > 1
+                          ? '💱 متعدد العملات'
+                          : b.currency === 'SAR'
+                          ? '🇸🇦 ر.س'
+                          : b.currency === 'USD'
+                          ? '🇺🇸 $'
+                          : '🇾🇪 ر.ي';
+                      return (
+                        <option key={b.id} value={b.id}>
+                          {isSalesRole ? b.bankName : `${b.bankName} (${cTag})`}
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
               </div>

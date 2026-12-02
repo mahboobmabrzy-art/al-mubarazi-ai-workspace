@@ -164,7 +164,11 @@ export const StaffChatBotModal: React.FC<StaffChatBotModalProps> = ({
       const totalCash = tills.reduce((s, t) => s + (t.currentBalanceYER || 0), 0);
       const totalBanks = bankAccounts.reduce((s, b) => s + (b.currentBalanceYER || 0), 0);
       const tillLines = tills.map((t) => `- ${t.name}: ${t.currentBalanceYER.toLocaleString()} ر.ي`).join('\n');
-      return `🏦 الأرصدة الحالية (${scopeLabel}):\n• إجمالي الصناديق النقدية: ${totalCash.toLocaleString()} ر.ي\n${tillLines}\n• إجمالي الحسابات المصرفية: ${totalBanks.toLocaleString()} ر.ي`;
+      const bankLine =
+        authSession.role === 'admin'
+          ? `\n• إجمالي الحسابات المصرفية: ${totalBanks.toLocaleString()} ر.ي`
+          : '';
+      return `🏦 الأرصدة الحالية (${scopeLabel}):\n• إجمالي الصناديق النقدية: ${totalCash.toLocaleString()} ر.ي\n${tillLines}${bankLine}`;
     }
 
     if (q.includes('مصروف') || q.includes('صرف') || q.includes('نثريات')) {

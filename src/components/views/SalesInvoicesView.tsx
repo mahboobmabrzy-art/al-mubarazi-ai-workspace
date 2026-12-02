@@ -106,6 +106,7 @@ interface SalesInvoicesViewProps {
   currencyConfigs?: CurrencyConfig[];
   activeCurrency?: CurrencyCode;
   insuranceCompanies?: InsuranceCompanyItem[];
+  onAddInsuranceCompany?: (company: InsuranceCompanyItem) => void;
   onAddInsuranceClaim?: (claim: InsuranceClaimRecord) => void;
   onAddInvoice: (inv: InvoiceRecord) => void;
   onDeleteInvoice: (id: string) => void;
@@ -170,6 +171,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   currencyConfigs = [],
   activeCurrency = 'YER',
   insuranceCompanies = [],
+  onAddInsuranceCompany,
   onAddInsuranceClaim,
   onAddInvoice,
   onDeleteInvoice,
@@ -525,6 +527,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   // Medical Insurance Form States
   const [isInsuranceOrder, setIsInsuranceOrder] = useState(false);
   const [insuranceCompanyId, setInsuranceCompanyId] = useState(insuranceCompanies[0]?.id || 'ins-uii');
+  const [showQuickAddInsuranceInSales, setShowQuickAddInsuranceInSales] = useState(false);
+  const [quickAddInsuranceNameInSales, setQuickAddInsuranceNameInSales] = useState('');
   const [insuranceCode, setInsuranceCode] = useState('');
   const [approvalNumber, setApprovalNumber] = useState('');
   const [approvalDate, setApprovalDate] = useState(new Date().toISOString().split('T')[0]);
@@ -934,12 +938,15 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       // Medical Insurance Claim Details
       isInsuranceOrder: isInsuranceOrder || isSelectedGroupInsurance,
       insuranceDetails: (isInsuranceOrder || isSelectedGroupInsurance)
-        ? {
-            companyId: insuranceCompanyId || 'ins-specialized',
-            companyName: finalGroupName,
-            insuranceCompanyId: insuranceCompanyId || 'ins-specialized',
-            insuranceCompanyName: finalGroupName,
-            insuranceCode: insuranceCode.trim() || 'INS-MED-AUTO',
+        ? (() => {
+            const matchedInsComp = insuranceCompanies.find((c) => c.id === insuranceCompanyId);
+            const resolvedInsName = matchedInsComp?.name || finalGroupName;
+            return {
+              companyId: matchedInsComp?.id || insuranceCompanyId || 'ins-specialized',
+              companyName: resolvedInsName,
+              insuranceCompanyId: matchedInsComp?.id || insuranceCompanyId || 'ins-specialized',
+              insuranceCompanyName: resolvedInsName,
+              insuranceCode: insuranceCode.trim() || 'INS-MED-AUTO',
             approvalNumber: approvalNumber.trim() || `APR-2026-${Math.floor(1000 + Math.random() * 9000)}`,
             approvalDate: approvalDate || now.toISOString().slice(0, 10),
             approvalExpiryDate,
@@ -951,7 +958,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
             patientCopayAmountYER: isSelectedGroupInsurance ? insuranceCopayAmount : Math.round(currentTotal * (insuranceCopayPercentage / 100)),
             insuranceNetClaimYER: isSelectedGroupInsurance ? calculatedNetClaim : Math.max(0, currentTotal - Math.round(currentTotal * (insuranceCopayPercentage / 100))),
             claimStatus: 'جديدة - بانتظار الرفع'
-          }
+          };
+          })()
         : undefined,
 
       // Hearing Aid Warranty & Replacement Tracking (strictly for audiology category)
@@ -2400,6 +2408,75 @@ ${itemsText}
                 </div>
               </div>
 
+              {/* Insurance Company Unified Dropdown (Shared across all branches + quick-add) */}
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">
+                  شركة التأمين الصحي المعتمدة (معمّمة على جميع الفروع): <span className="text-rose-400">*</span>
+                </label>
+                <select
+                  value={showQuickAddInsuranceInSales ? '__ADD_NEW_INSURANCE__' : insuranceCompanyId}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW_INSURANCE__') {
+                      setShowQuickAddInsuranceInSales(true);
+                      setQuickAddInsuranceNameInSales('');
+                    } else {
+                      setShowQuickAddInsuranceInSales(false);
+                      setInsuranceCompanyId(e.target.value);
+                      const comp = insuranceCompanies.find((c) => c.id === e.target.value);
+                      if (comp && comp.defaultCopayPercentage !== undefined) {
+                        setInsuranceCopayPercentage(comp.defaultCopayPercentage);
+                      }
+                    }
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-white font-bold text-xs focus:outline-none focus:border-teal-400"
+                >
+                  {insuranceCompanies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} (خصم {c.defaultDiscountPercentage}% · تحمّل {c.defaultCopayPercentage}%)
+                    </option>
+                  ))}
+                  <option value="__ADD_NEW_INSURANCE__">➕ إضافة شركة تأمين جديدة...</option>
+                </select>
+                {showQuickAddInsuranceInSales && (
+                  <div className="flex items-center gap-1.5 mt-2">
+                    <input
+                      type="text"
+                      value={quickAddInsuranceNameInSales}
+                      onChange={(e) => setQuickAddInsuranceNameInSales(e.target.value)}
+                      placeholder="اكتب اسم شركة التأمين الجديدة..."
+                      className="flex-1 bg-slate-900 border border-teal-500/60 rounded-xl px-3 py-1.5 text-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = quickAddInsuranceNameInSales.trim();
+                        if (!clean) {
+                          onShowToast('يرجى كتابة اسم شركة التأمين أولاً', 'error');
+                          return;
+                        }
+                        const created: InsuranceCompanyItem = {
+                          id: `ins-${Date.now()}`,
+                          name: clean,
+                          code: `INS-${Math.floor(100 + Math.random() * 900)}`,
+                          defaultDiscountPercentage: 15,
+                          defaultCopayPercentage: 20,
+                          address: center.city || 'صنعاء',
+                          active: true
+                        };
+                        onAddInsuranceCompany?.(created);
+                        setInsuranceCompanyId(created.id);
+                        setShowQuickAddInsuranceInSales(false);
+                        setQuickAddInsuranceNameInSales('');
+                        onShowToast(`تمت إضافة "${clean}" وتعميمها على الفروع ✅`, 'success');
+                      }}
+                      className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      ✓ إضافة وتعميم
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Row 3, 4, 5: 3. الرقم التأميني, 4. كود / رقم الموافقة, 5. التاريخ */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -3180,11 +3257,24 @@ ${itemsText}
                       onChange={(e) => setSelectedBankAccountId(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-bold"
                     >
-                      {bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankName}
-                        </option>
-                      ))}
+                      {bankAccounts.map((b) => {
+                        const splitCount = b.currencyBalances
+                          ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                          : 0;
+                        const cTag =
+                          splitCount > 1
+                            ? '💱 متعدد العملات'
+                            : b.currency === 'SAR'
+                            ? '🇸🇦 ر.س'
+                            : b.currency === 'USD'
+                            ? '🇺🇸 $'
+                            : '🇾🇪 ر.ي';
+                        return (
+                          <option key={b.id} value={b.id}>
+                            {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -3510,11 +3600,24 @@ ${itemsText}
                   onChange={(e) => setInstallmentBankId(e.target.value)}
                   className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
                 >
-                  {bankAccounts.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.bankName}
-                    </option>
-                  ))}
+                  {bankAccounts.map((b) => {
+                    const splitCount = b.currencyBalances
+                      ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                      : 0;
+                    const cTag =
+                      splitCount > 1
+                        ? '💱 متعدد العملات'
+                        : b.currency === 'SAR'
+                        ? '🇸🇦 ر.س'
+                        : b.currency === 'USD'
+                        ? '🇺🇸 $'
+                        : '🇾🇪 ر.ي';
+                    return (
+                      <option key={b.id} value={b.id}>
+                        {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                      </option>
+                    );
+                  })}
                 </select>
               )}
             </div>
@@ -3786,11 +3889,24 @@ ${itemsText}
                       onChange={(e) => setReturnBankId(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold"
                     >
-                      {bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankName}
-                        </option>
-                      ))}
+                      {bankAccounts.map((b) => {
+                        const splitCount = b.currencyBalances
+                          ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                          : 0;
+                        const cTag =
+                          splitCount > 1
+                            ? '💱 متعدد العملات'
+                            : b.currency === 'SAR'
+                            ? '🇸🇦 ر.س'
+                            : b.currency === 'USD'
+                            ? '🇺🇸 $'
+                            : '🇾🇪 ر.ي';
+                        return (
+                          <option key={b.id} value={b.id}>
+                            {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                          </option>
+                        );
+                      })}
                     </select>
                     <input
                       type="text"

@@ -927,7 +927,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                 >
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-white">{dep.depositorName}</span>
+                      <span className="font-bold text-white">{dep.branchManagerName || dep.depositorName}</span>
                       <span className="text-[10px] text-sky-400 font-semibold">{dep.bankName}</span>
                       <span className="text-[10px] text-slate-400 font-mono">مرجع: {dep.referenceNumber}</span>
                       {dep.branchName && (
@@ -936,10 +936,17 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-2">
-                      <span>المبلغ: <strong className="text-amber-400 font-mono">{dep.amountYER.toLocaleString()} ر.ي</strong></span>
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
+                      <span>
+                        المبلغ:{' '}
+                        <strong className="text-amber-400 font-mono">
+                          {dep.currency && dep.currency !== 'YER' && typeof dep.amountInCurrency === 'number'
+                            ? `${dep.amountInCurrency.toLocaleString()} ${dep.currency} (≈ ${dep.amountYER.toLocaleString()} ر.ي)`
+                            : `${dep.amountYER.toLocaleString()} ر.ي`}
+                        </strong>
+                      </span>
                       <span>•</span>
-                      <span>التاريخ: <strong className="text-slate-300 font-mono">{dep.date}</strong></span>
+                      <span>التاريخ: <strong className="text-slate-300 font-mono">{dep.remittanceDate || dep.date}</strong></span>
                     </div>
                   </div>
 

@@ -35,9 +35,17 @@ import {
   InsuranceCompanyItem,
   ProductItem,
   ProductCategory,
-  PurchaseReferenceItem
+  PurchaseReferenceItem,
+  InvoiceRecord,
+  ReceiptVoucher,
+  ExpenseItem
 } from '../../types';
-import { DEFAULT_OPTICAL_CATALOG, DEFAULT_PRINTER_CONFIG } from '../../data/mockData';
+import {
+  DEFAULT_OPTICAL_CATALOG,
+  DEFAULT_PRINTER_CONFIG,
+  DEFAULT_BANK_DIRECTORY,
+  DEFAULT_SUPPLIER_CATEGORIES
+} from '../../data/mockData';
 import { securityService } from '../../services/securityService';
 import {
   SalesPermissionsModal,
@@ -106,6 +114,13 @@ interface SettingsRolesViewProps {
   // Optical Catalog & Local Printer Settings
   opticalCatalog?: OpticalCatalogSettings;
   onUpdateOpticalCatalog?: (c: OpticalCatalogSettings) => void;
+  bankDirectory?: string[];
+  onAddBankDirectoryName?: (name: string) => void;
+  supplierCategories?: string[];
+  onAddSupplierCategory?: (category: string) => void;
+  invoices?: InvoiceRecord[];
+  receipts?: ReceiptVoucher[];
+  expenses?: ExpenseItem[];
   printerSettings?: ThermalPrinterConfig;
   onUpdatePrinterSettings?: (p: ThermalPrinterConfig) => void;
   onOpenAttendanceView?: () => void;
@@ -172,6 +187,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onDeleteCustomerGroup,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
   onUpdateOpticalCatalog,
+  bankDirectory = DEFAULT_BANK_DIRECTORY,
+  onAddBankDirectoryName,
+  supplierCategories = DEFAULT_SUPPLIER_CATEGORIES,
+  onAddSupplierCategory,
+  invoices = [],
+  receipts = [],
+  expenses = [],
   printerSettings = DEFAULT_PRINTER_CONFIG,
   onUpdatePrinterSettings,
   onOpenAttendanceView,
@@ -196,6 +218,21 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [selectedSettingsBranchId, setSelectedSettingsBranchId] = useState<string>(() => branches[0]?.id || 'all');
   const [currencyFilter, setCurrencyFilter] = useState<'all' | CurrencyCode>('all');
   const subContentRef = useRef<HTMLDivElement>(null);
+
+  const mergedBankDirectory = Array.from(
+    new Set([
+      ...DEFAULT_BANK_DIRECTORY,
+      ...(bankDirectory || []),
+      ...bankAccounts.map((b) => (b.bankName || '').trim()).filter(Boolean)
+    ])
+  );
+  const mergedSupplierCategories = Array.from(
+    new Set([
+      ...DEFAULT_SUPPLIER_CATEGORIES,
+      ...(supplierCategories || []),
+      ...suppliers.map((s) => (s.category || '').trim()).filter(Boolean)
+    ])
+  );
 
   useEffect(() => {
     if (
@@ -425,13 +462,16 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [tillBalSAR, setTillBalSAR] = useState<number>(0);
   const [tillBalUSD, setTillBalUSD] = useState<number>(0);
 
-  // Bank Account Modal State (Multi-currency opening balances)
+  // Bank Account Modal State (Multi-currency opening balances + custom bank/exchange/wallet)
   const [showBankModal, setShowBankModal] = useState(false);
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
   const [bankName, setBankName] = useState('بنك الكريمي للتمويل الأصغر الإسلامي');
+  const [showCustomBankInput, setShowCustomBankInput] = useState(false);
+  const [customBankNameDraft, setCustomBankNameDraft] = useState('');
   const [bankAccNumber, setBankAccNumber] = useState('');
   const [bankHolder, setBankHolder] = useState(center.name);
-  const [bankBranch, setBankBranch] = useState(`${center.city || 'صنعاء'} - الرئيسي`);
+  const [bankBranchId, setBankBranchId] = useState<string>('');
+  const [bankBranch, setBankBranch] = useState(`${center.city || 'صنعاء'} - معمّم`);
   const [bankCurrency, setBankCurrency] = useState<CurrencyCode>('YER');
   const [bankBalance, setBankBalance] = useState<number>(0);
   const [bankUseMultiSplit, setBankUseMultiSplit] = useState<boolean>(false);
@@ -495,10 +535,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [editingSupplier, setEditingSupplier] = useState<SupplierItem | null>(null);
   const [supName, setSupName] = useState('');
   const [supCompany, setSupCompany] = useState('');
-  const [supCategory, setSupCategory] = useState<SupplierItem['category']>('عدسات طبية ورقمية');
+  const [supCategory, setSupCategory] = useState<string>('عدسات طبية ورقمية');
+  const [showNewSupCatInput, setShowNewSupCatInput] = useState(false);
+  const [newSupCatDraft, setNewSupCatDraft] = useState('');
   const [supPhone, setSupPhone] = useState('');
   const [supCity, setSupCity] = useState('صنعاء - شارع الزبيري');
   const [supNotes, setSupNotes] = useState('');
+  // Inline quick-add states for Ref Category & Customer Group Insurance
+  const [showNewRefCatInput, setShowNewRefCatInput] = useState(false);
+  const [newRefCatDraft, setNewRefCatDraft] = useState('');
+  const [showNewInsInGroupInput, setShowNewInsInGroupInput] = useState(false);
+  const [newInsInGroupName, setNewInsInGroupName] = useState('');
 
   // Optical Catalog & Local Thermal Printer Draft State
   const [newOpticalItemInput, setNewOpticalItemInput] = useState('');
@@ -536,7 +583,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [refItemName, setRefItemName] = useState('');
   const [refItemType, setRefItemType] = useState('');
   const [refMeasurement, setRefMeasurement] = useState('');
-  const [refCategory, setRefCategory] = useState<NonNullable<PurchaseReferenceItem['category']>>('عدسات طبية ورقمية');
+  const [refCategory, setRefCategory] = useState<string>('عدسات طبية ورقمية');
   const [editingRefId, setEditingRefId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1013,7 +1060,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   // Submit Bank
   const handleSaveBank = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bankAccNumber.trim()) return;
+    const resolvedBankName = (showCustomBankInput ? customBankNameDraft : bankName).trim();
+    if (!resolvedBankName) {
+      onShowToast('يرجى إدخال اسم البنك أو الصراف أو المحفظة', 'error');
+      return;
+    }
+    if (!bankAccNumber.trim()) {
+      onShowToast('يرجى إدخال رقم الحساب أو المحفظة', 'error');
+      return;
+    }
+    onAddBankDirectoryName?.(resolvedBankName);
+
     const payload = buildCurrencyPayload(
       bankUseMultiSplit,
       bankCurrency,
@@ -1023,26 +1080,36 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       bankBalUSD
     );
 
+    const selectedBr = bankBranchId ? branches.find((b) => b.id === bankBranchId) : undefined;
+    const resolvedBranchId = selectedBr ? selectedBr.id : undefined;
+    const resolvedBranchName = selectedBr
+      ? selectedBr.name
+      : 'معمّم على جميع الفروع';
+
     if (editingBank && onUpdateBankAccount) {
       const updatedBank: BankAccountItem = {
         ...editingBank,
-        bankName,
+        bankName: resolvedBankName,
         accountNumber: bankAccNumber.trim(),
         accountHolder: bankHolder.trim() || center.name,
-        branchName: bankBranch.trim(),
+        branchId: resolvedBranchId,
+        branchName: resolvedBranchName,
         ...payload
       };
       onUpdateBankAccount(updatedBank);
       setEditingBank(null);
+      setShowCustomBankInput(false);
+      setCustomBankNameDraft('');
       setShowBankModal(false);
-      onShowToast(`تم حفظ وتحديث الحساب البنكي: ${updatedBank.bankName} بنجاح`, 'success');
+      onShowToast(`تم حفظ وتحديث الحساب: ${updatedBank.bankName} وتعميم الاسم في القائمة بنجاح ✅`, 'success');
     } else if (onAddBankAccount) {
       const newBank: BankAccountItem = {
         id: `bank-${Date.now()}`,
-        bankName,
+        bankName: resolvedBankName,
         accountNumber: bankAccNumber.trim(),
         accountHolder: bankHolder.trim() || center.name,
-        branchName: bankBranch.trim() || `${center.city || 'صنعاء'}`,
+        branchId: resolvedBranchId,
+        branchName: resolvedBranchName,
         ...payload
       };
       onAddBankAccount(newBank);
@@ -1051,7 +1118,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setBankBalYER(0);
       setBankBalSAR(0);
       setBankBalUSD(0);
+      setShowCustomBankInput(false);
+      setCustomBankNameDraft('');
       setShowBankModal(false);
+      onShowToast(`تمت إضافة "${resolvedBankName}" وتعميمه في دليل البنوك والمحافظ بنجاح ✅`, 'success');
     }
   };
 
@@ -1164,18 +1234,23 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const handleSaveSupplier = (e: React.FormEvent) => {
     e.preventDefault();
     if (!supName.trim()) return;
+    const resolvedCategory = (showNewSupCatInput ? newSupCatDraft : supCategory).trim() || 'عدسات طبية ورقمية';
+    onAddSupplierCategory?.(resolvedCategory);
+
     if (editingSupplier && onUpdateSupplier) {
       const updatedSupplier: SupplierItem = {
         ...editingSupplier,
         name: supName.trim(),
         company: supCompany.trim() || supName.trim(),
-        category: supCategory,
+        category: resolvedCategory,
         phone: supPhone.trim() || editingSupplier.phone,
         city: supCity.trim() || editingSupplier.city,
         notes: supNotes.trim()
       };
       onUpdateSupplier(updatedSupplier);
       setEditingSupplier(null);
+      setShowNewSupCatInput(false);
+      setNewSupCatDraft('');
       setShowSupplierModal(false);
       onShowToast(`تم حفظ وتحديث بيانات المورد: ${updatedSupplier.name} بنجاح`, 'success');
     } else if (onAddSupplier) {
@@ -1183,7 +1258,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         id: `sup-${Date.now()}`,
         name: supName.trim(),
         company: supCompany.trim() || supName.trim(),
-        category: supCategory,
+        category: resolvedCategory,
         phone: supPhone.trim() || '771122334',
         city: supCity.trim() || 'صنعاء',
         balanceDueYER: 0,
@@ -1194,6 +1269,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setSupCompany('');
       setSupPhone('');
       setSupNotes('');
+      setShowNewSupCatInput(false);
+      setNewSupCatDraft('');
       setShowSupplierModal(false);
       onShowToast(`تم حفظ وإضافة المورد الجديد: ${newSup.name} بنجاح`, 'success');
     }
@@ -1381,11 +1458,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           })}
         </div>
 
-        {/* Branch-Anchored Master Selector (الفرع كمرجع أساسي) */}
+        {/* Branch-Anchored Master Selector (الفرع كمرجع أساسي أو كافة الفروع) */}
         {(activeSubTab === 'roles' ||
           activeSubTab === 'tills_banks' ||
           activeSubTab === 'customer_groups' ||
-          activeSubTab === 'staff') && (
+          activeSubTab === 'staff' ||
+          activeSubTab === 'suppliers' ||
+          activeSubTab === 'expenses_cats') && (
           <div className="mt-3 pt-2.5 border-t border-slate-700/70 flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-sky-300 ml-1">🏢 الفرع المرجعي:</span>
             {branches.map((b) => {
@@ -2097,9 +2176,15 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         const filteredTills = branchFilteredTills.filter((t) =>
           matchesCurrencyFilter(t.currency, t.currencyBalances)
         );
-        const filteredBanks = bankAccounts.filter((b) =>
-          matchesCurrencyFilter(b.currency, b.currencyBalances)
-        );
+        const filteredBanks = bankAccounts.filter((b) => {
+          const matchesBranch =
+            selectedSettingsBranchId === 'all' ||
+            !b.branchId ||
+            b.branchId === 'all' ||
+            b.branchId === selectedSettingsBranchId ||
+            !branches.some((br) => br.id === b.branchId);
+          return matchesBranch && matchesCurrencyFilter(b.currency, b.currencyBalances);
+        });
 
         const sumByCurrency = (
           items: Array<{ currency?: CurrencyCode; currentBalanceYER: number; currentBalanceInCurrency?: number; currencyBalances?: Partial<Record<CurrencyCode, number>> }>,
@@ -2362,8 +2447,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 type="button"
                 onClick={() => {
                   setEditingBank(null);
+                  setBankName(mergedBankDirectory[0] || 'بنك الكريمي للتمويل الأصغر الإسلامي');
+                  setShowCustomBankInput(false);
+                  setCustomBankNameDraft('');
                   setBankAccNumber('');
                   setBankHolder(center.name);
+                  const defaultBr =
+                    selectedSettingsBranchId !== 'all'
+                      ? branches.find((b) => b.id === selectedSettingsBranchId)
+                      : undefined;
+                  setBankBranchId(defaultBr ? defaultBr.id : '');
+                  setBankBranch(defaultBr ? defaultBr.name : 'معمّم على جميع الفروع');
                   setBankCurrency(currencyFilter === 'all' ? 'YER' : currencyFilter);
                   setBankBalance(0);
                   setBankUseMultiSplit(true);
@@ -2374,9 +2468,16 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 }}
                 className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
               >
-                <span>➕ حساب / محفظة متعددة العملات</span>
+                <span>➕ حساب / صراف / محفظة</span>
               </button>
             </div>
+
+            {selectedSettingsBranchId === 'all' && (
+              <div className="px-3 py-2 rounded-2xl bg-teal-950/35 border border-teal-500/35 text-[11px] text-teal-200 font-bold flex items-center gap-2">
+                <span>🌐</span>
+                <span>وضع (كافة الفروع) مفعّل — أي بنك أو صراف أو محفظة تُضاف هنا تظهر تلقائياً في قوائم الاختيار وتوريد نهاية الدوام لجميع الفروع مع بقاء الأرصدة مخفية عن الفروع.</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredBanks.map((acc) => {
@@ -2386,6 +2487,61 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 const splitEntries = acc.currencyBalances
                   ? (Object.entries(acc.currencyBalances) as [CurrencyCode, number][]).filter(([, v]) => (v || 0) > 0)
                   : [];
+
+                // Independent per-branch movements for this bank/wallet (never mixed across branches)
+                const branchMovementMap: Record<
+                  string,
+                  { branchName: string; currencies: Partial<Record<CurrencyCode, number>> }
+                > = {};
+                const addBranchMove = (bId: string, bName: string, cCode: CurrencyCode, delta: number) => {
+                  if (!bId || !delta) return;
+                  if (!branchMovementMap[bId]) {
+                    branchMovementMap[bId] = { branchName: bName, currencies: {} };
+                  }
+                  branchMovementMap[bId].currencies[cCode] =
+                    (branchMovementMap[bId].currencies[cCode] || 0) + delta;
+                };
+                invoices.forEach((inv) => {
+                  if (inv.bankAccountId === acc.id && inv.paidYER > 0) {
+                    const cCode = inv.currency || 'YER';
+                    const amt =
+                      cCode === 'YER'
+                        ? inv.paidYER
+                        : inv.paidInCurrency ?? inv.paidYER;
+                    addBranchMove(inv.branchId, inv.branchName, cCode, amt);
+                  }
+                });
+                receipts.forEach((rec) => {
+                  const matchesBankDest =
+                    rec.channelType === 'bank' &&
+                    rec.channelDestination &&
+                    (rec.channelDestination.includes(acc.bankName) ||
+                      (acc.accountNumber && rec.channelDestination.includes(acc.accountNumber)));
+                  if (matchesBankDest && rec.amountYER > 0) {
+                    const matchedBr = branches.find((b) => b.name === rec.branchName);
+                    const bId = matchedBr?.id || rec.branchName || 'br-main';
+                    const bName = matchedBr?.name || rec.branchName || center.name;
+                    addBranchMove(
+                      bId,
+                      bName,
+                      'YER',
+                      rec.type === 'قبض' ? rec.amountYER : -rec.amountYER
+                    );
+                  }
+                });
+                expenses.forEach((exp) => {
+                  if (
+                    exp.paidFromChannel === acc.bankName ||
+                    exp.paidFromChannel.includes(acc.bankName)
+                  ) {
+                    addBranchMove(exp.branchId, exp.branchName, 'YER', -exp.amountYER);
+                  }
+                });
+                const branchMoveEntries = Object.entries(branchMovementMap);
+                const scopedBranchName = acc.branchId
+                  ? branches.find((b) => b.id === acc.branchId)?.name || acc.branchName || 'فرع محدد'
+                  : null;
+
                 return (
                 <div
                   key={acc.id}
@@ -2397,7 +2553,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       <p className="text-[11px] font-mono text-sky-400 mt-0.5">رقم: {acc.accountNumber}</p>
                     </div>
                     <span className="text-[10px] bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-bold shrink-0">
-                      {splitEntries.length > 1 ? '💱 متعدد العملات' : `${curMeta.icon} ${curCode}`}
+                      {splitEntries.length > 1 ? '💱 متعدد العملات' : `${curMeta.icon} ${curMeta.symbol} (${curCode})`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span
+                      className={`px-2 py-0.5 rounded-lg border font-bold ${
+                        scopedBranchName
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                          : 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
+                      }`}
+                    >
+                      {scopedBranchName ? `🏢 فرع: ${scopedBranchName}` : '🌐 معمّم على جميع الفروع (أرصدة مستقلة)'}
                     </span>
                   </div>
 
@@ -2411,6 +2579,34 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </div>
                   </div>
 
+                  {branchMoveEntries.length > 0 && (
+                    <div className="bg-slate-900/60 p-2 rounded-xl border border-slate-800/70 space-y-1">
+                      <span className="text-[10px] text-slate-400 font-bold block">
+                        📊 حركة الفروع المستقلة على هذا الحساب:
+                      </span>
+                      <div className="space-y-1 max-h-24 overflow-y-auto">
+                        {branchMoveEntries.map(([bId, info]) => {
+                          const curParts = (['YER', 'SAR', 'USD'] as CurrencyCode[])
+                            .filter((c) => (info.currencies[c] || 0) !== 0)
+                            .map((c) => {
+                              const m = getCurrencyMeta(c);
+                              const v = info.currencies[c] || 0;
+                              return `${v > 0 ? '+' : ''}${v.toLocaleString()} ${m.symbol}`;
+                            });
+                          if (curParts.length === 0) return null;
+                          return (
+                            <div key={bId} className="flex items-center justify-between text-[10px] gap-2">
+                              <span className="text-slate-300 truncate">{info.branchName}</span>
+                              <span className="font-mono text-sky-300 font-bold shrink-0">
+                                {curParts.join(' · ')}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
                     <span className="truncate">{acc.accountHolder}</span>
                     <div className="flex items-center gap-1">
@@ -2419,9 +2615,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         onClick={() => {
                           setEditingBank(acc);
                           setBankName(acc.bankName);
+                          setShowCustomBankInput(false);
+                          setCustomBankNameDraft('');
                           setBankAccNumber(acc.accountNumber);
                           setBankHolder(acc.accountHolder);
-                          setBankBranch(acc.branchName || '');
+                          setBankBranchId(acc.branchId || '');
+                          setBankBranch(acc.branchName || 'معمّم على جميع الفروع');
                           const c = acc.currency || 'YER';
                           setBankCurrency(c);
                           setBankBalance(acc.currentBalanceInCurrency ?? (c === 'YER' ? acc.currentBalanceYER : Math.round(acc.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
@@ -3056,6 +3255,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </button>
             </div>
 
+            {selectedSettingsBranchId === 'all' && (
+              <div className="px-3 py-2 rounded-2xl bg-teal-950/35 border border-teal-500/35 text-[11px] text-teal-200 font-bold flex items-center gap-2">
+                <span>🌐</span>
+                <span>وضع (كافة الفروع) مفعّل — أي مورد يُضاف هنا يظهر مباشرة في قوائم المشتريات والطلبيات لجميع الفروع.</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {suppliers.map((sup) => (
                 <div
@@ -3165,6 +3371,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <span>+ إضافة تصنيف مصروف</span>
               </button>
             </div>
+
+            {selectedSettingsBranchId === 'all' && (
+              <div className="px-3 py-2 rounded-2xl bg-teal-950/35 border border-teal-500/35 text-[11px] text-teal-200 font-bold flex items-center gap-2">
+                <span>🌐</span>
+                <span>وضع (كافة الفروع) مفعّل — أي بند مصروف يُضاف هنا يظهر تلقائياً في شاشة المصروفات لجميع الفروع.</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {expenseCategories.map((cat) => (
@@ -3910,17 +4123,51 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <div>
                 <label className="block text-slate-300 font-bold mb-1">الفئة:</label>
                 <select
-                  value={refCategory}
-                  onChange={(e) =>
-                    setRefCategory(e.target.value as NonNullable<PurchaseReferenceItem['category']>)
-                  }
+                  value={showNewRefCatInput ? '__ADD_NEW_SUP_CAT__' : refCategory}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW_SUP_CAT__') {
+                      setShowNewRefCatInput(true);
+                      setNewRefCatDraft('');
+                    } else {
+                      setShowNewRefCatInput(false);
+                      setRefCategory(e.target.value);
+                    }
+                  }}
                   className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white font-bold cursor-pointer"
                 >
-                  <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
-                  <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                  <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                  <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                  {mergedSupplierCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                  <option value="__ADD_NEW_SUP_CAT__">➕ إضافة فئة جديدة...</option>
                 </select>
+                {showNewRefCatInput && (
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <input
+                      type="text"
+                      value={newRefCatDraft}
+                      onChange={(e) => setNewRefCatDraft(e.target.value)}
+                      placeholder="اسم الفئة الجديدة..."
+                      className="flex-1 bg-slate-900 border border-sky-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newRefCatDraft.trim();
+                        if (!clean) return;
+                        onAddSupplierCategory?.(clean);
+                        setRefCategory(clean);
+                        setShowNewRefCatInput(false);
+                        setNewRefCatDraft('');
+                        onShowToast(`تمت إضافة الفئة "${clean}" وتعميمها ✅`, 'success');
+                      }}
+                      className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      حفظ
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="flex items-end gap-2">
                 {editingRefId && (
@@ -4519,18 +4766,82 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         >
           <form onSubmit={handleSaveBank} className="space-y-3 text-xs">
             <div>
-              <label className="block text-slate-300 font-semibold mb-1">اسم البنك أو المحفظة:</label>
+              <label className="block text-slate-300 font-semibold mb-1">اسم البنك أو الصراف أو المحفظة:</label>
               <select
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
+                value={showCustomBankInput ? '__ADD_NEW_BANK__' : bankName}
+                onChange={(e) => {
+                  if (e.target.value === '__ADD_NEW_BANK__') {
+                    setShowCustomBankInput(true);
+                    setCustomBankNameDraft('');
+                  } else {
+                    setShowCustomBankInput(false);
+                    setBankName(e.target.value);
+                  }
+                }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
               >
-                <option value="بنك الكريمي للتمويل الأصغر الإسلامي">بنك الكريمي للتمويل الأصغر الإسلامي</option>
-                <option value="بنك التضامن الإسلامي">بنك التضامن الإسلامي</option>
-                <option value="محفظة ون كاش الإلكترونية (OneCash)">محفظة ون كاش الإلكترونية (OneCash)</option>
-                <option value="محفظة جيب الإلكترونية (Jeeb)">محفظة جيب الإلكترونية (Jeeb)</option>
-                <option value="محفظة كاش">محفظة كاش</option>
-                <option value="البنك الأهلي اليمني">البنك الأهلي اليمني</option>
+                {mergedBankDirectory.map((bLabel) => (
+                  <option key={bLabel} value={bLabel}>
+                    {bLabel}
+                  </option>
+                ))}
+                <option value="__ADD_NEW_BANK__">➕ إضافة بنك أو صراف أو محفظة جديدة...</option>
+              </select>
+
+              {showCustomBankInput && (
+                <div className="mt-2 p-2.5 rounded-xl bg-sky-950/30 border border-sky-500/40 space-y-2">
+                  <label className="block text-[11px] font-bold text-sky-300">
+                    أدخل اسم البنك أو الصراف أو المحفظة الجديدة (سيُعمّم على جميع الفروع):
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={customBankNameDraft}
+                      onChange={(e) => setCustomBankNameDraft(e.target.value)}
+                      placeholder="مثال: شركة العمقي للصرافة / بنك القطيبي / محفظة موبايل موني"
+                      className="flex-1 bg-slate-950 border border-sky-500/50 rounded-xl px-3 py-2 text-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = customBankNameDraft.trim();
+                        if (!clean) {
+                          onShowToast('اكتب اسم البنك أو الصراف أولاً', 'error');
+                          return;
+                        }
+                        onAddBankDirectoryName?.(clean);
+                        setBankName(clean);
+                        setShowCustomBankInput(false);
+                        setCustomBankNameDraft('');
+                        onShowToast(`تم اعتماد "${clean}" وتعميمه في قائمة البنوك والمحافظ ✅`, 'success');
+                      }}
+                      className="min-h-[38px] px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-xs cursor-pointer shrink-0"
+                    >
+                      ✓ إضافة وتعميم
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">نطاق الفرع (تعميم التعريف مع استقلال الأرصدة):</label>
+              <select
+                value={bankBranchId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBankBranchId(val);
+                  const br = branches.find((b) => b.id === val);
+                  setBankBranch(br ? br.name : 'معمّم على جميع الفروع');
+                }}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+              >
+                <option value="">🌐 حساب معمّم على جميع الفروع (أرصدة وحركات كل فرع مستقلة)</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    🏢 مخصص لفرع: {b.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -5102,15 +5413,51 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               <div>
                 <label className="block text-slate-300 font-semibold mb-1">تصنيف التوريد:</label>
                 <select
-                  value={supCategory}
-                  onChange={(e) => setSupCategory(e.target.value as any)}
+                  value={showNewSupCatInput ? '__ADD_NEW_SUP_CAT__' : supCategory}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW_SUP_CAT__') {
+                      setShowNewSupCatInput(true);
+                      setNewSupCatDraft('');
+                    } else {
+                      setShowNewSupCatInput(false);
+                      setSupCategory(e.target.value);
+                    }
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-white"
                 >
-                  <option value="عدسات طبية ورقمية">عدسات طبية ورقمية</option>
-                  <option value="سماعات رقمية وملحقات">سماعات رقمية وملحقات</option>
-                  <option value="إطارات ونظارات شمسية">إطارات ونظارات شمسية</option>
-                  <option value="أجهزة فحص ومعدات ورشة">أجهزة فحص ومعدات ورشة</option>
+                  {mergedSupplierCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                  <option value="__ADD_NEW_SUP_CAT__">➕ إضافة فئة موردين جديدة...</option>
                 </select>
+                {showNewSupCatInput && (
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <input
+                      type="text"
+                      value={newSupCatDraft}
+                      onChange={(e) => setNewSupCatDraft(e.target.value)}
+                      placeholder="اسم الفئة الجديدة..."
+                      className="flex-1 bg-slate-950 border border-teal-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newSupCatDraft.trim();
+                        if (!clean) return;
+                        onAddSupplierCategory?.(clean);
+                        setSupCategory(clean);
+                        setShowNewSupCatInput(false);
+                        setNewSupCatDraft('');
+                        onShowToast(`تمت إضافة فئة "${clean}" وتعميمها على الفروع ✅`, 'success');
+                      }}
+                      className="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      حفظ
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -5366,8 +5713,16 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 <div>
                   <label className="block text-slate-400 mb-1">ربط بشركة التأمين المعتمدة:</label>
                   <select
-                    value={groupInsuranceCompanyId}
-                    onChange={(e) => setGroupInsuranceCompanyId(e.target.value)}
+                    value={showNewInsInGroupInput ? '__ADD_NEW_INSURANCE__' : groupInsuranceCompanyId}
+                    onChange={(e) => {
+                      if (e.target.value === '__ADD_NEW_INSURANCE__') {
+                        setShowNewInsInGroupInput(true);
+                        setNewInsInGroupName('');
+                      } else {
+                        setShowNewInsInGroupInput(false);
+                        setGroupInsuranceCompanyId(e.target.value);
+                      }
+                    }}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-teal-500"
                   >
                     <option value="">-- اختيار شركة التأمين تلقائياً أو يدوياً --</option>
@@ -5376,7 +5731,43 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                         {c.name}
                       </option>
                     ))}
+                    <option value="__ADD_NEW_INSURANCE__">➕ إضافة شركة تأمين جديدة...</option>
                   </select>
+                  {showNewInsInGroupInput && (
+                    <div className="flex items-center gap-1.5 mt-2">
+                      <input
+                        type="text"
+                        value={newInsInGroupName}
+                        onChange={(e) => setNewInsInGroupName(e.target.value)}
+                        placeholder="اسم شركة التأمين الجديدة..."
+                        className="flex-1 bg-slate-900 border border-teal-500/60 rounded-xl px-2.5 py-1.5 text-white text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = newInsInGroupName.trim();
+                          if (!clean) return;
+                          const created: InsuranceCompanyItem = {
+                            id: `ins-${Date.now()}`,
+                            name: clean,
+                            code: `INS-${Math.floor(100 + Math.random() * 900)}`,
+                            defaultDiscountPercentage: 15,
+                            defaultCopayPercentage: 20,
+                            address: center.city || 'صنعاء',
+                            active: true
+                          };
+                          onAddInsuranceCompany?.(created);
+                          setGroupInsuranceCompanyId(created.id);
+                          setShowNewInsInGroupInput(false);
+                          setNewInsInGroupName('');
+                          onShowToast(`تمت إضافة "${clean}" وتعميمها على الفروع ✅`, 'success');
+                        }}
+                        className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl font-bold text-[11px] cursor-pointer shrink-0"
+                      >
+                        ✓ إضافة
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
