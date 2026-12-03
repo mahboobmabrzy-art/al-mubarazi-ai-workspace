@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { StatCard } from '../ui/StatCard';
 import { Badge } from '../ui/Badge';
+import { NumericInput } from '../ui/NumericInput';
 import { ExportAccountingDataModal } from '../modals/ExportAccountingDataModal';
 import brandLogoUrl from '../../assets/brandLogo';
 import {
@@ -39,7 +40,11 @@ import {
   ReceiptVoucher,
   StaffMember,
   ExternalLabOrder,
-  InsuranceClaimRecord
+  LabOrderStatus,
+  InsuranceClaimRecord,
+  SupplierItem,
+  CurrencyConfig,
+  CurrencyCode
 } from '../../types';
 import { generateCombinedFinancialCSV, downloadCSV } from '../../services/csvExportService';
 import { normalizeRole } from '../../services/securityService';
@@ -57,6 +62,8 @@ interface DashboardViewProps {
   customerGroups?: CustomerGroupItem[];
   staff?: StaffMember[];
   labOrders?: ExternalLabOrder[];
+  suppliers?: SupplierItem[];
+  currencies?: CurrencyConfig[];
   insuranceClaims?: InsuranceClaimRecord[];
   auditAlerts?: AuditAlert[];
   bankDeposits?: BankDepositConfirmation[];
@@ -69,6 +76,8 @@ interface DashboardViewProps {
   onOpenEndOfDayModal?: () => void;
   onOpenStaffChat?: () => void;
   onOpenLabOrdersModal?: () => void;
+  onSaveLabOrder?: (order: ExternalLabOrder, options?: { silentToast?: boolean }) => void;
+  onUpdateLabOrderStatus?: (orderId: string, newStatus: LabOrderStatus) => void;
   onOpenDailyExportHub?: () => void;
   onOpenStaffPerformance?: () => void;
   onResolveAlert?: (id: string) => void;
@@ -90,6 +99,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   customerGroups = [],
   staff = [],
   labOrders = [],
+  suppliers = [],
+  currencies = [],
   insuranceClaims = [],
   auditAlerts = [],
   bankDeposits = [],
@@ -102,6 +113,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenEndOfDayModal,
   onOpenStaffChat,
   onOpenLabOrdersModal,
+  onSaveLabOrder,
+  onUpdateLabOrderStatus,
   onOpenDailyExportHub,
   onOpenStaffPerformance,
   onResolveAlert,
@@ -117,6 +130,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [auditUserFilter, setAuditUserFilter] = useState<string>('all');
   const [auditCategoryFilter, setAuditCategoryFilter] = useState<'all' | 'price_change' | 'invoice_delete' | 'other'>('all');
   const [showAllAuditLogs, setShowAllAuditLogs] = useState(false);
+
+  // Branch-to-Dashboard Orders Control Center States
+  const [branchOrderStatusFilter, setBranchOrderStatusFilter] = useState<
+    'all' | 'بانتظار الاعتماد' | 'معتمدة للمورد' | 'قيد التجهيز' | 'واصلة للفرع'
+  >('all');
+  const [orderDrafts, setOrderDrafts] = useState<
+    Record<
+      string,
+      {
+        supplierId: string;
+        labName: string;
+        price: number;
+        currency: CurrencyCode;
+        status: LabOrderStatus;
+      }
+    >
+  >({});
+  const [viewingOrderImage, setViewingOrderImage] = useState<{ url: string; title: string } | null>(null);
 
   // Filter data by selected branch if specified
   const filteredInvoices = selectedBranchId === 'all'
@@ -468,10 +499,150 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const unresolvedAuditList = auditAlerts.filter((a) => !a.isResolved);
   const overdueLabsList = labOrders.filter(
     (o) =>
-      (selectedBranchId === 'all' || !selectedBranchObj || o.branchName === selectedBranchObj.name) &&
+      (selectedBranchId === 'all' ||
+        !selectedBranchObj ||
+        o.branchId === selectedBranchId ||
+        o.branchName === selectedBranchObj.name) &&
       o.status !== 'تم التسليم للعميل' &&
+      o.status !== 'واصلة للفرع' &&
+      o.status !== 'ملغاة' &&
+      Boolean(o.expectedDeliveryDate) &&
       o.expectedDeliveryDate <= todayStr
   );
+
+  // Branch-to-Dashboard Orders (sorted newest first, scoped by active branch filter)
+  const sarRateValue = useMemo(
+    () => currencies.find((c) => c.code === 'SAR')?.rateToYER || 140,
+    [currencies]
+  );
+
+  const branchScopedOrders = useMemo(() => {
+    return labOrders
+      .filter((o) => {
+        if (selectedBranchId === 'all') return true;
+        return (
+          o.branchId === selectedBranchId ||
+          (selectedBranchObj ? o.branchName === selectedBranchObj.name : false)
+        );
+      })
+      .sort((a, b) => {
+        const tA = a.createdAt || a.orderDate || '';
+        const tB = b.createdAt || b.orderDate || '';
+        return tB > tA ? 1 : tB < tA ? -1 : 0;
+      });
+  }, [labOrders, selectedBranchId, selectedBranchObj]);
+
+  const filteredDashboardOrders = useMemo(() => {
+    if (branchOrderStatusFilter === 'all') return branchScopedOrders;
+    return branchScopedOrders.filter((o) => o.status === branchOrderStatusFilter);
+  }, [branchScopedOrders, branchOrderStatusFilter]);
+
+  const pendingOrdersCount = branchScopedOrders.filter(
+    (o) => o.status === 'بانتظار الاعتماد' || !o.isApproved
+  ).length;
+
+  const getOrderDraft = (order: ExternalLabOrder) => {
+    const existing = orderDrafts[order.id];
+    if (existing) return existing;
+    const matchedSup = suppliers.find(
+      (s) => s.id === order.supplierId || (order.labName && s.name === order.labName)
+    );
+    const defaultCurrency: CurrencyCode =
+      order.orderCurrency || (order.priceSAR && order.priceSAR > 0 && !order.costYER ? 'SAR' : 'YER');
+    const defaultPrice =
+      defaultCurrency === 'SAR'
+        ? Number(order.priceSAR || 0)
+        : Number(order.costYER || 0);
+    return {
+      supplierId: matchedSup?.id || order.supplierId || '',
+      labName: matchedSup?.name || order.labName || '',
+      price: defaultPrice,
+      currency: defaultCurrency,
+      status: order.status
+    };
+  };
+
+  const updateOrderDraft = (
+    order: ExternalLabOrder,
+    patch: Partial<{
+      supplierId: string;
+      labName: string;
+      price: number;
+      currency: CurrencyCode;
+      status: LabOrderStatus;
+    }>
+  ) => {
+    setOrderDrafts((prev) => {
+      const current = prev[order.id] || getOrderDraft(order);
+      return {
+        ...prev,
+        [order.id]: {
+          ...current,
+          ...patch
+        }
+      };
+    });
+  };
+
+  const handleSaveOrderFromDashboard = (order: ExternalLabOrder, approveNow: boolean = false) => {
+    const draft = getOrderDraft(order);
+    const chosenSup = suppliers.find((s) => s.id === draft.supplierId);
+    const resolvedLabName = (chosenSup?.name || draft.labName || '').trim();
+
+    if (approveNow && !resolvedLabName) {
+      onShowToast?.('يرجى تحديد المورد أولاً قبل اعتماد الطلبية', 'error');
+      return;
+    }
+
+    const numericPrice = Math.max(0, Number(draft.price) || 0);
+    const computedCostYER =
+      draft.currency === 'SAR'
+        ? Math.round(numericPrice * sarRateValue)
+        : Math.round(numericPrice);
+    const computedPriceSAR =
+      draft.currency === 'SAR'
+        ? Number(numericPrice.toFixed(2))
+        : Number((computedCostYER / (sarRateValue || 140)).toFixed(2));
+
+    const nextStatus: LabOrderStatus =
+      approveNow && draft.status === 'بانتظار الاعتماد'
+        ? 'معتمدة للمورد'
+        : approveNow && draft.status !== 'واصلة للفرع' && draft.status !== 'قيد التجهيز'
+        ? 'معتمدة للمورد'
+        : draft.status;
+
+    const updatedOrder: ExternalLabOrder = {
+      ...order,
+      supplierId: chosenSup?.id || draft.supplierId || order.supplierId,
+      supplierPhone: chosenSup?.phone || order.supplierPhone,
+      labName: resolvedLabName,
+      costYER: computedCostYER,
+      priceSAR: computedPriceSAR,
+      orderCurrency: draft.currency,
+      status: nextStatus,
+      isApproved: nextStatus !== 'بانتظار الاعتماد' || approveNow || Boolean(order.isApproved),
+      approvedBy:
+        nextStatus !== 'بانتظار الاعتماد' || approveNow
+          ? 'المدير / المحاسب'
+          : order.approvedBy || 'بانتظار اعتماد الإدارة',
+      approvedAt:
+        approveNow || !order.approvedAt
+          ? new Date().toISOString().slice(0, 16).replace('T', ' ')
+          : order.approvedAt
+    };
+
+    if (onSaveLabOrder) {
+      onSaveLabOrder(updatedOrder);
+    } else if (onUpdateLabOrderStatus) {
+      onUpdateLabOrderStatus(order.id, nextStatus);
+    }
+
+    setOrderDrafts((prev) => {
+      const next = { ...prev };
+      delete next[order.id];
+      return next;
+    });
+  };
   const pendingClaimsList = insuranceClaims.filter(
     (c) =>
       (selectedBranchId === 'all' || c.branchId === selectedBranchId) &&
@@ -656,6 +827,311 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Branch-to-Dashboard Orders Control Center (متابعة واعتماد طلبيات الفروع) */}
+      <div className="bg-slate-900/95 border border-cyan-500/40 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <h4 className="font-black text-white text-sm sm:text-base flex items-center gap-2 flex-wrap">
+              <span>🧪</span>
+              <span>طلبيات الفروع (الاعتماد والمورد والتسعير)</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 font-mono text-[11px] font-bold">
+                {branchScopedOrders.length} طلبية
+              </span>
+              {pendingOrdersCount > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold">
+                  ⏳ {pendingOrdersCount} بانتظار الاعتماد
+                </span>
+              )}
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              تصل جميع طلبيات الفروع هنا مباشرة من فاتورة المبيعات — اعتمد الطلبية وحدد المورد وسعر الطلبية ومرحلة التنفيذ من نفس البطاقة دون تكرار الفواتير.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            {(
+              [
+                { id: 'all', label: `الكل (${branchScopedOrders.length})` },
+                { id: 'بانتظار الاعتماد', label: '⏳ بانتظار الاعتماد' },
+                { id: 'معتمدة للمورد', label: '✅ معتمدة للمورد' },
+                { id: 'قيد التجهيز', label: '⚙️ قيد التجهيز' },
+                { id: 'واصلة للفرع', label: '📦 واصلة للفرع' }
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setBranchOrderStatusFilter(f.id)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl border transition cursor-pointer ${
+                  branchOrderStatusFilter === f.id
+                    ? 'bg-cyan-600 text-white border-cyan-400 shadow'
+                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-cyan-500/40'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredDashboardOrders.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-slate-950/70 border border-slate-800 text-center text-xs text-slate-400">
+            لا توجد طلبيات فروع مطابقة للتصفية الحالية. أي طلبية تُنشأ من واجهة المبيعات ستظهر هنا فوراً.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5">
+            {filteredDashboardOrders.map((order) => {
+              const draft = getOrderDraft(order);
+              const linkedInv = invoices.find(
+                (inv) =>
+                  (order.linkedInvoiceId && inv.id === order.linkedInvoiceId) ||
+                  (order.linkedInvoiceNumber && inv.invoiceNumber === order.linkedInvoiceNumber) ||
+                  inv.invoiceNumber === order.orderNumber
+              );
+              const invoicePhotoUrl = order.invoiceAttachmentUrl || linkedInv?.invoiceImageUrl;
+              const invoiceRefNumber = order.linkedInvoiceNumber || order.orderNumber;
+              const orderDateStr = order.orderDate || order.createdAt?.slice(0, 10) || '—';
+              const rx = order.refractionDetails || linkedInv?.opticalOrderDetails?.rx && {
+                rightEyeSphere: linkedInv.opticalOrderDetails.rx.odSph,
+                rightEyeCylinder: linkedInv.opticalOrderDetails.rx.odCyl,
+                rightEyeAxis: linkedInv.opticalOrderDetails.rx.odAxis,
+                rightEyeAdd: linkedInv.opticalOrderDetails.rx.odAdd,
+                leftEyeSphere: linkedInv.opticalOrderDetails.rx.osSph,
+                leftEyeCylinder: linkedInv.opticalOrderDetails.rx.osCyl,
+                leftEyeAxis: linkedInv.opticalOrderDetails.rx.osAxis,
+                leftEyeAdd: linkedInv.opticalOrderDetails.rx.osAdd,
+                pd: linkedInv.opticalOrderDetails.rx.ipd
+              };
+              const isApprovedStage = order.isApproved || order.status !== 'بانتظار الاعتماد';
+              const isDirty = Boolean(orderDrafts[order.id]);
+
+              return (
+                <div
+                  key={order.id}
+                  className="bg-slate-950/90 border border-slate-800 hover:border-cyan-500/40 rounded-2xl p-3.5 sm:p-4 space-y-3 transition"
+                >
+                  {/* Row 1: Core Order Identity (رقم الفاتورة، الفرع، التاريخ، الحالة، وصورة الفاتورة) */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-800/80 pb-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/35 font-mono font-black">
+                        🧾 {invoiceRefNumber}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-slate-200 border border-slate-700 font-bold">
+                        🏢 {order.branchName}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-slate-300 border border-slate-800 font-mono">
+                        📅 {orderDateStr}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-black border ${
+                          order.status === 'واصلة للفرع' || order.status === 'تم التسليم للعميل'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            : order.status === 'معتمدة للمورد' || order.status === 'قيد التجهيز'
+                            ? 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        }`}
+                      >
+                        {order.status}
+                      </span>
+                    </div>
+
+                    {invoicePhotoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setViewingOrderImage({
+                            url: invoicePhotoUrl,
+                            title: `صورة الفاتورة رقم ${invoiceRefNumber} — ${order.patientName}`
+                          })
+                        }
+                        className="min-h-[40px] px-3 py-1.5 rounded-xl bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/40 text-xs font-bold flex items-center gap-2 self-start sm:self-auto cursor-pointer active:scale-95"
+                      >
+                        <img
+                          src={invoicePhotoUrl}
+                          alt="فاتورة"
+                          className="w-6 h-6 rounded object-cover border border-teal-400/50"
+                        />
+                        <span>🖼️ عرض صورة الفاتورة</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-500 font-semibold self-start sm:self-auto">
+                        📷 لا توجد صورة فاتورة مرفقة
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Row 2: Customer Data + Spec + LTR OD/OS/IPD Measurements Table */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                    <div className="lg:col-span-5 space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-black text-white">👤 {order.patientName}</span>
+                        {order.patientPhone && (
+                          <span className="font-mono text-sky-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
+                            {order.patientPhone}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-teal-300 font-bold">
+                        👓 {order.lensType || 'طلبية عدسات / نظارة طبية'}
+                      </div>
+                      {order.notes && (
+                        <div className="text-[11px] text-slate-400 bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
+                          📝 {order.notes}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="lg:col-span-7 overflow-x-auto bg-slate-900/80 border border-slate-800 rounded-xl p-2" dir="ltr">
+                      <table className="w-full text-center font-mono text-xs border-collapse" dir="ltr">
+                        <thead>
+                          <tr className="text-slate-400 border-b border-slate-800">
+                            <th className="py-1 px-1.5 text-left">Eye</th>
+                            <th className="py-1 px-1.5">SPH</th>
+                            <th className="py-1 px-1.5">CYL</th>
+                            <th className="py-1 px-1.5">AXIS</th>
+                            <th className="py-1 px-1.5">ADD</th>
+                            <th className="py-1 px-1.5 text-amber-300">IPD</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="border-b border-slate-800/60 text-white font-bold">
+                            <td className="py-1.5 px-1.5 text-left text-sky-400">OD (R)</td>
+                            <td className="py-1.5 px-1.5">{rx?.rightEyeSphere || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.rightEyeCylinder || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.rightEyeAxis || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.rightEyeAdd || '—'}</td>
+                            <td className="py-1.5 px-1.5 text-amber-300" rowSpan={2}>
+                              {rx?.pd || '—'}
+                            </td>
+                          </tr>
+                          <tr className="text-white font-bold">
+                            <td className="py-1.5 px-1.5 text-left text-teal-400">OS (L)</td>
+                            <td className="py-1.5 px-1.5">{rx?.leftEyeSphere || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.leftEyeCylinder || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.leftEyeAxis || '—'}</td>
+                            <td className="py-1.5 px-1.5">{rx?.leftEyeAdd || '—'}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Row 3: Direct Admin Assignment & Execution Controls inside the same record */}
+                  {currentUserRole === 'admin' && (
+                    <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            🏭 المورد / المعمل المنفذ:
+                          </label>
+                          <select
+                            value={draft.supplierId}
+                            onChange={(e) => {
+                              const supId = e.target.value;
+                              const sup = suppliers.find((s) => s.id === supId);
+                              updateOrderDraft(order, {
+                                supplierId: supId,
+                                labName: sup ? sup.name : ''
+                              });
+                            }}
+                            className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:border-cyan-400"
+                          >
+                            <option value="">-- اختر المورد --</option>
+                            {suppliers.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                            {!draft.supplierId && draft.labName && (
+                              <option value="">{draft.labName}</option>
+                            )}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            💰 سعر الطلبية (للمورد):
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <NumericInput
+                              value={draft.price}
+                              onValueChange={(val) => updateOrderDraft(order, { price: val })}
+                              placeholder="0"
+                              className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-emerald-300 font-mono font-bold text-sm focus:border-cyan-400"
+                            />
+                            <select
+                              value={draft.currency}
+                              onChange={(e) =>
+                                updateOrderDraft(order, { currency: e.target.value as CurrencyCode })
+                              }
+                              className="min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-amber-300 font-bold text-xs cursor-pointer"
+                            >
+                              <option value="YER">ر.ي</option>
+                              <option value="SAR">ر.س</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                            🔄 مرحلة التنفيذ والمتابعة:
+                          </label>
+                          <select
+                            value={draft.status}
+                            onChange={(e) =>
+                              updateOrderDraft(order, { status: e.target.value as LabOrderStatus })
+                            }
+                            className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-cyan-200 text-xs font-bold cursor-pointer focus:border-cyan-400"
+                          >
+                            <option value="بانتظار الاعتماد">⏳ بانتظار الاعتماد</option>
+                            <option value="معتمدة للمورد">✅ معتمدة للمورد</option>
+                            <option value="قيد التجهيز">⚙️ قيد التجهيز</option>
+                            <option value="واصلة للفرع">📦 واصلة للفرع</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          {order.costYER > 0
+                            ? `التكلفة المعتمدة: ${order.costYER.toLocaleString()} ر.ي${
+                                order.priceSAR ? ` (${order.priceSAR} ر.س)` : ''
+                              }`
+                            : 'بانتظار تحديد سعر الطلبية من الإدارة'}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!isApprovedStage && (
+                            <button
+                              type="button"
+                              onClick={() => handleSaveOrderFromDashboard(order, true)}
+                              className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-black text-xs shadow cursor-pointer active:scale-95"
+                            >
+                              ✅ اعتماد الطلبية للمورد
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleSaveOrderFromDashboard(order, false)}
+                            className={`min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs cursor-pointer active:scale-95 transition ${
+                              isDirty || isApprovedStage
+                                ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                            }`}
+                          >
+                            💾 حفظ التعديلات
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Selected Branch Today & Period Operations Card (عمل اليوم / المستلم / المصروفات / المورد للحسابات) */}
@@ -1902,6 +2378,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         initialExportType="erp_journal"
         onShowToast={(msg, type) => onShowToast?.(msg, type)}
       />
+
+      {/* Lightbox Modal: View Attached Branch Order Invoice Photo (Sticky ← رجوع & ×) */}
+      {viewingOrderImage && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col"
+          onClick={() => setViewingOrderImage(null)}
+        >
+          <div
+            className="sticky top-0 z-10 bg-slate-900/95 border-b border-slate-800 px-4 py-3 flex items-center justify-between gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setViewingOrderImage(null)}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold text-xs cursor-pointer"
+            >
+              ← رجوع
+            </button>
+            <h4 className="text-xs sm:text-sm font-bold text-white truncate">{viewingOrderImage.title}</h4>
+            <button
+              type="button"
+              onClick={() => setViewingOrderImage(null)}
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 font-black text-base cursor-pointer"
+              aria-label="إغلاق"
+            >
+              ×
+            </button>
+          </div>
+          <div
+            className="flex-1 overflow-auto p-4 flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={viewingOrderImage.url}
+              alt={viewingOrderImage.title}
+              className="max-w-full max-h-[82vh] rounded-2xl border border-slate-700 shadow-2xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

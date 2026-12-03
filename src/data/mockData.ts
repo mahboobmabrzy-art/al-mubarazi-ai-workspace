@@ -189,6 +189,16 @@ export const INITIAL_CUSTOMER_GROUPS: CustomerGroupItem[] = [
     description: 'عملاء المركز الدائمون وحاملو بطاقات التميز'
   },
   {
+    id: 'grp-orders',
+    name: 'عملاء الطلبيات',
+    branchId: 'all',
+    branchName: 'كافة الفروع',
+    discountPercentage: 0,
+    isInsuranceGroup: false,
+    isOrdersGroup: true,
+    description: 'طلبيات العدسات والتصنيع الخاص المرفوعة من الفروع مباشرة إلى اللوحة للإدارة'
+  },
+  {
     id: 'grp-insurance-specialized',
     name: 'عملاء المتخصصه للتأمين',
     branchId: 'all',

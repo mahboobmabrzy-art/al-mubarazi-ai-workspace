@@ -98,7 +98,7 @@ import { syncQueueService } from './services/syncQueueService';
 import { securityService, normalizeRole } from './services/securityService';
 import { hasValidAccessToken, googleSignIn } from './services/googleSheetsService';
 import { filterRecordsForActiveShift } from './utils/shiftFilter';
-import { DEFAULT_BANK_DIRECTORY, DEFAULT_SUPPLIER_CATEGORIES } from './data/mockData';
+import { DEFAULT_BANK_DIRECTORY, DEFAULT_SUPPLIER_CATEGORIES, INITIAL_CUSTOMER_GROUPS } from './data/mockData';
 import {
   enrichBankAccountsWithCatalog,
   inferBankEntityType,
@@ -1037,10 +1037,18 @@ export default function App() {
             setAdvances(items);
             storageService.saveAdvances(items);
             break;
-          case 'customerGroups':
-            setCustomerGroups(items);
-            storageService.saveCustomerGroups(items);
+          case 'customerGroups': {
+            const hasOrdersGroup = items.some(
+              (g: CustomerGroupItem) =>
+                g.id === 'grp-orders' || Boolean(g.isOrdersGroup) || g.name.includes('طلبيات')
+            );
+            const nextGroups = hasOrdersGroup
+              ? items
+              : [...items, ...INITIAL_CUSTOMER_GROUPS.filter((g) => g.id === 'grp-orders')];
+            setCustomerGroups(nextGroups);
+            storageService.saveCustomerGroups(nextGroups);
             break;
+          }
           case 'expenseCategories':
             setExpenseCategories(items);
             storageService.saveExpenseCategories(items);
@@ -2515,7 +2523,7 @@ export default function App() {
     return { branchId: fallbackBranch?.id, branchName: fallbackBranch?.name || centerInfo.shortName };
   };
 
-  const handleSaveLabOrder = (newOrder: ExternalLabOrder) => {
+  const handleSaveLabOrder = (newOrder: ExternalLabOrder, options?: { silentToast?: boolean }) => {
     if (!assertActiveSessionForWrite()) return;
     const branchMeta = resolveOrderBranchMeta(newOrder);
     const enrichedOrder: ExternalLabOrder = {
@@ -2523,7 +2531,8 @@ export default function App() {
       branchId: branchMeta.branchId,
       branchName: branchMeta.branchName
     };
-    const isExisting = labOrders.some((o) => o.id === enrichedOrder.id);
+    const prevOrder = labOrders.find((o) => o.id === enrichedOrder.id);
+    const isExisting = Boolean(prevOrder);
     const updated = isExisting
       ? labOrders.map((o) => (o.id === enrichedOrder.id ? enrichedOrder : o))
       : [enrichedOrder, ...labOrders];
@@ -2533,16 +2542,22 @@ export default function App() {
 
     if (!isExisting) {
       const nowIso = new Date().toISOString();
-      const isPendingApproval = enrichedOrder.isApproved === false;
+      const isPendingApproval = enrichedOrder.isApproved === false || enrichedOrder.status === 'بانتظار الاعتماد';
       handleTriggerAuditAlert({
         id: `alert-lab-${Date.now()}`,
         type: 'lab_order_update',
         title: isPendingApproval
           ? `📤 طلبية فرع مرفوعة للاعتماد (${enrichedOrder.patientName})`
           : `🔬 طلبية خارجية جديدة للعميل (${enrichedOrder.patientName})`,
-        description: `طلب #${enrichedOrder.orderNumber} (${enrichedOrder.lensType}) — المورد: ${enrichedOrder.labName} — السعر: ${(enrichedOrder.priceSAR || 0).toLocaleString()} ر.س${
-          enrichedOrder.requestedFor ? ` — لمن طُلبت: ${enrichedOrder.requestedFor}` : ''
-        }${enrichedOrder.invoiceAttachmentUrl ? ' — 🧾 مرفق صورة الفاتورة' : ''}`,
+        description: `فاتورة/طلب #${enrichedOrder.linkedInvoiceNumber || enrichedOrder.orderNumber} (${enrichedOrder.lensType}) — المورد: ${enrichedOrder.labName || 'قيد التحديد من الإدارة'}${
+          enrichedOrder.costYER > 0
+            ? ` — السعر: ${enrichedOrder.costYER.toLocaleString()} ر.ي`
+            : (enrichedOrder.priceSAR || 0) > 0
+            ? ` — السعر: ${(enrichedOrder.priceSAR || 0).toLocaleString()} ر.س`
+            : ''
+        }${enrichedOrder.requestedFor ? ` — لمن طُلبت: ${enrichedOrder.requestedFor}` : ''}${
+          enrichedOrder.invoiceAttachmentUrl ? ' — 🧾 مرفق صورة الفاتورة' : ''
+        }`,
         severity: isPendingApproval ? 'warning' : 'info',
         date: nowIso.slice(0, 10),
         referenceId: enrichedOrder.orderNumber,
@@ -2557,14 +2572,44 @@ export default function App() {
         actionCategory: 'lab_order',
         timestamp: nowIso
       });
+    } else if (
+      prevOrder &&
+      (prevOrder.status !== enrichedOrder.status ||
+        prevOrder.labName !== enrichedOrder.labName ||
+        prevOrder.costYER !== enrichedOrder.costYER)
+    ) {
+      const nowIso = new Date().toISOString();
+      handleTriggerAuditAlert({
+        id: `alert-lab-upd-${Date.now()}`,
+        type: 'lab_order_update',
+        title: `🧪 تحديث طلبية #${enrichedOrder.linkedInvoiceNumber || enrichedOrder.orderNumber} (${enrichedOrder.patientName})`,
+        description: `الحالة: ${enrichedOrder.status}${
+          enrichedOrder.labName ? ` · المورد: ${enrichedOrder.labName}` : ''
+        }${enrichedOrder.costYER > 0 ? ` · سعر الطلبية: ${enrichedOrder.costYER.toLocaleString()} ر.ي` : ''}`,
+        severity: 'info',
+        date: nowIso.slice(0, 10),
+        referenceId: enrichedOrder.orderNumber,
+        isResolved: false,
+        isRead: false,
+        branchId: enrichedOrder.branchId,
+        branchName: enrichedOrder.branchName,
+        customerName: enrichedOrder.patientName,
+        labOrderId: enrichedOrder.id,
+        actorName: authSession.name || 'الإدارة',
+        actorRole: currentUserRole,
+        actionCategory: 'lab_order',
+        timestamp: nowIso
+      });
     }
 
-    showToast(
-      isExisting
-        ? `تم حفظ وتحديث الطلبية الخارجية ${enrichedOrder.orderNumber} بنجاح`
-        : `تم حفظ وإرسال الطلبية الخارجية ${enrichedOrder.orderNumber} بنجاح`,
-      'success'
-    );
+    if (!options?.silentToast) {
+      showToast(
+        isExisting
+          ? `تم حفظ وتحديث الطلبية ${enrichedOrder.linkedInvoiceNumber || enrichedOrder.orderNumber} بنجاح`
+          : `تم حفظ وإرسال الطلبية ${enrichedOrder.linkedInvoiceNumber || enrichedOrder.orderNumber} بنجاح`,
+        'success'
+      );
+    }
   };
 
   const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
@@ -4165,6 +4210,7 @@ export default function App() {
                   ? resolveBranchLabOrders(effectiveActiveBranchId, branches, labOrders, false)
                   : activeSalesLabOrders
               }
+              onSaveLabOrder={handleSaveLabOrder}
               opticalCatalog={opticalCatalog}
               onNavigateToSettings={isAdmin ? () => openTab('settings') : undefined}
               salesReturns={isAdmin ? salesReturns : activeSalesReturns}
@@ -4193,6 +4239,8 @@ export default function App() {
                   customerGroups={customerGroups}
                   staff={staff}
                   labOrders={labOrders}
+                  suppliers={suppliers}
+                  currencies={currencies}
                   insuranceClaims={insuranceClaims}
                   auditAlerts={auditAlerts}
                   bankDeposits={bankDeposits}
@@ -4204,6 +4252,8 @@ export default function App() {
                   onOpenAuditModal={() => setShowAuditModal(true)}
                   onOpenStaffChat={() => setShowStaffChatModal(true)}
                   onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
+                  onSaveLabOrder={handleSaveLabOrder}
+                  onUpdateLabOrderStatus={handleUpdateLabOrderStatus}
                   onOpenDailyExportHub={() => setShowDailyExportHubModal(true)}
                   onOpenStaffPerformance={() => {
                     setStaffInitialSubTab('performance');

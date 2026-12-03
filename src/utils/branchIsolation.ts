@@ -329,6 +329,14 @@ export function isInsuranceCustomerGroup(group: CustomerGroupItem | undefined | 
   );
 }
 
+export function isOrdersCustomerGroup(group: CustomerGroupItem | undefined | null): boolean {
+  if (!group) return false;
+  if (group.isOrdersGroup) return true;
+  if (group.id === 'grp-orders') return true;
+  const name = group.name || '';
+  return name.includes('الطلبيات') || name.includes('طلبية');
+}
+
 /**
  * Resolves a concrete branch ID when operating under branch-restricted (sales) mode.
  * Never returns 'all' when restricted so tills/customers/staff remain strictly isolated.
@@ -430,7 +438,18 @@ export function resolveBranchCustomerGroups(
 ): CustomerGroupItem[] {
   const branch = branches.find((b) => b.id === branchId);
   const branchSpecificNonInsurance = customerGroups.filter(
-    (g) => !isInsuranceCustomerGroup(g) && (g.branchId === branchId || (branch?.customerGroupId && g.id === branch.customerGroupId))
+    (g) =>
+      !isInsuranceCustomerGroup(g) &&
+      !isOrdersCustomerGroup(g) &&
+      (g.branchId === branchId || (branch?.customerGroupId && g.id === branch.customerGroupId))
+  );
+  const ordersGroups = customerGroups.filter(
+    (g) =>
+      isOrdersCustomerGroup(g) &&
+      (!g.branchId ||
+        g.branchId === 'all' ||
+        g.branchId === branchId ||
+        (branch?.customerGroupId && g.id === branch.customerGroupId))
   );
   const insuranceGroups = customerGroups.filter(
     (g) =>
@@ -449,11 +468,11 @@ export function resolveBranchCustomerGroups(
   };
 
   if (isBranchRestricted) {
-    // If branch has dedicated non-insurance group(s), strictly exclude generic 'all' non-insurance groups
+    // If branch has dedicated non-insurance group(s), include them + orders group + insurance groups
     if (branchSpecificNonInsurance.length > 0) {
       const seen = new Set<string>();
       return prioritize(
-        [...branchSpecificNonInsurance, ...insuranceGroups].filter((g) => {
+        [...branchSpecificNonInsurance, ...ordersGroups, ...insuranceGroups].filter((g) => {
           if (seen.has(g.id)) return false;
           seen.add(g.id);
           return true;
@@ -464,7 +483,7 @@ export function resolveBranchCustomerGroups(
     const fallbackGeneral = customerGroups.filter((g) => g.id === 'grp-retail' || g.branchId === branchId);
     const seen = new Set<string>();
     return prioritize(
-      [...fallbackGeneral, ...insuranceGroups].filter((g) => {
+      [...fallbackGeneral, ...ordersGroups, ...insuranceGroups].filter((g) => {
         if (seen.has(g.id)) return false;
         seen.add(g.id);
         return true;

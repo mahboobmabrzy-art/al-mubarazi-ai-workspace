@@ -437,22 +437,39 @@ export const storageService = {
         return INITIAL_CUSTOMER_GROUPS;
       }
       const parsed = JSON.parse(item) as CustomerGroupItem[];
-      if (!parsed.some((g) => g.name.includes('المتخصصه'))) {
-        const updated = [
-          ...parsed,
-          {
-            id: 'grp-insurance-specialized',
-            name: 'عملاء المتخصصه للتأمين',
-            branchId: 'all',
-            branchName: 'كافة الفروع',
-            discountPercentage: 0,
-            description: 'منتسبو وعملاء شركة المتخصصة للتأمين الصحي ومطالبات البصريات والسمعيات'
-          }
-        ];
-        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, updated);
-        return updated;
+      let updated = Array.isArray(parsed) ? [...parsed] : [...INITIAL_CUSTOMER_GROUPS];
+      let changed = false;
+
+      if (!updated.some((g) => g.name.includes('المتخصصه'))) {
+        updated.push({
+          id: 'grp-insurance-specialized',
+          name: 'عملاء المتخصصه للتأمين',
+          branchId: 'all',
+          branchName: 'كافة الفروع',
+          discountPercentage: 0,
+          isInsuranceGroup: true,
+          description: 'منتسبو وعملاء شركة المتخصصة للتأمين الصحي ومطالبات البصريات والسمعيات'
+        });
+        changed = true;
       }
-      return parsed;
+      if (!updated.some((g) => g.isOrdersGroup || g.id === 'grp-orders' || g.name.includes('الطلبيات'))) {
+        updated.push({
+          id: 'grp-orders',
+          name: 'عملاء الطلبيات',
+          branchId: 'all',
+          branchName: 'كافة الفروع',
+          discountPercentage: 0,
+          isInsuranceGroup: false,
+          isOrdersGroup: true,
+          description: 'طلبيات العدسات والتصنيع الخاص المرفوعة من الفروع مباشرة إلى اللوحة للإدارة'
+        });
+        changed = true;
+      }
+
+      if (changed) {
+        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, updated);
+      }
+      return updated;
     } catch {
       return INITIAL_CUSTOMER_GROUPS;
     }

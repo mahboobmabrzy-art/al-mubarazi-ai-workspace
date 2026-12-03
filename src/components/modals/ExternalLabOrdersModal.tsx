@@ -185,15 +185,15 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [invoiceAttachmentUrl, setInvoiceAttachmentUrl] = useState<string | null>(null);
   // Lens Prescription Table (OD / OS / IPD)
-  const [odSph, setOdSph] = useState<string>('0.00');
-  const [odCyl, setOdCyl] = useState<string>('0.00');
-  const [odAxis, setOdAxis] = useState<string>('90');
+  const [odSph, setOdSph] = useState<string>('');
+  const [odCyl, setOdCyl] = useState<string>('');
+  const [odAxis, setOdAxis] = useState<string>('');
   const [odAdd, setOdAdd] = useState<string>('');
-  const [osSph, setOsSph] = useState<string>('0.00');
-  const [osCyl, setOsCyl] = useState<string>('0.00');
-  const [osAxis, setOsAxis] = useState<string>('90');
+  const [osSph, setOsSph] = useState<string>('');
+  const [osCyl, setOsCyl] = useState<string>('');
+  const [osAxis, setOsAxis] = useState<string>('');
   const [osAdd, setOsAdd] = useState<string>('');
-  const [ipd, setIpd] = useState<string>('63');
+  const [ipd, setIpd] = useState<string>('');
 
   const availableGroupsForBranch = useMemo(() => {
     return customerGroups.filter(
@@ -306,15 +306,15 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
       isApproved: resolvedApproved,
       lensType: customLensType.trim() || lensType,
       refractionDetails: {
-        rightEyeSphere: odSph.trim() || '0.00',
-        rightEyeCylinder: odCyl.trim() || '0.00',
-        rightEyeAxis: odAxis.trim() || '90',
+        rightEyeSphere: odSph.trim(),
+        rightEyeCylinder: odCyl.trim(),
+        rightEyeAxis: odAxis.trim(),
         rightEyeAdd: odAdd.trim() || '',
-        leftEyeSphere: osSph.trim() || '0.00',
-        leftEyeCylinder: osCyl.trim() || '0.00',
-        leftEyeAxis: osAxis.trim() || '90',
+        leftEyeSphere: osSph.trim(),
+        leftEyeCylinder: osCyl.trim(),
+        leftEyeAxis: osAxis.trim(),
         leftEyeAdd: osAdd.trim() || '',
-        pd: ipd.trim() || '63'
+        pd: ipd.trim()
       },
       invoiceAttachmentUrl: invoiceAttachmentUrl || undefined,
       supplierChatMessages: [
@@ -354,15 +354,15 @@ export const ExternalLabOrdersModal: React.FC<ExternalLabOrdersModalProps> = ({
     setCustomSupplierName('');
     setNotes('');
     setInvoiceAttachmentUrl(null);
-    setOdSph('0.00');
-    setOdCyl('0.00');
-    setOdAxis('90');
+    setOdSph('');
+    setOdCyl('');
+    setOdAxis('');
     setOdAdd('');
-    setOsSph('0.00');
-    setOsCyl('0.00');
-    setOsAxis('90');
+    setOsSph('');
+    setOsCyl('');
+    setOsAxis('');
     setOsAdd('');
-    setIpd('63');
+    setIpd('');
     setIsUrgent(false);
     setActiveTab('list');
     setStatusSavedToast(

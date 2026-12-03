@@ -110,6 +110,7 @@ export interface CustomerGroupItem {
   discountPercentage?: number;
   description: string;
   isInsuranceGroup?: boolean; // مجموعة عملاء تأمين مخصصة للفرع
+  isOrdersGroup?: boolean; // مجموعة عملاء الطلبيات الخاصة (مرفوعة من الفرع للوحة الإدارة)
   insuranceCompanyId?: string;
   insuranceCompanyName?: string;
 }
@@ -194,6 +195,8 @@ export interface InvoiceRecord {
   hasReturns?: boolean;
   returnedAmountYER?: number;
   isApprovedLocked?: boolean;
+  isSpecialOrder?: boolean;
+  linkedLabOrderId?: string;
 
   // Medical & Optical Insurance Fields (عملاء ومطالبات التأمين)
   isInsuranceOrder?: boolean;
@@ -689,6 +692,10 @@ export interface InsuranceClaimRecord {
 // External Rx Lab Lens Orders (طلبيات تصنيع العدسات الخارجية)
 // ----------------------------------------------------
 export type LabOrderStatus =
+  | 'بانتظار الاعتماد'
+  | 'معتمدة للمورد'
+  | 'قيد التجهيز'
+  | 'واصلة للفرع'
   | 'مرسلة للمعمل الخارجي'
   | 'قيد التصنيع والقص بالمعمل'
   | 'وصلت من المعمل وفحص الجودة'
@@ -722,6 +729,7 @@ export interface ExternalLabOrder {
   supplierPhone?: string;
   departmentApproval?: string; // اعتماد / طلب الإدارة المختصة (إدارة البصريات، إدارة السمعيات، الإدارة العامة)
   approvedBy?: string;
+  approvedAt?: string;
   isApproved?: boolean;
   lensType: string; // نوع العدسات أو التصنيع المطلوب
   refractionDetails?: {
@@ -737,6 +745,7 @@ export interface ExternalLabOrder {
     addition?: string;
   };
   frameDetails?: string; // إطار العميل / إطار المركز
+  orderCurrency?: CurrencyCode;
   priceSAR?: number; // السعر بالريال السعودي (ر.س)
   costSAR?: number; // تكلفة المورد بالريال السعودي (ر.س)
   costYER: number; // تكلفة المعمل

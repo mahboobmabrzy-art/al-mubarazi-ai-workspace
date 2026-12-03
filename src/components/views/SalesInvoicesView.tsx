@@ -88,7 +88,8 @@ import {
   resolveBranchTills,
   resolveBranchCustomerGroups,
   resolveBranchStaff,
-  isInsuranceCustomerGroup
+  isInsuranceCustomerGroup,
+  isOrdersCustomerGroup
 } from '../../utils/branchIsolation';
 
 interface SalesInvoicesViewProps {
@@ -124,6 +125,7 @@ interface SalesInvoicesViewProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onOpenReceiptModal?: () => void;
   labOrders?: ExternalLabOrder[];
+  onSaveLabOrder?: (order: ExternalLabOrder, options?: { silentToast?: boolean }) => void;
   onOpenBranchLabOrders?: () => void;
   opticalCatalog?: OpticalCatalogSettings;
   onNavigateToSettings?: () => void;
@@ -182,6 +184,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   onShowToast,
   onOpenReceiptModal,
   labOrders = [],
+  onSaveLabOrder,
   onOpenBranchLabOrders,
   opticalCatalog = DEFAULT_OPTICAL_CATALOG,
   onNavigateToSettings,
@@ -193,13 +196,14 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   preferredCashTillId,
   preferredCustomerGroupId
 }) => {
-  // Filters (نقداً / أجل / تأمين / مردودات + قائمة الأصناف)
+  // Filters (نقداً / أجل / تأمين / طلبيات / مردودات + قائمة الأصناف)
   const [searchTerm, setSearchTerm] = useState('');
   const [paymentTermFilter, setPaymentTermFilter] = useState<'all' | 'نقداً' | 'أجل' | 'دفعات مجدولة'>('all');
-  const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance' | 'returns'>('all');
+  const [quickSalesFilter, setQuickSalesFilter] = useState<'all' | 'cash' | 'credit' | 'insurance' | 'orders' | 'returns'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceRecord['status']>('all');
   const [salesItemCategoryFilter, setSalesItemCategoryFilter] = useState<'all' | ProductCategory>('all');
   const [invoiceCategoryChoice, setInvoiceCategoryChoice] = useState<ProductCategory>('optics');
+  const [isOrderOptionEnabled, setIsOrderOptionEnabled] = useState(false);
 
   // Role Permissions Helpers (Strictly 2 Roles: admin | sales)
   const isAdmin = currentUserRole === 'admin';
@@ -517,6 +521,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setCommissionType('none');
     setCommissionRate(0);
     setIsInsuranceOrder(false);
+    setIsOrderOptionEnabled(false);
     setInsuranceCode('');
     setApprovalNumber('');
     setInvoiceCurrency(activeCurrency || 'YER');
@@ -624,11 +629,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     (insuranceTotalAmount || 0) - (insuranceDiscountAmount || 0) - (insuranceCopayAmount || 0)
   );
 
-  // Dynamic Detection of Insurance Category (e.g. عملاء المتخصصه للتأمين)
+  // Dynamic Detection of Insurance Category & Branch Orders Group
   const selectedCustomerGroup = customerGroups.find((g) => g.id === selectedGroupId);
   const isSelectedGroupInsurance = Boolean(
     isInsuranceOrder || isInsuranceCustomerGroup(selectedCustomerGroup)
   );
+  const isSelectedGroupOrders = isOrdersCustomerGroup(selectedCustomerGroup);
+  const isBranchOrderMode = !isSelectedGroupInsurance && (isSelectedGroupOrders || isOrderOptionEnabled);
 
   // Payment routing & RBAC guards:
   // Cash Till / Bank / Cashier collection fields appear ONLY for Cash (نقداً) or Installments (أقساط / دفعات) on non-insurance customers.
@@ -679,6 +686,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const insuranceInvoices = branchInvoices.filter(
     (inv) => inv.customerGroupName?.includes('تأمين') || inv.notes?.includes('تأمين') || !!(inv as any).insuranceCode || !!(inv as any).approvalNumber
   );
+  const orderInvoices = branchInvoices.filter(
+    (inv) =>
+      inv.isSpecialOrder ||
+      Boolean(inv.linkedLabOrderId) ||
+      inv.customerGroupName?.includes('طلبيات') ||
+      labOrders.some((o) => o.linkedInvoiceId === inv.id || o.linkedInvoiceNumber === inv.invoiceNumber)
+  );
 
   const totalCashPaidYER = cashInvoices.reduce((acc, i) => acc + i.paidYER, 0);
   const totalCreditDebtYER = creditInvoices.reduce((acc, i) => acc + i.remainingYER, 0);
@@ -706,7 +720,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       (inv.hearingAidWarranty?.serialNumber || '').toLowerCase().includes(searchLower) ||
       (inv.hearingAidWarranty?.deviceModel || '').toLowerCase().includes(searchLower);
 
-    // Quick sales filter: cash / credit / insurance
+    // Quick sales filter: cash / credit / insurance / orders
     let matchQuick = true;
     if (quickSalesFilter === 'cash') {
       matchQuick = inv.paymentTerm === 'نقداً' && !inv.customerGroupName?.includes('تأمين') && !inv.notes?.includes('تأمين');
@@ -714,6 +728,13 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       matchQuick = inv.remainingYER > 0 || inv.paymentTerm === 'أجل' || inv.paymentTerm === 'آجل' || inv.paymentTerm === 'دفعات مجدولة' || inv.paymentTerm === 'أقساط';
     } else if (quickSalesFilter === 'insurance') {
       matchQuick = inv.customerGroupName?.includes('تأمين') || inv.notes?.includes('تأمين') || !!(inv as any).insuranceCode || !!(inv as any).approvalNumber;
+    } else if (quickSalesFilter === 'orders') {
+      matchQuick = Boolean(
+        inv.isSpecialOrder ||
+          inv.linkedLabOrderId ||
+          inv.customerGroupName?.includes('طلبيات') ||
+          labOrders.some((o) => o.linkedInvoiceId === inv.id || o.linkedInvoiceNumber === inv.invoiceNumber)
+      );
     }
 
     let matchTerm = true;
@@ -860,6 +881,8 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     const effectivePaidYER = isSelectedGroupInsurance ? invPaid : isCreditTerm ? 0 : invPaid;
     const effectiveRemainingYER = isSelectedGroupInsurance ? invRemaining : isCreditTerm ? invTotal : invRemaining;
 
+    const createdOrderId = isBranchOrderMode ? `lab-ord-${Date.now()}` : undefined;
+
     const newInvoice: InvoiceRecord = {
       id: `inv-${Date.now()}`,
       invoiceNumber: invoiceNum,
@@ -913,8 +936,10 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       notes: isSelectedGroupInsurance
         ? `فاتورة تأمين صحي (${finalGroupName}) - موافقة: ${approvalNumber} - كود: ${insuranceCode}${notes ? ' - ' + notes : ''}`
         : bankReferenceNumber ? `مرجع الإشعار البنكي: ${bankReferenceNumber}. ${notes}` : notes,
-      isOpticsOrder: isSelectedGroupInsurance || invoiceCategoryChoice === 'optics',
+      isOpticsOrder: isSelectedGroupInsurance || invoiceCategoryChoice === 'optics' || isBranchOrderMode,
       isAudiologyOrder: !isSelectedGroupInsurance && invoiceCategoryChoice === 'audiology',
+      isSpecialOrder: isBranchOrderMode || undefined,
+      linkedLabOrderId: createdOrderId,
 
       // Flexible Staff Commission Tracking
       salesStaffId: selectedStaffMember?.id,
@@ -932,9 +957,9 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
       invoiceImageUrl: attachedInvoiceImage || undefined,
       ocrExtractedData: ocrDataInfo || undefined,
 
-      // Standard Optical Order Spec & Rx (strictly for non-insurance optics orders)
+      // Standard Optical Order Spec & Rx (for non-insurance optics or branch orders)
       opticalOrderDetails:
-        !isSelectedGroupInsurance && invoiceCategoryChoice === 'optics'
+        !isSelectedGroupInsurance && (invoiceCategoryChoice === 'optics' || isBranchOrderMode)
           ? {
               itemCategory: optItemCategory,
               itemType: optItemType,
@@ -1003,10 +1028,62 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
 
     onAddInvoice(newInvoice);
 
+    // Direct 1-to-1 Branch-to-Dashboard Order creation (zero duplicate invoices)
+    if (isBranchOrderMode && createdOrderId && onSaveLabOrder) {
+      const orderCurrencyCode: CurrencyCode = invoiceCurrency;
+      const sarRateVal = sarRate || 140;
+      const computedSarPrice =
+        orderCurrencyCode === 'SAR'
+          ? totalInCurr
+          : Number((invTotal / sarRateVal).toFixed(2));
+      const expectedDate = new Date(now.getTime() + 4 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const branchOrder: ExternalLabOrder = {
+        id: createdOrderId,
+        orderNumber: invoiceNum,
+        linkedInvoiceId: newInvoice.id,
+        linkedInvoiceNumber: invoiceNum,
+        patientName: newInvoice.customerName,
+        patientPhone: newInvoice.customerPhone,
+        customerGroupId: finalGroupId,
+        customerGroupName: finalGroupName,
+        orderDate: invoiceDate || now.toISOString().slice(0, 10),
+        expectedDeliveryDate: expectedDate,
+        labName: '',
+        departmentApproval: 'الإدارة العامة',
+        approvedBy: 'بانتظار اعتماد الإدارة',
+        isApproved: false,
+        lensType: `${optItemCategory} — ${optItemType} (${optColor})`,
+        refractionDetails: {
+          rightEyeSphere: odSph.trim(),
+          rightEyeCylinder: odCyl.trim(),
+          rightEyeAxis: odAxis.trim(),
+          rightEyeAdd: odAdd.trim(),
+          leftEyeSphere: osSph.trim(),
+          leftEyeCylinder: osCyl.trim(),
+          leftEyeAxis: osAxis.trim(),
+          leftEyeAdd: osAdd.trim(),
+          pd: optIpd.trim()
+        },
+        invoiceAttachmentUrl: attachedInvoiceImage || undefined,
+        priceYER: invTotal,
+        costYER: 0,
+        paidYER: effectivePaidYER,
+        remainingYER: effectiveRemainingYER,
+        orderCurrency: orderCurrencyCode,
+        priceSAR: computedSarPrice,
+        status: 'بانتظار الاعتماد',
+        branchId: finalBranchId,
+        branchName: finalBranchName,
+        notes: notes.trim() || undefined,
+        createdAt: createdDateStr
+      };
+      onSaveLabOrder(branchOrder, { silentToast: true });
+    }
+
     if (attachedInvoiceImage && onArchiveDocument) {
       onArchiveDocument({
         docType: 'فاتورة مبيعات يدوية',
-        title: `فاتورة مبيعات - ${newInvoice.customerName}`,
+        title: `${isBranchOrderMode ? 'طلبية وفاتورة مبيعات' : 'فاتورة مبيعات'} - ${newInvoice.customerName}`,
         referenceNumber: invoiceNum,
         branchId: finalBranchId,
         branchName: finalBranchName,
@@ -1047,9 +1124,19 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     if (shouldExportAndPrint) {
       // Export & Print Receipt Voucher immediately
       onOpenReceipt(newInvoice);
-      onShowToast(`تم إصدار وتصدير الفاتورة ${invoiceNum} وتجهيز الكاشير للعملية التالية بنجاح!`, 'success');
+      onShowToast(
+        isBranchOrderMode
+          ? `تم إصدار الفاتورة ${invoiceNum} ورفع الطلبية مباشرة إلى لوحة الإدارة بنجاح!`
+          : `تم إصدار وتصدير الفاتورة ${invoiceNum} وتجهيز الكاشير للعملية التالية بنجاح!`,
+        'success'
+      );
     } else {
-      onShowToast(`تم إصدار الفاتورة رقم ${invoiceNum} بنجاح!`, 'success');
+      onShowToast(
+        isBranchOrderMode
+          ? `تم إصدار الفاتورة ${invoiceNum} ورفع الطلبية مباشرة إلى (اللوحة) بنجاح!`
+          : `تم إصدار الفاتورة رقم ${invoiceNum} بنجاح!`,
+        'success'
+      );
       if (canSendWhatsApp) {
         setJustIssuedInvoice(newInvoice);
         setWhatsAppModalInvoice(newInvoice);
@@ -1261,8 +1348,8 @@ ${itemsText}
           </div>
         </div>
 
-        {/* 4 Prominent Sales Type Filter Buttons (Cash / Credit / Insurance / Returns) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+        {/* 5 Prominent Sales Type Filter Buttons (Cash / Credit / Insurance / Orders / Returns) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setQuickSalesFilter(quickSalesFilter === 'cash' ? 'all' : 'cash')}
@@ -1307,8 +1394,22 @@ ${itemsText}
 
           <button
             type="button"
-            onClick={() => setQuickSalesFilter(quickSalesFilter === 'returns' ? 'all' : 'returns')}
+            onClick={() => setQuickSalesFilter(quickSalesFilter === 'orders' ? 'all' : 'orders')}
             className={`min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition flex flex-col sm:flex-row items-center justify-center gap-1.5 shadow-md active:scale-95 cursor-pointer ${
+              quickSalesFilter === 'orders'
+                ? 'bg-cyan-600 text-white ring-2 ring-cyan-300 shadow-cyan-600/30'
+                : 'bg-slate-900/90 hover:bg-slate-800 text-cyan-200 border border-cyan-500/35'
+            }`}
+          >
+            <span className="text-sm sm:text-base">🧪</span>
+            <span>الطلبيات</span>
+            <span className="text-[11px] opacity-80 font-mono">({orderInvoices.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickSalesFilter(quickSalesFilter === 'returns' ? 'all' : 'returns')}
+            className={`col-span-2 sm:col-span-1 min-h-[46px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition flex flex-row items-center justify-center gap-1.5 shadow-md active:scale-95 cursor-pointer ${
               quickSalesFilter === 'returns'
                 ? 'bg-rose-600 text-white ring-2 ring-rose-300 shadow-rose-600/30'
                 : 'bg-slate-900/90 hover:bg-slate-800 text-rose-200 border border-rose-500/30'
@@ -1328,7 +1429,7 @@ ${itemsText}
           {quickSalesFilter === 'all' && (
             <div className="flex items-center gap-2 text-[#94a3b8]">
               <span className="text-base">ℹ️</span>
-              <span>اختر نوع البيع (نقداً / آجل / تأمين / مردودات) لعرض البيانات والفواتير الخاصة به فقط...</span>
+              <span>اختر نوع البيع (نقداً / آجل / تأمين / الطلبيات / مردودات) لعرض البيانات والفواتير الخاصة به فقط...</span>
             </div>
           )}
           {quickSalesFilter === 'cash' && (
@@ -1352,6 +1453,14 @@ ${itemsText}
               <span className="text-base">🛡️</span>
               <span>
                 <strong>مبيعات عملاء شركات التأمين الصحي:</strong> عدد {insuranceInvoices.length} فاتورة بإجمالي مطالبات معتمدة <strong>{totalInsuranceYER.toLocaleString()} ر.ي</strong>.
+              </span>
+            </div>
+          )}
+          {quickSalesFilter === 'orders' && (
+            <div className="flex items-center gap-2 text-cyan-200 font-medium">
+              <span className="text-base">🧪</span>
+              <span>
+                <strong>طلبيات الفرع المرفوعة للوحة الإدارة:</strong> عدد {orderInvoices.length} طلبية — تابع حالة الاعتماد والتنفيذ ووصولها للفرع مباشرة من البطاقات أدناه.
               </span>
             </div>
           )}
@@ -1620,6 +1729,12 @@ ${itemsText}
                   const warrantyInfo = inv.hearingAidWarranty
                     ? getWarrantyStatusInfo(inv.hearingAidWarranty)
                     : null;
+                  const linkedOrder = labOrders.find(
+                    (o) =>
+                      (inv.linkedLabOrderId && o.id === inv.linkedLabOrderId) ||
+                      o.linkedInvoiceId === inv.id ||
+                      o.linkedInvoiceNumber === inv.invoiceNumber
+                  );
                   return (
                     <tr key={inv.id} className="hover:bg-slate-950/60 transition">
                       <td className="py-2.5 px-3 align-top">
@@ -1628,6 +1743,12 @@ ${itemsText}
                           {inv.invoiceNumber} • {inv.customerPhone}
                         </div>
                         <div className="text-[10px] text-slate-500">{inv.branchName}</div>
+                        {linkedOrder && (
+                          <div className="mt-1 inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 text-[10px] font-bold">
+                            <span>🧪 {linkedOrder.status}</span>
+                            {linkedOrder.labName && <span className="text-teal-300">• {linkedOrder.labName}</span>}
+                          </div>
+                        )}
                       </td>
 
                       {salesItemCategoryFilter === 'optics' && (
@@ -1786,6 +1907,12 @@ ${itemsText}
             const warrantyBadge = inv.hearingAidWarranty
               ? getWarrantyStatusInfo(inv.hearingAidWarranty)
               : null;
+            const linkedOrder = labOrders.find(
+              (o) =>
+                (inv.linkedLabOrderId && o.id === inv.linkedLabOrderId) ||
+                o.linkedInvoiceId === inv.id ||
+                o.linkedInvoiceNumber === inv.invoiceNumber
+            );
 
             return (
             <div
@@ -1802,6 +1929,22 @@ ${itemsText}
                     )}
                     {inv.isOpticsOrder && (
                       <Badge variant="sky">بصريات</Badge>
+                    )}
+                    {linkedOrder && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full border font-bold flex items-center gap-1 ${
+                          linkedOrder.status === 'واصلة للفرع' || linkedOrder.status === 'تم التسليم للعميل' || linkedOrder.status === 'جاهزة للتسليم للعميل'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            : linkedOrder.status === 'معتمدة للمورد' || linkedOrder.status === 'قيد التجهيز'
+                            ? 'bg-sky-500/20 text-sky-200 border-sky-500/40'
+                            : 'bg-amber-500/20 text-amber-200 border-amber-500/40'
+                        }`}
+                      >
+                        <span>🧪 طلبية: {linkedOrder.status}</span>
+                        {linkedOrder.labName && (
+                          <span className="text-cyan-200 font-normal">({linkedOrder.labName})</span>
+                        )}
+                      </span>
                     )}
                     {inv.isInsuranceOrder && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30 font-bold flex items-center gap-1 font-mono">
@@ -2337,6 +2480,12 @@ ${itemsText}
                       <span>فئة تأمين معتمدة</span>
                     </span>
                   )}
+                  {isBranchOrderMode && (
+                    <span className="text-[10px] bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                      <span>🧪</span>
+                      <span>طلبية مرفوعة للوحة</span>
+                    </span>
+                  )}
                 </div>
 
                 <select
@@ -2355,9 +2504,14 @@ ${itemsText}
                         grp.id === 'grp-insurance-specialized'
                       )
                     );
+                    const isOrdGrp = isOrdersCustomerGroup(grp);
                     setIsInsuranceOrder(isIns);
                     if (isIns && grp?.insuranceCompanyId) {
                       setInsuranceCompanyId(grp.insuranceCompanyId);
+                    }
+                    if (isOrdGrp) {
+                      setInvoiceCategoryChoice('optics');
+                      setShowWarrantyFields(false);
                     }
                   }}
                   className="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-white text-xs cursor-pointer focus:border-sky-500 font-bold"
@@ -2372,8 +2526,49 @@ ${itemsText}
                     ))
                   )}
                 </select>
+
+                {/* Inline Branch Order Activation Toggle (same form, zero duplicate invoice) */}
+                {!isSelectedGroupInsurance && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextVal = !isOrderOptionEnabled;
+                      setIsOrderOptionEnabled(nextVal);
+                      if (nextVal) {
+                        setInvoiceCategoryChoice('optics');
+                        setShowWarrantyFields(false);
+                      }
+                    }}
+                    className={`mt-2 w-full min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-between gap-2 cursor-pointer ${
+                      isBranchOrderMode
+                        ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200 shadow-sm'
+                        : 'bg-slate-900/90 border-slate-700/80 text-slate-300 hover:border-cyan-500/40'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span>🧪</span>
+                      <span>خيار الطلبية (إرسال مباشر إلى اللوحة للإدارة)</span>
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                        isBranchOrderMode ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {isBranchOrderMode ? '✓ مفعّل' : 'تفعيل'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
+
+            {isBranchOrderMode && (
+              <div className="p-2.5 bg-cyan-950/50 border border-cyan-500/40 rounded-xl text-[11px] text-cyan-200 flex items-center gap-2 font-semibold">
+                <span>📤</span>
+                <span>
+                  ستُنشأ هذه الطلبية مباشرة من الفاتورة رقم <strong className="font-mono text-white">{previewInvoiceNumber}</strong> وتظهر فوراً في <strong>اللوحة</strong> للإدارة لتحديد المورد وسعر الطلبية دون تكرار الفواتير.
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Conditional Customer & Order Section:
@@ -2822,12 +3017,12 @@ ${itemsText}
                 </div>
               </div>
 
-              {/* Optical Catalog + Optical Rx Table: Shown ONLY when 'optics' is selected */}
-              {invoiceCategoryChoice === 'optics' && (
-                <div className="p-3 bg-slate-900/75 border border-slate-800 rounded-2xl space-y-2.5">
+              {/* Optical Catalog + Optical Rx Table: Shown when 'optics' OR Branch Order Mode is active */}
+              {(invoiceCategoryChoice === 'optics' || isBranchOrderMode) && (
+                <div className="p-3 bg-slate-900/75 border border-slate-800 rounded-2xl space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-teal-300">👓 جدول ومواصفات البصريات:</span>
-                    <span className="text-[10px] text-slate-400 font-mono">OD / OS + IPD</span>
+                    <span className="text-xs font-bold text-teal-300">👓 قياسات الفحص ومواصفات الطلبية (OD / OS / IPD):</span>
+                    <span className="text-[10px] text-cyan-300 font-mono font-bold">LTR • إدخال لمسي مريح</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
@@ -2835,7 +3030,7 @@ ${itemsText}
                       <select
                         value={optItemCategory}
                         onChange={(e) => setOptItemCategory(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[42px] bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
                       >
                         {(opticalCatalog?.items?.length ? opticalCatalog.items : DEFAULT_OPTICAL_CATALOG.items).map((it) => (
                           <option key={it} value={it}>{it}</option>
@@ -2847,7 +3042,7 @@ ${itemsText}
                       <select
                         value={optItemType}
                         onChange={(e) => setOptItemType(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[42px] bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
                       >
                         {(opticalCatalog?.types?.length ? opticalCatalog.types : DEFAULT_OPTICAL_CATALOG.types).map((t) => (
                           <option key={t} value={t}>{t}</option>
@@ -2859,7 +3054,7 @@ ${itemsText}
                       <select
                         value={optColor}
                         onChange={(e) => setOptColor(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
+                        className="w-full min-h-[42px] bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold cursor-pointer focus:outline-none focus:border-sky-500"
                       >
                         {(opticalCatalog?.colors?.length ? opticalCatalog.colors : DEFAULT_OPTICAL_CATALOG.colors).map((c) => (
                           <option key={c} value={c}>{c}</option>
@@ -2868,40 +3063,40 @@ ${itemsText}
                     </div>
                   </div>
 
-                  {/* Optical Rx Measurements Table: SPH, CYL, AXIS, ADD, IPD */}
-                  <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                    <div className="overflow-x-auto" dir="ltr">
-                      <table className="w-full text-center text-[11px] border-collapse">
+                  {/* Optical Rx Measurements Table: Strict LTR, Large Touch Inputs, Zero Default .00 Zeros */}
+                  <div className="pt-2 border-t border-slate-800/80 space-y-2.5" dir="ltr">
+                    <div className="overflow-x-auto text-left" dir="ltr">
+                      <table className="w-full text-center text-xs border-collapse" dir="ltr">
                         <thead>
-                          <tr className="text-slate-400 font-mono border-b border-slate-800">
-                            <th className="py-1 px-1 text-left">Eye</th>
-                            <th className="py-1 px-1">SPH</th>
-                            <th className="py-1 px-1">CYL</th>
-                            <th className="py-1 px-1">AXIS</th>
-                            <th className="py-1 px-1">ADD</th>
+                          <tr className="text-slate-300 font-mono border-b border-slate-800">
+                            <th className="py-1.5 px-1.5 text-left">Eye</th>
+                            <th className="py-1.5 px-1">SPH</th>
+                            <th className="py-1.5 px-1">CYL</th>
+                            <th className="py-1.5 px-1">AXIS</th>
+                            <th className="py-1.5 px-1">ADD</th>
                           </tr>
                         </thead>
                         <tbody className="font-mono">
                           <tr>
-                            <td className="py-1 px-1 text-left font-bold text-sky-400 whitespace-nowrap">OD (R)</td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odSph} onChange={(e) => setOdSph(e.target.value)} placeholder="-1.25" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odCyl} onChange={(e) => setOdCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="numeric" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} placeholder="90" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={odAdd} onChange={(e) => setOdAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-sky-500" /></td>
+                            <td className="py-1.5 px-1.5 text-left font-black text-sky-400 whitespace-nowrap text-xs">OD (R)</td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={odSph} onChange={(e) => setOdSph(e.target.value)} placeholder="SPH" className="w-full min-w-[66px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-sky-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={odCyl} onChange={(e) => setOdCyl(e.target.value)} placeholder="CYL" className="w-full min-w-[66px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-sky-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="numeric" value={odAxis} onChange={(e) => setOdAxis(e.target.value)} placeholder="AXIS" className="w-full min-w-[60px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-sky-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={odAdd} onChange={(e) => setOdAdd(e.target.value)} placeholder="ADD" className="w-full min-w-[64px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-sky-400" /></td>
                           </tr>
                           <tr>
-                            <td className="py-1 px-1 text-left font-bold text-teal-400 whitespace-nowrap">OS (L)</td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osSph} onChange={(e) => setOsSph(e.target.value)} placeholder="-1.00" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osCyl} onChange={(e) => setOsCyl(e.target.value)} placeholder="-0.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="numeric" value={osAxis} onChange={(e) => setOsAxis(e.target.value)} placeholder="85" className="w-full min-w-[50px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
-                            <td className="p-0.5"><input type="text" inputMode="decimal" value={osAdd} onChange={(e) => setOsAdd(e.target.value)} placeholder="+1.50" className="w-full min-w-[54px] bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-white text-center font-bold focus:outline-none focus:border-teal-500" /></td>
+                            <td className="py-1.5 px-1.5 text-left font-black text-teal-400 whitespace-nowrap text-xs">OS (L)</td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={osSph} onChange={(e) => setOsSph(e.target.value)} placeholder="SPH" className="w-full min-w-[66px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-teal-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={osCyl} onChange={(e) => setOsCyl(e.target.value)} placeholder="CYL" className="w-full min-w-[66px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-teal-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="numeric" value={osAxis} onChange={(e) => setOsAxis(e.target.value)} placeholder="AXIS" className="w-full min-w-[60px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-teal-400" /></td>
+                            <td className="p-1"><input type="text" dir="ltr" inputMode="text" value={osAdd} onChange={(e) => setOsAdd(e.target.value)} placeholder="ADD" className="w-full min-w-[64px] min-h-[46px] bg-slate-950 border border-slate-600 rounded-xl px-2 py-2 text-white text-center text-sm font-bold focus:outline-none focus:border-teal-400" /></td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <label className="text-[11px] text-amber-300 font-bold whitespace-nowrap">
-                        المسافة البؤرية بين الحدقتين (IPD mm):
+                    <div className="flex items-center justify-between gap-3 pt-1" dir="ltr">
+                      <label className="text-xs text-amber-300 font-bold whitespace-nowrap font-mono">
+                        IPD (mm)
                       </label>
                       <input
                         type="text"
@@ -2909,8 +3104,8 @@ ${itemsText}
                         dir="ltr"
                         value={optIpd}
                         onChange={(e) => setOptIpd(e.target.value)}
-                        placeholder="63 mm"
-                        className="w-32 bg-slate-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-amber-200 font-mono font-bold text-center text-xs focus:outline-none focus:border-amber-400"
+                        placeholder="IPD"
+                        className="w-40 min-h-[46px] bg-slate-950 border border-amber-500/50 rounded-xl px-3 py-2 text-amber-200 font-mono font-bold text-center text-sm focus:outline-none focus:border-amber-400"
                       />
                     </div>
                   </div>
@@ -3325,12 +3520,16 @@ ${itemsText}
 
           {/* Hearing Aid Warranty moved inline above (renders strictly when category === 'audiology') */}
 
-          {/* Instant Camera Photo Capture for Manual Sales Invoice */}
+          {/* Instant Camera Photo Capture for Manual Sales Invoice / Order */}
           <DocumentCaptureField
-            label="📷 تصوير الفاتورة اليدوية / المرفق (يُحفظ بالأرشيف المصور)"
+            label={
+              isBranchOrderMode
+                ? '📷 صورة الفاتورة / كرت الفحص (تظهر مباشرة في اللوحة للإدارة)'
+                : '📷 تصوير الفاتورة اليدوية / المرفق (يُحفظ بالأرشيف المصور)'
+            }
             imageUrl={attachedInvoiceImage}
             onImageChange={(url) => setAttachedInvoiceImage(url)}
-            compact
+            compact={!isBranchOrderMode}
           />
 
           {/* Notes */}
