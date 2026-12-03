@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Truck,
   Plus,
@@ -299,6 +299,11 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     };
   }, [onDirtyChange]);
 
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
+  );
+
   useEffect(() => {
     if (invPaymentChannel === 'صندوق_نقدي') {
       const targetTillName = allowedBranchTills[0]?.name || branchPrimaryTill?.name;
@@ -307,15 +312,15 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
       }
     } else if (
       invPaymentChannel === 'حساب_مصرفي' &&
-      bankAccounts.length > 0 &&
-      !bankAccounts.some((b) => invChannelName.includes(b.bankName))
+      activeBankAccounts.length > 0 &&
+      !activeBankAccounts.some((b) => invChannelName === `${b.bankName} (${b.accountNumber})`)
     ) {
-      const nextBankLabel = `${bankAccounts[0].bankName} (${bankAccounts[0].accountNumber})`;
+      const nextBankLabel = `${activeBankAccounts[0].bankName} (${activeBankAccounts[0].accountNumber})`;
       if (invChannelName !== nextBankLabel) {
         setInvChannelName(nextBankLabel);
       }
     }
-  }, [invPaymentChannel, isBranchRestricted, allowedBranchTills, branchPrimaryTill, bankAccounts, invChannelName]);
+  }, [invPaymentChannel, isBranchRestricted, allowedBranchTills, branchPrimaryTill, activeBankAccounts, invChannelName]);
 
   const handleExportSupplyInvToSheets = async (inv: SupplyInvoice) => {
     try {
@@ -1957,13 +1962,13 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                     </option>
                   ))}
                 </select>
-              ) : invPaymentChannel === 'حساب_مصرفي' && bankAccounts.length > 0 ? (
+              ) : invPaymentChannel === 'حساب_مصرفي' && activeBankAccounts.length > 0 ? (
                 <select
                   value={invChannelName}
                   onChange={(e) => setInvChannelName(e.target.value)}
                   className="w-full min-h-[46px] bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-sm font-bold"
                 >
-                  {bankAccounts.map((b) => {
+                  {activeBankAccounts.map((b) => {
                     const splitCount = b.currencyBalances
                       ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
                       : 0;

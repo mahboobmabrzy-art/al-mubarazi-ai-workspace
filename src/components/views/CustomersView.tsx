@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
   Eye,
@@ -129,8 +129,13 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [invPaid, setInvPaid] = useState<number>(18000);
   const [invPaymentTerm, setInvPaymentTerm] = useState<PaymentTerm>('نقداً');
   const [invChannel, setInvChannel] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
+  );
+
   const [invTillId, setInvTillId] = useState(cashTills[0]?.id || '');
-  const [invBankId, setInvBankId] = useState(bankAccounts[0]?.id || '');
+  const [invBankId, setInvBankId] = useState(activeBankAccounts[0]?.id || '');
   const [invNotes, setInvNotes] = useState('');
 
   // Self-contained Installment delivery state linking original invoice (توصيل قسط مع ذكر رقم الفاتورة الأصلية)
@@ -138,8 +143,18 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const [installmentPayAmount, setInstallmentPayAmount] = useState<number>(0);
   const [installmentPayChannel, setInstallmentPayChannel] = useState<'صندوق_كاش' | 'حساب_مصرفي'>('صندوق_كاش');
   const [installmentTillId, setInstallmentTillId] = useState(cashTills[0]?.id || '');
-  const [installmentBankId, setInstallmentBankId] = useState(bankAccounts[0]?.id || '');
+  const [installmentBankId, setInstallmentBankId] = useState(activeBankAccounts[0]?.id || '');
   const [installmentNotes, setInstallmentNotes] = useState('');
+
+  useEffect(() => {
+    const firstActiveBankId = activeBankAccounts[0]?.id || '';
+    if (!activeBankAccounts.some((b) => b.id === invBankId) && invBankId !== firstActiveBankId) {
+      setInvBankId(firstActiveBankId);
+    }
+    if (!activeBankAccounts.some((b) => b.id === installmentBankId) && installmentBankId !== firstActiveBankId) {
+      setInstallmentBankId(firstActiveBankId);
+    }
+  }, [activeBankAccounts, invBankId, installmentBankId]);
 
   // New Exam Form State
   const [examSphR, setExamSphR] = useState('-1.50');
@@ -232,7 +247,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     setInvPaymentTerm('نقداً');
     setInvNotes(`فاتورة مبيعات مباشرة للعميل (${c.name})`);
     setInvTillId(cashTills[0]?.id || '');
-    setInvBankId(bankAccounts[0]?.id || '');
+    setInvBankId(activeBankAccounts[0]?.id || '');
     setShowCustomerInvoiceModal(true);
   };
 
@@ -249,7 +264,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
 
     const branch = branches.find((b) => b.id === invoiceTargetCustomer.branchId) || branches[0];
     const till = cashTills.find((t) => t.id === invTillId) || cashTills[0];
-    const bank = bankAccounts.find((b) => b.id === invBankId) || bankAccounts[0];
+    const bank = activeBankAccounts.find((b) => b.id === invBankId) || activeBankAccounts[0];
 
     const newInvoice: InvoiceRecord = {
       id: `inv-${Date.now()}`,
@@ -555,7 +570,11 @@ ${clinicalBody}
                             setInstallmentPayAmount((invWithRemaining as any).installmentPlan?.amountPerPaymentYER || invWithRemaining.remainingYER);
                             setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${invWithRemaining.invoiceNumber})`);
                             setInstallmentTillId(invWithRemaining.cashTillId || cashTills[0]?.id || '');
-                            setInstallmentBankId(invWithRemaining.bankAccountId || bankAccounts[0]?.id || '');
+                            setInstallmentBankId(
+                              invWithRemaining.bankAccountId && activeBankAccounts.some((b) => b.id === invWithRemaining.bankAccountId)
+                                ? invWithRemaining.bankAccountId
+                                : (activeBankAccounts[0]?.id || '')
+                            );
                           }
                         }}
                         className="min-h-[40px] px-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1 shadow-md shadow-emerald-950 transition cursor-pointer active:scale-95"
@@ -1085,7 +1104,11 @@ ${clinicalBody}
                                     setInstallmentPayAmount((inv as any).installmentPlan?.amountPerPaymentYER || inv.remainingYER);
                                     setInstallmentNotes(`سداد قسط عن الفاتورة الأصلية (${inv.invoiceNumber})`);
                                     setInstallmentTillId(inv.cashTillId || cashTills[0]?.id || '');
-                                    setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
+                                    setInstallmentBankId(
+                                      inv.bankAccountId && activeBankAccounts.some((b) => b.id === inv.bankAccountId)
+                                        ? inv.bankAccountId
+                                        : (activeBankAccounts[0]?.id || '')
+                                    );
                                   }}
                                   className="min-h-[36px] px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 text-white font-bold rounded-xl text-xs flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950"
                                   title="توصيل قسط وتوليد سند قبض رسمي"
@@ -1650,11 +1673,15 @@ ${clinicalBody}
                       onChange={(e) => setInvBankId(e.target.value)}
                       className="w-full min-h-[42px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
                     >
-                      {bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankName}
-                        </option>
-                      ))}
+                      {activeBankAccounts.length === 0 ? (
+                        <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                      ) : (
+                        activeBankAccounts.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.bankName}
+                          </option>
+                        ))
+                      )}
                     </select>
                   )}
                 </div>
@@ -1875,11 +1902,15 @@ ${clinicalBody}
                   onChange={(e) => setInstallmentBankId(e.target.value)}
                   className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
                 >
-                  {bankAccounts.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.bankName}
-                    </option>
-                  ))}
+                  {activeBankAccounts.length === 0 ? (
+                    <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                  ) : (
+                    activeBankAccounts.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.bankName}
+                      </option>
+                    ))
+                  )}
                 </select>
               )}
             </div>

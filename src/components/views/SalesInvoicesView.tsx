@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import {
   FileText,
   Plus,
@@ -209,6 +209,11 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
   const [invoiceToDelete, setInvoiceToDelete] = useState<InvoiceRecord | null>(null);
 
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
+  );
+
   // Sales Return Modal States (فواتير المردود للمبيعات)
   const [showSalesReturnModal, setShowSalesReturnModal] = useState(false);
   const [returnOrigInvoiceId, setReturnOrigInvoiceId] = useState('');
@@ -216,7 +221,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [returnCurrency, setReturnCurrency] = useState<CurrencyCode>('YER');
   const [returnChannelType, setReturnChannelType] = useState<'صندوق_نقدي' | 'حساب_مصرفي'>('صندوق_نقدي');
   const [returnTillId, setReturnTillId] = useState('');
-  const [returnBankId, setReturnBankId] = useState(bankAccounts[0]?.id || '');
+  const [returnBankId, setReturnBankId] = useState(activeBankAccounts[0]?.id || '');
   const [returnBankRef, setReturnBankRef] = useState('');
   const [returnReason, setReturnReason] = useState('');
   const [showReturnPinGateModal, setShowReturnPinGateModal] = useState(false);
@@ -231,7 +236,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
     setReturnCurrency('YER');
     setReturnChannelType('صندوق_نقدي');
     setReturnTillId(availableBranchTills[0]?.id || cashTills[0]?.id || '');
-    setReturnBankId(bankAccounts[0]?.id || '');
+    setReturnBankId(activeBankAccounts[0]?.id || '');
     setReturnBankRef('');
     setReturnReason('');
     if (isAdmin) {
@@ -272,7 +277,7 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [installmentPayAmount, setInstallmentPayAmount] = useState<number>(0);
   const [installmentPayChannel, setInstallmentPayChannel] = useState<'صندوق_كاش' | 'حساب_مصرفي'>('صندوق_كاش');
   const [installmentTillId, setInstallmentTillId] = useState(cashTills[0]?.id || '');
-  const [installmentBankId, setInstallmentBankId] = useState(bankAccounts[0]?.id || '');
+  const [installmentBankId, setInstallmentBankId] = useState(activeBankAccounts[0]?.id || '');
   const [installmentNotes, setInstallmentNotes] = useState('');
 
   // Multi-Currency State for Standard Optical Invoices
@@ -392,7 +397,20 @@ export const SalesInvoicesView: React.FC<SalesInvoicesViewProps> = ({
   const [paymentChannelType, setPaymentChannelType] = useState<PaymentChannelType>('صندوق_نقدي');
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [previewInvoiceNumber, setPreviewInvoiceNumber] = useState(() => `INV-2026-${Math.floor(100 + Math.random() * 900)}`);
-  const [selectedBankAccountId, setSelectedBankAccountId] = useState(bankAccounts[0]?.id || '');
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState(activeBankAccounts[0]?.id || '');
+
+  useEffect(() => {
+    const firstActiveBankId = activeBankAccounts[0]?.id || '';
+    if (!activeBankAccounts.some((b) => b.id === selectedBankAccountId)) {
+      if (selectedBankAccountId !== firstActiveBankId) setSelectedBankAccountId(firstActiveBankId);
+    }
+    if (!activeBankAccounts.some((b) => b.id === returnBankId)) {
+      if (returnBankId !== firstActiveBankId) setReturnBankId(firstActiveBankId);
+    }
+    if (!activeBankAccounts.some((b) => b.id === installmentBankId)) {
+      if (installmentBankId !== firstActiveBankId) setInstallmentBankId(firstActiveBankId);
+    }
+  }, [activeBankAccounts, selectedBankAccountId, returnBankId, installmentBankId]);
   const [bankReferenceNumber, setBankReferenceNumber] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'نقداً' | 'كريمي/حوالة' | 'شبكة نقاط بيع'>('نقداً');
   const [notes, setNotes] = useState('');
@@ -1723,7 +1741,11 @@ ${itemsText}
                                     ? (availableBranchTills[0]?.id || '')
                                     : (inv.cashTillId || availableBranchTills[0]?.id || cashTills[0]?.id || '')
                                 );
-                                setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
+                                setInstallmentBankId(
+                                  inv.bankAccountId && activeBankAccounts.some((b) => b.id === inv.bankAccountId)
+                                    ? inv.bankAccountId
+                                    : (activeBankAccounts[0]?.id || '')
+                                );
                               }}
                               className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 text-emerald-300 text-[11px] font-bold cursor-pointer"
                             >
@@ -2090,7 +2112,11 @@ ${itemsText}
                             ? (availableBranchTills[0]?.id || '')
                             : (inv.cashTillId || availableBranchTills[0]?.id || cashTills[0]?.id || '')
                         );
-                        setInstallmentBankId(inv.bankAccountId || bankAccounts[0]?.id || '');
+                        setInstallmentBankId(
+                          inv.bankAccountId && activeBankAccounts.some((b) => b.id === inv.bankAccountId)
+                            ? inv.bankAccountId
+                            : (activeBankAccounts[0]?.id || '')
+                        );
                       }}
                       className="min-h-[38px] px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white border border-emerald-400/40 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-md shadow-emerald-950"
                       title="توصيل قسط وتسجيل سند قبض رسمي يذكر رقم الفاتورة الأصلية"
@@ -3257,24 +3283,28 @@ ${itemsText}
                       onChange={(e) => setSelectedBankAccountId(e.target.value)}
                       className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs cursor-pointer font-bold"
                     >
-                      {bankAccounts.map((b) => {
-                        const splitCount = b.currencyBalances
-                          ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
-                          : 0;
-                        const cTag =
-                          splitCount > 1
-                            ? '💱 متعدد العملات'
-                            : b.currency === 'SAR'
-                            ? '🇸🇦 ر.س'
-                            : b.currency === 'USD'
-                            ? '🇺🇸 $'
-                            : '🇾🇪 ر.ي';
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
-                          </option>
-                        );
-                      })}
+                      {activeBankAccounts.length === 0 ? (
+                        <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                      ) : (
+                        activeBankAccounts.map((b) => {
+                          const splitCount = b.currencyBalances
+                            ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                            : 0;
+                          const cTag =
+                            splitCount > 1
+                              ? '💱 متعدد العملات'
+                              : b.currency === 'SAR'
+                              ? '🇸🇦 ر.س'
+                              : b.currency === 'USD'
+                              ? '🇺🇸 $'
+                              : '🇾🇪 ر.ي';
+                          return (
+                            <option key={b.id} value={b.id}>
+                              {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                            </option>
+                          );
+                        })
+                      )}
                     </select>
                   </div>
 
@@ -3600,24 +3630,28 @@ ${itemsText}
                   onChange={(e) => setInstallmentBankId(e.target.value)}
                   className="w-full min-h-[46px] bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs font-bold cursor-pointer"
                 >
-                  {bankAccounts.map((b) => {
-                    const splitCount = b.currencyBalances
-                      ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
-                      : 0;
-                    const cTag =
-                      splitCount > 1
-                        ? '💱 متعدد العملات'
-                        : b.currency === 'SAR'
-                        ? '🇸🇦 ر.س'
-                        : b.currency === 'USD'
-                        ? '🇺🇸 $'
-                        : '🇾🇪 ر.ي';
-                    return (
-                      <option key={b.id} value={b.id}>
-                        {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
-                      </option>
-                    );
-                  })}
+                  {activeBankAccounts.length === 0 ? (
+                    <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                  ) : (
+                    activeBankAccounts.map((b) => {
+                      const splitCount = b.currencyBalances
+                        ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                        : 0;
+                      const cTag =
+                        splitCount > 1
+                          ? '💱 متعدد العملات'
+                          : b.currency === 'SAR'
+                          ? '🇸🇦 ر.س'
+                          : b.currency === 'USD'
+                          ? '🇺🇸 $'
+                          : '🇾🇪 ر.ي';
+                      return (
+                        <option key={b.id} value={b.id}>
+                          {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                        </option>
+                      );
+                    })
+                  )}
                 </select>
               )}
             </div>
@@ -3706,7 +3740,7 @@ ${itemsText}
               ? Math.round(returnAmount || 0)
               : Math.round((returnAmount || 0) * retRate);
           const selectedRetTill = availableBranchTills.find((t) => t.id === returnTillId) || availableBranchTills[0] || cashTills[0];
-          const selectedRetBank = bankAccounts.find((b) => b.id === returnBankId) || bankAccounts[0];
+          const selectedRetBank = activeBankAccounts.find((b) => b.id === returnBankId) || activeBankAccounts[0];
 
           const handleSubmitReturn = (e: React.FormEvent) => {
             e.preventDefault();
@@ -3889,24 +3923,28 @@ ${itemsText}
                       onChange={(e) => setReturnBankId(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold"
                     >
-                      {bankAccounts.map((b) => {
-                        const splitCount = b.currencyBalances
-                          ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
-                          : 0;
-                        const cTag =
-                          splitCount > 1
-                            ? '💱 متعدد العملات'
-                            : b.currency === 'SAR'
-                            ? '🇸🇦 ر.س'
-                            : b.currency === 'USD'
-                            ? '🇺🇸 $'
-                            : '🇾🇪 ر.ي';
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
-                          </option>
-                        );
-                      })}
+                      {activeBankAccounts.length === 0 ? (
+                        <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                      ) : (
+                        activeBankAccounts.map((b) => {
+                          const splitCount = b.currencyBalances
+                            ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                            : 0;
+                          const cTag =
+                            splitCount > 1
+                              ? '💱 متعدد العملات'
+                              : b.currency === 'SAR'
+                              ? '🇸🇦 ر.س'
+                              : b.currency === 'USD'
+                              ? '🇺🇸 $'
+                              : '🇾🇪 ر.ي';
+                          return (
+                            <option key={b.id} value={b.id}>
+                              {isAdmin ? `${b.bankName} (${cTag})` : b.bankName}
+                            </option>
+                          );
+                        })
+                      )}
                     </select>
                     <input
                       type="text"

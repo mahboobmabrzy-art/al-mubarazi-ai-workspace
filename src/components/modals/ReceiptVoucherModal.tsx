@@ -136,9 +136,14 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
   const [selectedBranchId, setSelectedBranchId] = useState(
     isCashierRestricted ? effectiveLockedBranchId : (branches[0]?.id || '')
   );
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
+  );
+
   const [channelType, setChannelType] = useState<'till' | 'bank'>(initialChannelType || 'till');
   const [selectedTillId, setSelectedTillId] = useState(allowedCashTills[0]?.id || cashTills[0]?.id || '');
-  const [selectedBankId, setSelectedBankId] = useState(bankAccounts[0]?.id || '');
+  const [selectedBankId, setSelectedBankId] = useState(activeBankAccounts[0]?.id || '');
   const [linkedSupplierId, setLinkedSupplierId] = useState('');
   const [linkedStaffId, setLinkedStaffId] = useState('');
   const [postToExpenses, setPostToExpenses] = useState<boolean>(true);
@@ -168,7 +173,12 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     setReceivedBy(`أمين الصندوق - ${center.shortName || center.name}`);
   }, [isSalesRole, isCashierRestricted, effectiveLockedBranchId, branches, cashTills, isOpen, initialVoucherType, initialChannelType, center.shortName, center.name]);
 
-  // Merge core bank/cash disbursement classifications + Settings expense categories (without duplicates)
+  React.useEffect(() => {
+    const firstActiveBankId = activeBankAccounts[0]?.id || '';
+    if (!activeBankAccounts.some((b) => b.id === selectedBankId) && selectedBankId !== firstActiveBankId) {
+      setSelectedBankId(firstActiveBankId);
+    }
+  }, [activeBankAccounts, selectedBankId]);
   const settingsExpenseCategoryNames = useMemo(() => {
     const coreSet = new Set(CORE_PAYMENT_DISBURSEMENT_ITEMS);
     return expenseCategories.filter((c) => !coreSet.has(c.name));
@@ -224,7 +234,7 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
     const till =
       allowedCashTills.find((t) => t.id === selectedTillId) ||
       resolveBranchCashTill(branch?.id || targetBranchId, branches, cashTills);
-    const bank = bankAccounts.find((b) => b.id === selectedBankId);
+    const bank = activeBankAccounts.find((b) => b.id === selectedBankId) || activeBankAccounts[0];
     const destination =
       channelType === 'till'
         ? (till?.name || (branch?.name ? `صندوق ${branch.name}` : 'صندوق الفرع'))
@@ -615,24 +625,28 @@ export const ReceiptVoucherModal: React.FC<ReceiptVoucherModalProps> = ({
                     onChange={(e) => setSelectedBankId(e.target.value)}
                     className="w-full bg-slate-950 border border-purple-500/40 rounded-xl p-2.5 text-xs text-white font-bold"
                   >
-                    {bankAccounts.map((b) => {
-                      const splitCount = b.currencyBalances
-                        ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
-                        : 0;
-                      const cTag =
-                        splitCount > 1
-                          ? '💱 متعدد العملات'
-                          : b.currency === 'SAR'
-                          ? '🇸🇦 ر.س'
-                          : b.currency === 'USD'
-                          ? '🇺🇸 $'
-                          : '🇾🇪 ر.ي';
-                      return (
-                        <option key={b.id} value={b.id}>
-                          {isSalesRole ? b.bankName : `${b.bankName} (${cTag})`}
-                        </option>
-                      );
-                    })}
+                    {activeBankAccounts.length === 0 ? (
+                      <option value="">لا توجد حسابات مصرفية مفعّلة حالياً</option>
+                    ) : (
+                      activeBankAccounts.map((b) => {
+                        const splitCount = b.currencyBalances
+                          ? Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length
+                          : 0;
+                        const cTag =
+                          splitCount > 1
+                            ? '💱 متعدد العملات'
+                            : b.currency === 'SAR'
+                            ? '🇸🇦 ر.س'
+                            : b.currency === 'USD'
+                            ? '🇺🇸 $'
+                            : '🇾🇪 ر.ي';
+                        return (
+                          <option key={b.id} value={b.id}>
+                            {isSalesRole ? b.bankName : `${b.bankName} (${cTag})`}
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
                 )}
               </div>

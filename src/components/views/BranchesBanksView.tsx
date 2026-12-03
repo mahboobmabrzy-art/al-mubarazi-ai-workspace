@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Wallet,
@@ -31,6 +31,7 @@ import {
   BranchItem,
   CashTillItem,
   BankAccountItem,
+  BankEntityType,
   BankDepositConfirmation,
   CustomerGroupItem,
   ExpenseCategoryItem,
@@ -38,9 +39,15 @@ import {
   CenterInfo,
   CurrencyCode,
   CurrencyConfig,
+  OpticalCatalogSettings,
   DocumentArchiveRecord
 } from '../../types';
 import { DEFAULT_BANK_DIRECTORY } from '../../data/mockData';
+import {
+  getBankEntityTypeBadge,
+  inferBankEntityType,
+  resolveActiveBankDirectoryNames
+} from '../../utils/bankDirectoryUtils';
 
 interface BranchesBanksViewProps {
   branches: BranchItem[];
@@ -60,6 +67,7 @@ interface BranchesBanksViewProps {
   onDeleteCashTill?: (id: string) => void;
   onAddBankAccount: (a: BankAccountItem) => void;
   onUpdateBankAccount: (a: BankAccountItem) => void;
+  onToggleBankAccountActive?: (id: string) => void;
   onDeleteBankAccount?: (id: string) => void;
   onConfirmDeposit: (id: string) => void;
   onAddBankDeposit: (dep: BankDepositConfirmation) => void;
@@ -76,7 +84,10 @@ interface BranchesBanksViewProps {
   onNavigateToSettings?: () => void;
   onOpenBankPaymentVoucher?: () => void;
   bankDirectory?: string[];
-  onAddBankDirectoryName?: (name: string) => void;
+  opticalCatalog?: OpticalCatalogSettings;
+  onAddBankDirectoryName?: (name: string, entityType?: BankEntityType) => void;
+  onSaveBankDirectoryEntry?: (params: { previousName?: string; name: string; entityType: BankEntityType }) => void;
+  onToggleBankDirectoryHidden?: (name: string) => void;
 }
 
 export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
@@ -101,7 +112,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   onDeleteCashTill,
   onAddBankAccount,
   onUpdateBankAccount,
+  onToggleBankAccountActive,
   bankDirectory = DEFAULT_BANK_DIRECTORY,
+  opticalCatalog,
   onAddBankDirectoryName,
   onDeleteBankAccount,
   onConfirmDeposit,
@@ -154,8 +167,16 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
   const [bankToDelete, setBankToDelete] = useState<BankAccountItem | null>(null);
 
   // Deposit Confirmation Modal
+  const activeDepositBanks = bankAccounts.filter((b) => b.active !== false);
   const [showAddDepositModal, setShowAddDepositModal] = useState(false);
-  const [depositBankId, setDepositBankId] = useState(bankAccounts[0]?.id || '');
+  const [depositBankId, setDepositBankId] = useState(activeDepositBanks[0]?.id || '');
+
+  useEffect(() => {
+    const firstActiveId = activeDepositBanks[0]?.id || '';
+    if (!activeDepositBanks.some((b) => b.id === depositBankId) && depositBankId !== firstActiveId) {
+      setDepositBankId(firstActiveId);
+    }
+  }, [activeDepositBanks, depositBankId]);
   const [depositRef, setDepositRef] = useState('');
   const [depositAmount, setDepositAmount] = useState<number>(0);
   const [depositorName, setDepositorName] = useState('');
@@ -184,6 +205,8 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   // Bank Form Fields (Multi-currency)
   const [bankName, setBankName] = useState('');
+  const [bankEntityType, setBankEntityType] = useState<BankEntityType>('بنك');
+  const [bankFilter, setBankFilter] = useState<'all' | 'active' | 'hidden'>('all');
   const [showCustomBankInput, setShowCustomBankInput] = useState(false);
   const [customBankNameDraft, setCustomBankNameDraft] = useState('');
   const [bankBranchId, setBankBranchId] = useState<string>('');
@@ -198,10 +221,11 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
   const mergedBankDirectory = Array.from(
     new Set([
-      ...DEFAULT_BANK_DIRECTORY,
-      ...(bankDirectory || []),
-      ...bankAccounts.map((b) => (b.bankName || '').trim()).filter(Boolean)
+      ...resolveActiveBankDirectoryNames(opticalCatalog, bankAccounts),
+      ...(bankDirectory || []).map((n) => String(n || '').trim()).filter(Boolean)
     ])
+  ).filter(
+    (name) => !(opticalCatalog?.hiddenBankDirectoryNames || []).some((h) => h.trim() === name)
   );
 
   // Filter for deposits screen
@@ -380,13 +404,14 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     e.preventDefault();
     const resolvedName = (showCustomBankInput ? customBankNameDraft : bankName).trim();
     if (!resolvedName || !editingBank) return;
-    onAddBankDirectoryName?.(resolvedName);
+    onAddBankDirectoryName?.(resolvedName, bankEntityType);
     const payload = buildCurrencyPayload(bankUseSplit, bankCurrency, bankBalance, bankBalYER, bankBalSAR, bankBalUSD);
     const selectedBr = bankBranchId ? branches.find((b) => b.id === bankBranchId) : undefined;
 
     const updated: BankAccountItem = {
       ...editingBank,
       bankName: resolvedName,
+      entityType: bankEntityType,
       accountNumber: bankAccNum.trim() || editingBank.accountNumber,
       accountHolder: bankHolder.trim() || center.name,
       branchId: selectedBr ? selectedBr.id : undefined,
@@ -404,7 +429,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
     e.preventDefault();
     if (!depositorName.trim() || depositAmount <= 0) return;
 
-    const b = bankAccounts.find((acc) => acc.id === depositBankId) || bankAccounts[0];
+    const b = activeDepositBanks.find((acc) => acc.id === depositBankId) || activeDepositBanks[0];
     const resolvedRef = depositRef.trim() || `REF-${Math.floor(100000 + Math.random() * 900000)}`;
     const newDep: BankDepositConfirmation = {
       id: `dep-${Date.now()}`,
@@ -800,112 +825,199 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
 
       {/* 3. Banks & Wallets Section */}
       {activeTab === 'banks' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-          {bankAccounts.map((b) => {
-            const curCode = b.currency || 'YER';
-            const curMeta = getCurrencyMeta(curCode);
-            const nativeBal = b.currentBalanceInCurrency ?? b.currentBalanceYER;
-            return (
-            <div
-              key={b.id}
-              className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                      <Landmark className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-white text-sm">{b.bankName}</h4>
-                      <span className="text-[11px] text-slate-400 font-mono">رقم الحساب: {b.accountNumber}</span>
-                    </div>
-                  </div>
-                  <Badge variant="sky">
-                    {b.currencyBalances && Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length > 1
-                      ? '💱 متعدد العملات'
-                      : `${curMeta.symbol} (${curCode})`}
-                  </Badge>
-                </div>
-
-                <div className="text-[10px]">
-                  <span
-                    className={`px-2 py-0.5 rounded-lg border font-bold ${
-                      b.branchId
-                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                        : 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
-                    }`}
-                  >
-                    {b.branchId
-                      ? `🏢 فرع: ${branches.find((br) => br.id === b.branchId)?.name || b.branchName || 'محدد'}`
-                      : '🌐 معمّم على جميع الفروع (أرصدة مستقلة)'}
-                  </span>
-                </div>
-
-                <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between font-mono tabular-nums">
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 block font-sans">صاحب الحساب:</span>
-                    <span className="text-xs text-slate-200 font-sans font-semibold">{b.accountHolder}</span>
-                  </div>
-                  <div className="text-left">
-                    <span className="text-[10px] text-slate-400 block font-sans">الرصيد المتوفر:</span>
-                    {currentUserRole === 'admin' ? (
-                      <>
-                        <span className="text-base font-black text-sky-400 block">
-                          {curCode !== 'YER'
-                            ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
-                            : `${b.currentBalanceYER.toLocaleString()} ر.ي`}
-                        </span>
-                        {curCode !== 'YER' && (
-                          <span className="text-[10px] text-slate-400">
-                            ≈ {b.currentBalanceYER.toLocaleString()} ر.ي
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-xs font-bold text-slate-500">🔒 مخفي عن الفروع</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {currentUserRole === 'admin' && (
-                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-1.5">
-                  <button
-                    onClick={() => {
-                      setEditingBank(b);
-                      setBankName(b.bankName);
-                      setShowCustomBankInput(false);
-                      setCustomBankNameDraft('');
-                      setBankBranchId(b.branchId || '');
-                      setBankAccNum(b.accountNumber);
-                      setBankHolder(b.accountHolder);
-                      const c = b.currency || 'YER';
-                      setBankCurrency(c);
-                      setBankBalance(b.currentBalanceInCurrency ?? (c === 'YER' ? b.currentBalanceYER : Math.round(b.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
-                      const hasSplit = Boolean(b.currencyBalances && Object.keys(b.currencyBalances).length > 1);
-                      setBankUseSplit(hasSplit);
-                      setBankBalYER(b.currencyBalances?.YER ?? (c === 'YER' ? b.currentBalanceYER : 0));
-                      setBankBalSAR(b.currencyBalances?.SAR ?? 0);
-                      setBankBalUSD(b.currencyBalances?.USD ?? 0);
-                    }}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
-                    title="تعديل بيانات الحساب المصرفي"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => setBankToDelete(b)}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
-                    title="حذف الحساب المصرفي من القوائم"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
+        <div className="space-y-3.5">
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 flex-wrap font-bold">
+              <button
+                type="button"
+                onClick={() => setBankFilter('all')}
+                className={`px-3 py-1.5 rounded-xl cursor-pointer ${
+                  bankFilter === 'all' ? 'bg-sky-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white'
+                }`}
+              >
+                الكل ({bankAccounts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBankFilter('active')}
+                className={`px-3 py-1.5 rounded-xl cursor-pointer ${
+                  bankFilter === 'active' ? 'bg-emerald-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white'
+                }`}
+              >
+                ✅ المفعّلة بالقوائم ({bankAccounts.filter((b) => b.active !== false).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBankFilter('hidden')}
+                className={`px-3 py-1.5 rounded-xl cursor-pointer ${
+                  bankFilter === 'hidden' ? 'bg-amber-600 text-white' : 'bg-slate-950 text-slate-400 hover:text-white'
+                }`}
+              >
+                🙈 المخفية ({bankAccounts.filter((b) => b.active === false).length})
+              </button>
             </div>
-            );
-          })}
+
+            {currentUserRole === 'admin' && onNavigateToSettings && (
+              <button
+                type="button"
+                onClick={onNavigateToSettings}
+                className="py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>⚙️</span>
+                <span>تعديل وتقليص دليل البنوك من الإعدادات</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+            {bankAccounts
+              .filter((b) => {
+                if (bankFilter === 'active') return b.active !== false;
+                if (bankFilter === 'hidden') return b.active === false;
+                return true;
+              })
+              .map((b) => {
+                const curCode = b.currency || 'YER';
+                const curMeta = getCurrencyMeta(curCode);
+                const nativeBal = b.currentBalanceInCurrency ?? b.currentBalanceYER;
+                const isAccountActive = b.active !== false;
+                const resolvedType = b.entityType || inferBankEntityType(b.bankName, opticalCatalog?.bankEntityTypes, b.id);
+                const typeBadge = getBankEntityTypeBadge(resolvedType);
+                return (
+                <div
+                  key={b.id}
+                  className={`bg-slate-900/90 border rounded-2xl p-4 shadow-md space-y-3 text-right flex flex-col justify-between ${
+                    isAccountActive ? 'border-slate-800' : 'border-amber-500/35 opacity-80'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                          <Landmark className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-white text-sm">{b.bankName}</h4>
+                          <span className="text-[11px] text-slate-400 font-mono">رقم الحساب: {b.accountNumber}</span>
+                        </div>
+                      </div>
+                      <Badge variant="sky">
+                        {b.currencyBalances && Object.values(b.currencyBalances).filter((v) => (v || 0) > 0).length > 1
+                          ? '💱 متعدد العملات'
+                          : `${curMeta.symbol} (${curCode})`}
+                      </Badge>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`px-2 py-0.5 rounded-lg border font-bold ${
+                          b.branchId
+                            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                            : 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30'
+                        }`}
+                      >
+                        {b.branchId
+                          ? `🏢 فرع: ${branches.find((br) => br.id === b.branchId)?.name || b.branchName || 'محدد'}`
+                          : '🌐 معمّم على جميع الفروع (أرصدة مستقلة)'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg border font-bold ${typeBadge.badgeClass}`}>
+                        {typeBadge.icon} {typeBadge.label}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-lg border font-bold ${
+                          isAccountActive
+                            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                        }`}
+                      >
+                        {isAccountActive ? '✅ مفعّل بالقوائم' : '🙈 مخفي من القوائم'}
+                      </span>
+                    </div>
+
+                    <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800/60 flex items-center justify-between font-mono tabular-nums">
+                      <div className="text-right">
+                        <span className="text-[10px] text-slate-400 block font-sans">صاحب الحساب:</span>
+                        <span className="text-xs text-slate-200 font-sans font-semibold">{b.accountHolder}</span>
+                      </div>
+                      <div className="text-left">
+                        <span className="text-[10px] text-slate-400 block font-sans">الرصيد المتوفر:</span>
+                        {currentUserRole === 'admin' ? (
+                          <>
+                            <span className="text-base font-black text-sky-400 block">
+                              {curCode !== 'YER'
+                                ? `${nativeBal.toLocaleString()} ${curMeta.symbol}`
+                                : `${b.currentBalanceYER.toLocaleString()} ر.ي`}
+                            </span>
+                            {curCode !== 'YER' && (
+                              <span className="text-[10px] text-slate-400">
+                                ≈ {b.currentBalanceYER.toLocaleString()} ر.ي
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-xs font-bold text-slate-500">🔒 مخفي عن الفروع</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {currentUserRole === 'admin' && (
+                    <div className="pt-2 border-t border-slate-800/80 flex items-center justify-end gap-1.5">
+                      {onToggleBankAccountActive && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleBankAccountActive(b.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            isAccountActive
+                              ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/35'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/35'
+                          }`}
+                          title={
+                            isAccountActive
+                              ? 'إخفاء من القوائم المنسدلة دون حذف البيانات السابقة'
+                              : 'إعادة تفعيل الحساب في القوائم المنسدلة'
+                          }
+                        >
+                          {isAccountActive ? '🙈 إخفاء' : '👁️ تفعيل'}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          setEditingBank(b);
+                          setBankName(b.bankName);
+                          setBankEntityType(resolvedType);
+                          setShowCustomBankInput(false);
+                          setCustomBankNameDraft('');
+                          setBankBranchId(b.branchId || '');
+                          setBankAccNum(b.accountNumber);
+                          setBankHolder(b.accountHolder);
+                          const c = b.currency || 'YER';
+                          setBankCurrency(c);
+                          setBankBalance(b.currentBalanceInCurrency ?? (c === 'YER' ? b.currentBalanceYER : Math.round(b.currentBalanceYER / getCurrencyMeta(c).rateToYER)));
+                          const hasSplit = Boolean(b.currencyBalances && Object.keys(b.currencyBalances).length > 1);
+                          setBankUseSplit(hasSplit);
+                          setBankBalYER(b.currencyBalances?.YER ?? (c === 'YER' ? b.currentBalanceYER : 0));
+                          setBankBalSAR(b.currencyBalances?.SAR ?? 0);
+                          setBankBalUSD(b.currencyBalances?.USD ?? 0);
+                        }}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 transition cursor-pointer"
+                        title="تعديل بيانات الحساب المصرفي"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setBankToDelete(b)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-slate-400 hover:text-rose-400 transition cursor-pointer"
+                        title="حذف الحساب المصرفي من القوائم"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                );
+              })}
+          </div>
         </div>
       )}
 
@@ -1561,11 +1673,17 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 } else {
                   setShowCustomBankInput(false);
                   setBankName(e.target.value);
+                  setBankEntityType(inferBankEntityType(e.target.value, opticalCatalog?.bankEntityTypes));
                 }
               }}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             >
-              {mergedBankDirectory.map((bLabel) => (
+              {Array.from(
+                new Set([
+                  ...mergedBankDirectory,
+                  ...(editingBank?.bankName ? [editingBank.bankName] : [])
+                ])
+              ).map((bLabel) => (
                 <option key={bLabel} value={bLabel}>
                   {bLabel}
                 </option>
@@ -1586,7 +1704,7 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                   onClick={() => {
                     const clean = customBankNameDraft.trim();
                     if (!clean) return;
-                    onAddBankDirectoryName?.(clean);
+                    onAddBankDirectoryName?.(clean, bankEntityType);
                     setBankName(clean);
                     setShowCustomBankInput(false);
                     setCustomBankNameDraft('');
@@ -1598,6 +1716,32 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
                 </button>
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="block text-slate-300 mb-1">تصنيف / نوع الجهة:</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'بنك' as const, icon: '🏦', label: 'بنك / مصرف' },
+                  { id: 'صراف' as const, icon: '💱', label: 'صراف' },
+                  { id: 'محفظة' as const, icon: '📱', label: 'محفظة' }
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBankEntityType(opt.id)}
+                  className={`py-2 px-2 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                    bankEntityType === opt.id
+                      ? 'bg-sky-600/25 border-sky-400 text-sky-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {opt.icon} {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -1763,7 +1907,9 @@ export const BranchesBanksView: React.FC<BranchesBanksViewProps> = ({
               onChange={(e) => setDepositBankId(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white"
             >
-              {bankAccounts.map((b) => {
+              {bankAccounts
+                .filter((b) => b.active !== false)
+                .map((b) => {
                 const cCode = b.currency || 'YER';
                 const cSym = getCurrencyMeta(cCode).symbol;
                 return (

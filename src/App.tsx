@@ -100,6 +100,11 @@ import { hasValidAccessToken, googleSignIn } from './services/googleSheetsServic
 import { filterRecordsForActiveShift } from './utils/shiftFilter';
 import { DEFAULT_BANK_DIRECTORY, DEFAULT_SUPPLIER_CATEGORIES } from './data/mockData';
 import {
+  enrichBankAccountsWithCatalog,
+  inferBankEntityType,
+  resolveActiveBankDirectoryNames
+} from './utils/bankDirectoryUtils';
+import {
   resolveEffectiveBranchId,
   resolveBranchCashTill,
   resolveBranchTills,
@@ -148,6 +153,7 @@ import {
   BranchItem,
   CashTillItem,
   BankAccountItem,
+  BankEntityType,
   CustomerGroupItem,
   CustomerItem,
   SupplierItem,
@@ -738,11 +744,26 @@ export default function App() {
     () => (isAdmin ? auditAlerts : resolveBranchAlerts(effectiveSalesBranchId, branches, auditAlerts, true)),
     [isAdmin, effectiveSalesBranchId, branches, auditAlerts]
   );
+  const enrichedBankAccounts = useMemo(
+    () => enrichBankAccountsWithCatalog(bankAccounts, opticalCatalog),
+    [bankAccounts, opticalCatalog]
+  );
+
+  const activeBankAccountsForDropdowns = useMemo(
+    () => enrichedBankAccounts.filter((b) => b.active !== false),
+    [enrichedBankAccounts]
+  );
+
+  const activeBankDirectoryNames = useMemo(
+    () => resolveActiveBankDirectoryNames(opticalCatalog, enrichedBankAccounts),
+    [opticalCatalog, enrichedBankAccounts]
+  );
+
   const scopedBankAccountsForUI = useMemo(
     () =>
       isAdmin
-        ? bankAccounts
-        : bankAccounts
+        ? activeBankAccountsForDropdowns
+        : activeBankAccountsForDropdowns
             .filter(
               (b) =>
                 !b.branchId ||
@@ -758,7 +779,7 @@ export default function App() {
               currencyBalances: undefined,
               branchBalances: undefined
             })),
-    [isAdmin, bankAccounts, effectiveSalesBranchId, branches]
+    [isAdmin, activeBankAccountsForDropdowns, effectiveSalesBranchId, branches]
   );
 
   const handleShiftClosed = (closedAtIso: string) => {
@@ -885,16 +906,41 @@ export default function App() {
         }
         if (ws.opticalCatalog) {
           setOpticalCatalog((prev) => {
+            const hiddenNames = Array.from(
+              new Set([
+                ...(ws.opticalCatalog?.hiddenBankDirectoryNames || []),
+                ...(prev.hiddenBankDirectoryNames || [])
+              ].map((n) => String(n || '').trim()).filter(Boolean))
+            );
+            const hiddenSet = new Set(hiddenNames);
+            const archivedIds = Array.from(
+              new Set(
+                Array.isArray(ws.opticalCatalog?.archivedBankAccountIds)
+                  ? ws.opticalCatalog.archivedBankAccountIds
+                  : prev.archivedBankAccountIds || []
+              )
+            );
+            const mergedEntityTypes = {
+              ...(prev.bankEntityTypes || {}),
+              ...(ws.opticalCatalog?.bankEntityTypes || {})
+            };
+            const wsDir = ws.opticalCatalog?.bankDirectory;
+            const baseDir =
+              Array.isArray(wsDir) && wsDir.length > 0
+                ? wsDir
+                : Array.isArray(prev.bankDirectory) && prev.bankDirectory.length > 0
+                ? prev.bankDirectory
+                : DEFAULT_BANK_DIRECTORY;
+
             const nextCatalog: OpticalCatalogSettings = {
               ...prev,
               ...ws.opticalCatalog,
               bankDirectory: Array.from(
-                new Set([
-                  ...(ws.opticalCatalog?.bankDirectory || []),
-                  ...(prev.bankDirectory || []),
-                  ...DEFAULT_BANK_DIRECTORY
-                ])
-              ),
+                new Set(baseDir.map((n) => String(n || '').trim()).filter(Boolean))
+              ).filter((n) => !hiddenSet.has(n)),
+              hiddenBankDirectoryNames: hiddenNames,
+              bankEntityTypes: mergedEntityTypes,
+              archivedBankAccountIds: archivedIds,
               supplierCategories: Array.from(
                 new Set([
                   ...(ws.opticalCatalog?.supplierCategories || []),
@@ -2772,16 +2818,40 @@ export default function App() {
   };
 
   // Bank Accounts Handlers
+  const persistOpticalCatalogChanges = (nextCatalog: OpticalCatalogSettings) => {
+    setOpticalCatalog(nextCatalog);
+    storageService.saveOpticalCatalog(nextCatalog);
+    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
+  };
+
   const handleAddBankAccount = (newAcc: BankAccountItem) => {
     if (!isAdmin) {
       showToast('🔒 غير مصرح: إضافة المصارف مقصور على المدير / المحاسب من الإعدادات', 'error');
       return;
     }
-    const updated = [...bankAccounts, newAcc];
+    const entityType = newAcc.entityType || inferBankEntityType(newAcc.bankName, opticalCatalog.bankEntityTypes, newAcc.id);
+    const cleanAcc: BankAccountItem = { ...newAcc, entityType, active: newAcc.active !== false };
+    const updated = [...bankAccounts, cleanAcc];
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
-    syncTypedDoc('bankAccounts', newAcc).catch(() => {});
-    showToast(`تمت إضافة الحساب المصرفي (${newAcc.bankName}) بنجاح`, 'success');
+    syncTypedDoc('bankAccounts', cleanAcc).catch(() => {});
+
+    const cleanName = cleanAcc.bankName.trim();
+    const nextHidden = (opticalCatalog.hiddenBankDirectoryNames || []).filter((n) => n.trim() !== cleanName);
+    const currentDir = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
+    const nextDir = currentDir.some((b) => b.trim() === cleanName) ? currentDir : [...currentDir, cleanName];
+    const nextCatalog: OpticalCatalogSettings = {
+      ...opticalCatalog,
+      bankDirectory: nextDir,
+      hiddenBankDirectoryNames: nextHidden,
+      bankEntityTypes: {
+        ...(opticalCatalog.bankEntityTypes || {}),
+        [cleanAcc.id]: entityType,
+        [cleanName]: entityType
+      }
+    };
+    persistOpticalCatalogChanges(nextCatalog);
+    showToast(`تمت إضافة الحساب المصرفي (${cleanAcc.bankName}) بنجاح`, 'success');
   };
 
   const handleUpdateBankAccount = (updatedAcc: BankAccountItem) => {
@@ -2789,11 +2859,73 @@ export default function App() {
       showToast('عذراً، تعديل الحسابات المصرفية متاح للمدير العام فقط', 'error');
       return;
     }
-    const updated = bankAccounts.map((a) => (a.id === updatedAcc.id ? updatedAcc : a));
+    const entityType =
+      updatedAcc.entityType || inferBankEntityType(updatedAcc.bankName, opticalCatalog.bankEntityTypes, updatedAcc.id);
+    const isActive = updatedAcc.active !== false;
+    const cleanAcc: BankAccountItem = { ...updatedAcc, entityType, active: isActive };
+    const updated = bankAccounts.map((a) => (a.id === cleanAcc.id ? cleanAcc : a));
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
-    syncTypedDoc('bankAccounts', updatedAcc).catch(() => {});
-    showToast(`تم تحديث بيانات الحساب المصرفي (${updatedAcc.bankName}) بنجاح`, 'success');
+    syncTypedDoc('bankAccounts', cleanAcc).catch(() => {});
+
+    const cleanName = cleanAcc.bankName.trim();
+    const prevArchived = opticalCatalog.archivedBankAccountIds || [];
+    const nextArchived = isActive
+      ? prevArchived.filter((id) => id !== cleanAcc.id)
+      : Array.from(new Set([...prevArchived, cleanAcc.id]));
+    const nextHidden = isActive
+      ? (opticalCatalog.hiddenBankDirectoryNames || []).filter((n) => n.trim() !== cleanName)
+      : opticalCatalog.hiddenBankDirectoryNames || [];
+    const currentDir = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
+    const nextDir =
+      isActive && cleanName && !currentDir.some((b) => b.trim() === cleanName)
+        ? [...currentDir, cleanName]
+        : currentDir;
+
+    persistOpticalCatalogChanges({
+      ...opticalCatalog,
+      bankDirectory: nextDir,
+      hiddenBankDirectoryNames: nextHidden,
+      archivedBankAccountIds: nextArchived,
+      bankEntityTypes: {
+        ...(opticalCatalog.bankEntityTypes || {}),
+        [cleanAcc.id]: entityType,
+        [cleanName]: entityType
+      }
+    });
+    showToast(`تم تحديث بيانات الحساب المصرفي (${cleanAcc.bankName}) بنجاح`, 'success');
+  };
+
+  const handleToggleBankAccountActive = (id: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تفعيل أو إخفاء البنوك والمصارف متاح للمدير العام فقط', 'error');
+      return;
+    }
+    const target = enrichedBankAccounts.find((b) => b.id === id);
+    if (!target) return;
+    const nextActive = target.active === false;
+    const prevArchived = opticalCatalog.archivedBankAccountIds || [];
+    const nextArchived = nextActive
+      ? prevArchived.filter((itemId) => itemId !== id)
+      : Array.from(new Set([...prevArchived, id]));
+
+    const updatedAccounts = bankAccounts.map((acc) =>
+      acc.id === id ? { ...acc, active: nextActive } : acc
+    );
+    setBankAccounts(updatedAccounts);
+    storageService.saveBankAccounts(updatedAccounts);
+
+    persistOpticalCatalogChanges({
+      ...opticalCatalog,
+      archivedBankAccountIds: nextArchived
+    });
+
+    showToast(
+      nextActive
+        ? `👁️ تم تفعيل وإظهار (${target.bankName}) في جميع القوائم المنسدلة`
+        : `🙈 تم إخفاء (${target.bankName}) من القوائم المنسدلة مع بقاء كافة الفواتير والحركات والأرصدة السابقة آمنة`,
+      'success'
+    );
   };
 
   const handleDeleteBankAccount = (id: string) => {
@@ -3020,22 +3152,162 @@ export default function App() {
     showToast('تم تحديث قوائم الأصناف والأنواع والألوان في كافة شاشات المبيعات فوراً', 'success');
   };
 
-  const handleAddBankDirectoryName = (rawName: string) => {
+  const handleAddBankDirectoryName = (rawName: string, entityType?: BankEntityType) => {
     if (!assertActiveSessionForWrite()) return;
     const cleanName = rawName.trim();
     if (!cleanName) return;
+    const resolvedType = entityType || inferBankEntityType(cleanName, opticalCatalog.bankEntityTypes);
     const currentList = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
-    if (currentList.some((b) => b.trim() === cleanName)) {
-      return;
-    }
+    const nextHidden = (opticalCatalog.hiddenBankDirectoryNames || []).filter((n) => n.trim() !== cleanName);
+    const nextList = currentList.some((b) => b.trim() === cleanName) ? currentList : [...currentList, cleanName];
     const nextCatalog: OpticalCatalogSettings = {
       ...opticalCatalog,
-      bankDirectory: [...currentList, cleanName]
+      bankDirectory: nextList,
+      hiddenBankDirectoryNames: nextHidden,
+      bankEntityTypes: {
+        ...(opticalCatalog.bankEntityTypes || {}),
+        [cleanName]: resolvedType
+      }
     };
-    setOpticalCatalog(nextCatalog);
-    storageService.saveOpticalCatalog(nextCatalog);
-    syncWorkspaceSettingsToFirestore(centerInfo, activeCurrency, currencies, nextCatalog, printerSettings).catch(() => {});
-    showToast(`تمت إضافة (${cleanName}) إلى دليل البنوك والمصارف المعمّم على كافة الفروع`, 'success');
+    persistOpticalCatalogChanges(nextCatalog);
+    showToast(`تمت إضافة وتفعيل (${cleanName}) في دليل البنوك والمصارف المعمّم`, 'success');
+  };
+
+  const handleSaveBankDirectoryEntry = (params: {
+    previousName?: string;
+    name: string;
+    entityType: BankEntityType;
+  }) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، تعديل دليل البنوك والمصارف متاح للمالك والإدارة فقط', 'error');
+      return;
+    }
+    const cleanName = params.name.trim();
+    const prevName = params.previousName?.trim();
+    if (!cleanName) {
+      showToast('يرجى إدخال اسم البنك أو الصراف أو المحفظة', 'error');
+      return;
+    }
+
+    const currentList = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
+    let nextDir = [...currentList];
+    let nextHidden = [...(opticalCatalog.hiddenBankDirectoryNames || [])];
+    const nextEntityTypes: Record<string, BankEntityType> = {
+      ...(opticalCatalog.bankEntityTypes || {}),
+      [cleanName]: params.entityType
+    };
+
+    if (prevName && prevName !== cleanName) {
+      const idx = nextDir.findIndex((n) => n.trim() === prevName);
+      if (idx >= 0) {
+        nextDir[idx] = cleanName;
+      } else if (!nextDir.some((n) => n.trim() === cleanName)) {
+        nextDir.push(cleanName);
+      }
+      nextDir = Array.from(new Set(nextDir.map((n) => n.trim()).filter(Boolean)));
+      nextHidden = nextHidden.filter((n) => n.trim() !== cleanName);
+      if (DEFAULT_BANK_DIRECTORY.some((d) => d.trim() === prevName) && !nextHidden.includes(prevName)) {
+        nextHidden.push(prevName);
+      }
+
+      // Safely update linked bankAccounts' display name without touching historical invoices/receipts/expenses/deposits
+      const matchingAccounts = bankAccounts.filter((acc) => acc.bankName.trim() === prevName);
+      if (matchingAccounts.length > 0) {
+        const nextAccounts = bankAccounts.map((acc) =>
+          acc.bankName.trim() === prevName
+            ? { ...acc, bankName: cleanName, entityType: params.entityType }
+            : acc
+        );
+        setBankAccounts(nextAccounts);
+        storageService.saveBankAccounts(nextAccounts);
+        matchingAccounts.forEach((acc) => {
+          const updatedAcc = { ...acc, bankName: cleanName, entityType: params.entityType };
+          nextEntityTypes[acc.id] = params.entityType;
+          syncTypedDoc('bankAccounts', updatedAcc).catch(() => {});
+        });
+      }
+    } else {
+      if (!nextDir.some((n) => n.trim() === cleanName) && !nextHidden.includes(cleanName)) {
+        nextDir.push(cleanName);
+      }
+      bankAccounts.forEach((acc) => {
+        if (acc.bankName.trim() === cleanName) {
+          nextEntityTypes[acc.id] = params.entityType;
+        }
+      });
+    }
+
+    persistOpticalCatalogChanges({
+      ...opticalCatalog,
+      bankDirectory: nextDir,
+      hiddenBankDirectoryNames: nextHidden,
+      bankEntityTypes: nextEntityTypes
+    });
+    showToast(
+      prevName && prevName !== cleanName
+        ? `✅ تم تعديل الاسم إلى (${cleanName}) وتحديث نوعه (${params.entityType}) مع حفظ كافة السجلات السابقة`
+        : `✅ تم حفظ (${cleanName}) (${params.entityType}) في الدليل المعتمد`,
+      'success'
+    );
+  };
+
+  const handleToggleBankDirectoryHidden = (rawName: string) => {
+    if (currentUserRole !== 'admin') {
+      showToast('عذراً، إخفاء أو تفعيل البنوك متاح للمالك والإدارة فقط', 'error');
+      return;
+    }
+    const cleanName = rawName.trim();
+    if (!cleanName) return;
+    const currentHidden = opticalCatalog.hiddenBankDirectoryNames || [];
+    const isCurrentlyHidden = currentHidden.some((n) => n.trim() === cleanName);
+    const currentDir = opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY;
+
+    const nextHidden = isCurrentlyHidden
+      ? currentHidden.filter((n) => n.trim() !== cleanName)
+      : Array.from(new Set([...currentHidden, cleanName]));
+
+    const nextDir = isCurrentlyHidden
+      ? Array.from(new Set([...currentDir, cleanName]))
+      : currentDir.filter((n) => n.trim() !== cleanName);
+
+    persistOpticalCatalogChanges({
+      ...opticalCatalog,
+      bankDirectory: nextDir,
+      hiddenBankDirectoryNames: nextHidden
+    });
+
+    showToast(
+      isCurrentlyHidden
+        ? `👁️ تم إعادة تفعيل (${cleanName}) في قائمة البنوك والمحافظ`
+        : `🙈 تم إخفاء (${cleanName}) من القائمة المنسدلة دون المساس بأي بيانات سابقة`,
+      'success'
+    );
+  };
+
+  const handleHideUnusedBankDirectoryEntries = () => {
+    if (currentUserRole !== 'admin') return;
+    const activeNames = new Set(
+      activeBankAccountsForDropdowns.map((b) => String(b.bankName || '').trim()).filter(Boolean)
+    );
+    const allKnown = Array.from(
+      new Set([
+        ...DEFAULT_BANK_DIRECTORY.map((n) => n.trim()),
+        ...(opticalCatalog.bankDirectory || []).map((n) => n.trim()),
+        ...(opticalCatalog.hiddenBankDirectoryNames || []).map((n) => n.trim())
+      ].filter(Boolean))
+    );
+    const toHide = allKnown.filter((name) => !activeNames.has(name));
+    const toKeep = allKnown.filter((name) => activeNames.has(name));
+
+    persistOpticalCatalogChanges({
+      ...opticalCatalog,
+      bankDirectory: toKeep,
+      hiddenBankDirectoryNames: toHide
+    });
+    showToast(
+      `✂️ تم تقليص الدليل المنسدل ليقتصر على (${toKeep.length}) جهة مستخدمة حالياً وإخفاء (${toHide.length}) جهة غير مستخدمة بأمان`,
+      'success'
+    );
   };
 
   const handleAddSupplierCategory = (rawCategory: string) => {
@@ -3916,7 +4188,7 @@ export default function App() {
                   exams={exams}
                   tickets={tickets}
                   cashTills={cashTills}
-                  bankAccounts={bankAccounts}
+                  bankAccounts={enrichedBankAccounts}
                   branches={branches}
                   customerGroups={customerGroups}
                   staff={staff}
@@ -3969,7 +4241,7 @@ export default function App() {
                   products={products}
                   branches={branches}
                   cashTills={cashTills}
-                  bankAccounts={bankAccounts}
+                  bankAccounts={activeBankAccountsForDropdowns}
                   customerGroups={customerGroups}
                   selectedBranchId={selectedBranchId}
                   center={centerInfo}
@@ -4032,7 +4304,7 @@ export default function App() {
                   onAddExpenseCategory={handleAddExpenseCategory}
                   branches={scopedBranchesForUI}
                   cashTills={scopedTillsForUI}
-                  bankAccounts={isAdmin ? bankAccounts : []}
+                  bankAccounts={isAdmin ? activeBankAccountsForDropdowns : []}
                   selectedBranchId={effectiveActiveBranchId}
                   center={centerInfo}
                   currentUserRole={effectiveUserRole}
@@ -4052,7 +4324,7 @@ export default function App() {
                 <BranchesBanksView
                   branches={branches}
                   cashTills={cashTills}
-                  bankAccounts={bankAccounts}
+                  bankAccounts={enrichedBankAccounts}
                   bankDeposits={bankDeposits}
                   customerGroups={customerGroups}
                   expenseCategories={expenseCategories}
@@ -4067,6 +4339,7 @@ export default function App() {
                   onDeleteCashTill={handleDeleteCashTill}
                   onAddBankAccount={handleAddBankAccount}
                   onUpdateBankAccount={handleUpdateBankAccount}
+                  onToggleBankAccountActive={handleToggleBankAccountActive}
                   onDeleteBankAccount={handleDeleteBankAccount}
                   onConfirmDeposit={handleConfirmDeposit}
                   onAddBankDeposit={handleAddBankDeposit}
@@ -4087,8 +4360,11 @@ export default function App() {
                     setShowReceiptModal(true);
                   }}
                   onArchiveDocument={handleAddDocumentArchive}
-                  bankDirectory={opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY}
+                  bankDirectory={activeBankDirectoryNames}
+                  opticalCatalog={opticalCatalog}
                   onAddBankDirectoryName={handleAddBankDirectoryName}
+                  onSaveBankDirectoryEntry={handleSaveBankDirectoryEntry}
+                  onToggleBankDirectoryHidden={handleToggleBankDirectoryHidden}
                 />
               )}
 
@@ -4128,7 +4404,7 @@ export default function App() {
                   onShowToast={showToast}
                   branches={branches}
                   cashTills={cashTills}
-                  bankAccounts={bankAccounts}
+                  bankAccounts={enrichedBankAccounts}
                   bankDeposits={bankDeposits}
                   expenseCategories={expenseCategories}
                   currencies={currencies}
@@ -4141,6 +4417,7 @@ export default function App() {
                   onDeleteCashTill={handleDeleteCashTill}
                   onAddBankAccount={handleAddBankAccount}
                   onUpdateBankAccount={handleUpdateBankAccount}
+                  onToggleBankAccountActive={handleToggleBankAccountActive}
                   onDeleteBankAccount={handleDeleteBankAccount}
                   onAddExpenseCategory={handleAddExpenseCategory}
                   onUpdateExpenseCategory={handleUpdateExpenseCategory}
@@ -4160,8 +4437,11 @@ export default function App() {
                   onDeleteCustomerGroup={handleDeleteCustomerGroup}
                   opticalCatalog={opticalCatalog}
                   onUpdateOpticalCatalog={handleUpdateOpticalCatalog}
-                  bankDirectory={opticalCatalog.bankDirectory || DEFAULT_BANK_DIRECTORY}
+                  bankDirectory={activeBankDirectoryNames}
                   onAddBankDirectoryName={handleAddBankDirectoryName}
+                  onSaveBankDirectoryEntry={handleSaveBankDirectoryEntry}
+                  onToggleBankDirectoryHidden={handleToggleBankDirectoryHidden}
+                  onHideUnusedBankDirectory={handleHideUnusedBankDirectoryEntries}
                   supplierCategories={opticalCatalog.supplierCategories || DEFAULT_SUPPLIER_CATEGORIES}
                   onAddSupplierCategory={handleAddSupplierCategory}
                   invoices={invoices}
@@ -4547,7 +4827,7 @@ export default function App() {
             bankDeposits={bankDeposits}
             eodReports={storageService.getEndOfDayReports()}
             cashTills={cashTills}
-            bankAccounts={bankAccounts}
+            bankAccounts={enrichedBankAccounts}
             alertsSummary={{
               totalAlerts: totalActiveAlertsCount,
               overdueDebts: overdueDebtCount,

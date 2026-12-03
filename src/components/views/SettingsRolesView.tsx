@@ -22,6 +22,7 @@ import {
   BranchItem,
   CashTillItem,
   BankAccountItem,
+  BankEntityType,
   BankDepositConfirmation,
   ExpenseCategoryItem,
   StaffMember,
@@ -46,6 +47,12 @@ import {
   DEFAULT_BANK_DIRECTORY,
   DEFAULT_SUPPLIER_CATEGORIES
 } from '../../data/mockData';
+import {
+  getBankEntityTypeBadge,
+  inferBankEntityType,
+  resolveActiveBankDirectoryNames,
+  resolveManagedBankDirectoryEntries
+} from '../../utils/bankDirectoryUtils';
 import { securityService } from '../../services/securityService';
 import {
   SalesPermissionsModal,
@@ -91,6 +98,7 @@ interface SettingsRolesViewProps {
   onDeleteCashTill?: (id: string) => void;
   onAddBankAccount?: (a: BankAccountItem) => void;
   onUpdateBankAccount?: (a: BankAccountItem) => void;
+  onToggleBankAccountActive?: (id: string) => void;
   onDeleteBankAccount?: (id: string) => void;
   onAddExpenseCategory?: (c: ExpenseCategoryItem) => void;
   onUpdateExpenseCategory?: (c: ExpenseCategoryItem) => void;
@@ -115,7 +123,10 @@ interface SettingsRolesViewProps {
   opticalCatalog?: OpticalCatalogSettings;
   onUpdateOpticalCatalog?: (c: OpticalCatalogSettings) => void;
   bankDirectory?: string[];
-  onAddBankDirectoryName?: (name: string) => void;
+  onAddBankDirectoryName?: (name: string, entityType?: BankEntityType) => void;
+  onSaveBankDirectoryEntry?: (params: { previousName?: string; name: string; entityType: BankEntityType }) => void;
+  onToggleBankDirectoryHidden?: (name: string) => void;
+  onHideUnusedBankDirectory?: () => void;
   supplierCategories?: string[];
   onAddSupplierCategory?: (category: string) => void;
   invoices?: InvoiceRecord[];
@@ -168,6 +179,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onDeleteCashTill,
   onAddBankAccount,
   onUpdateBankAccount,
+  onToggleBankAccountActive,
   onDeleteBankAccount,
   onAddExpenseCategory,
   onUpdateExpenseCategory,
@@ -189,6 +201,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   onUpdateOpticalCatalog,
   bankDirectory = DEFAULT_BANK_DIRECTORY,
   onAddBankDirectoryName,
+  onSaveBankDirectoryEntry,
+  onToggleBankDirectoryHidden,
+  onHideUnusedBankDirectory,
   supplierCategories = DEFAULT_SUPPLIER_CATEGORIES,
   onAddSupplierCategory,
   invoices = [],
@@ -221,11 +236,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
   const mergedBankDirectory = Array.from(
     new Set([
-      ...DEFAULT_BANK_DIRECTORY,
-      ...(bankDirectory || []),
-      ...bankAccounts.map((b) => (b.bankName || '').trim()).filter(Boolean)
+      ...resolveActiveBankDirectoryNames(opticalCatalog, bankAccounts),
+      ...(bankDirectory || []).map((n) => String(n || '').trim()).filter(Boolean)
     ])
+  ).filter(
+    (name) => !(opticalCatalog.hiddenBankDirectoryNames || []).some((h) => h.trim() === name)
   );
+  const managedBankDirectoryEntries = resolveManagedBankDirectoryEntries(opticalCatalog, bankAccounts);
   const mergedSupplierCategories = Array.from(
     new Set([
       ...DEFAULT_SUPPLIER_CATEGORIES,
@@ -466,6 +483,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [showBankModal, setShowBankModal] = useState(false);
   const [editingBank, setEditingBank] = useState<BankAccountItem | null>(null);
   const [bankName, setBankName] = useState('بنك الكريمي للتمويل الأصغر الإسلامي');
+  const [bankEntityType, setBankEntityType] = useState<BankEntityType>('بنك');
   const [showCustomBankInput, setShowCustomBankInput] = useState(false);
   const [customBankNameDraft, setCustomBankNameDraft] = useState('');
   const [bankAccNumber, setBankAccNumber] = useState('');
@@ -478,6 +496,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [bankBalYER, setBankBalYER] = useState<number>(0);
   const [bankBalSAR, setBankBalSAR] = useState<number>(0);
   const [bankBalUSD, setBankBalUSD] = useState<number>(0);
+  const [bankAccountsFilter, setBankAccountsFilter] = useState<'all' | 'active' | 'hidden'>('all');
+  const [dirFilter, setDirFilter] = useState<'all' | 'active' | 'hidden' | BankEntityType>('all');
+  const [newDirName, setNewDirName] = useState('');
+  const [newDirType, setNewDirType] = useState<BankEntityType>('بنك');
+  const [editingDirName, setEditingDirName] = useState<string | null>(null);
+  const [editingDirDraft, setEditingDirDraft] = useState('');
+  const [editingDirType, setEditingDirType] = useState<BankEntityType>('بنك');
 
   // Staff Modal State
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -1069,7 +1094,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       onShowToast('يرجى إدخال رقم الحساب أو المحفظة', 'error');
       return;
     }
-    onAddBankDirectoryName?.(resolvedBankName);
+    onAddBankDirectoryName?.(resolvedBankName, bankEntityType);
 
     const payload = buildCurrencyPayload(
       bankUseMultiSplit,
@@ -1090,6 +1115,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       const updatedBank: BankAccountItem = {
         ...editingBank,
         bankName: resolvedBankName,
+        entityType: bankEntityType,
         accountNumber: bankAccNumber.trim(),
         accountHolder: bankHolder.trim() || center.name,
         branchId: resolvedBranchId,
@@ -1101,11 +1127,13 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
       setShowCustomBankInput(false);
       setCustomBankNameDraft('');
       setShowBankModal(false);
-      onShowToast(`تم حفظ وتحديث الحساب: ${updatedBank.bankName} وتعميم الاسم في القائمة بنجاح ✅`, 'success');
+      onShowToast(`تم حفظ وتحديث الحساب: ${updatedBank.bankName} (${bankEntityType}) بنجاح ✅`, 'success');
     } else if (onAddBankAccount) {
       const newBank: BankAccountItem = {
         id: `bank-${Date.now()}`,
         bankName: resolvedBankName,
+        entityType: bankEntityType,
+        active: true,
         accountNumber: bankAccNumber.trim(),
         accountHolder: bankHolder.trim() || center.name,
         branchId: resolvedBranchId,
@@ -2176,7 +2204,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         const filteredTills = branchFilteredTills.filter((t) =>
           matchesCurrencyFilter(t.currency, t.currencyBalances)
         );
-        const filteredBanks = bankAccounts.filter((b) => {
+        const branchScopedBanks = bankAccounts.filter((b) => {
           const matchesBranch =
             selectedSettingsBranchId === 'all' ||
             !b.branchId ||
@@ -2184,6 +2212,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
             b.branchId === selectedSettingsBranchId ||
             !branches.some((br) => br.id === b.branchId);
           return matchesBranch && matchesCurrencyFilter(b.currency, b.currencyBalances);
+        });
+        const filteredBanks = branchScopedBanks.filter((b) => {
+          const isAccActive = b.active !== false;
+          if (bankAccountsFilter === 'active') return isAccActive;
+          if (bankAccountsFilter === 'hidden') return !isAccActive;
+          return true;
         });
 
         const sumByCurrency = (
@@ -2443,33 +2477,67 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingBank(null);
-                  setBankName(mergedBankDirectory[0] || 'بنك الكريمي للتمويل الأصغر الإسلامي');
-                  setShowCustomBankInput(false);
-                  setCustomBankNameDraft('');
-                  setBankAccNumber('');
-                  setBankHolder(center.name);
-                  const defaultBr =
-                    selectedSettingsBranchId !== 'all'
-                      ? branches.find((b) => b.id === selectedSettingsBranchId)
-                      : undefined;
-                  setBankBranchId(defaultBr ? defaultBr.id : '');
-                  setBankBranch(defaultBr ? defaultBr.name : 'معمّم على جميع الفروع');
-                  setBankCurrency(currencyFilter === 'all' ? 'YER' : currencyFilter);
-                  setBankBalance(0);
-                  setBankUseMultiSplit(true);
-                  setBankBalYER(0);
-                  setBankBalSAR(0);
-                  setBankBalUSD(0);
-                  setShowBankModal(true);
-                }}
-                className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
-              >
-                <span>➕ حساب / صراف / محفظة</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setBankAccountsFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      bankAccountsFilter === 'all' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    الكل ({branchScopedBanks.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBankAccountsFilter('active')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      bankAccountsFilter === 'active' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    ✅ المفعّلة ({branchScopedBanks.filter((b) => b.active !== false).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBankAccountsFilter('hidden')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      bankAccountsFilter === 'hidden' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    🙈 المخفية ({branchScopedBanks.filter((b) => b.active === false).length})
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBank(null);
+                    const firstActiveDir = mergedBankDirectory[0] || 'بنك الكريمي للتمويل الأصغر الإسلامي';
+                    setBankName(firstActiveDir);
+                    setBankEntityType(inferBankEntityType(firstActiveDir, opticalCatalog.bankEntityTypes));
+                    setShowCustomBankInput(false);
+                    setCustomBankNameDraft('');
+                    setBankAccNumber('');
+                    setBankHolder(center.name);
+                    const defaultBr =
+                      selectedSettingsBranchId !== 'all'
+                        ? branches.find((b) => b.id === selectedSettingsBranchId)
+                        : undefined;
+                    setBankBranchId(defaultBr ? defaultBr.id : '');
+                    setBankBranch(defaultBr ? defaultBr.name : 'معمّم على جميع الفروع');
+                    setBankCurrency(currencyFilter === 'all' ? 'YER' : currencyFilter);
+                    setBankBalance(0);
+                    setBankUseMultiSplit(true);
+                    setBankBalYER(0);
+                    setBankBalSAR(0);
+                    setBankBalUSD(0);
+                    setShowBankModal(true);
+                  }}
+                  className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs shadow-md transition cursor-pointer"
+                >
+                  <span>➕ حساب / صراف / محفظة</span>
+                </button>
+              </div>
             </div>
 
             {selectedSettingsBranchId === 'all' && (
@@ -2487,6 +2555,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 const splitEntries = acc.currencyBalances
                   ? (Object.entries(acc.currencyBalances) as [CurrencyCode, number][]).filter(([, v]) => (v || 0) > 0)
                   : [];
+                const isAccountActive = acc.active !== false;
+                const resolvedType = acc.entityType || inferBankEntityType(acc.bankName, opticalCatalog.bankEntityTypes, acc.id);
+                const typeBadge = getBankEntityTypeBadge(resolvedType);
 
                 // Independent per-branch movements for this bank/wallet (never mixed across branches)
                 const branchMovementMap: Record<
@@ -2545,7 +2616,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 return (
                 <div
                   key={acc.id}
-                  className="p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-sky-500/40 transition space-y-2.5"
+                  className={`p-4 rounded-2xl bg-slate-950 border transition space-y-2.5 ${
+                    isAccountActive
+                      ? 'border-slate-800 hover:border-sky-500/40'
+                      : 'border-amber-500/35 opacity-80'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -2557,7 +2632,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                     <span
                       className={`px-2 py-0.5 rounded-lg border font-bold ${
                         scopedBranchName
@@ -2566,6 +2641,18 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       }`}
                     >
                       {scopedBranchName ? `🏢 فرع: ${scopedBranchName}` : '🌐 معمّم على جميع الفروع (أرصدة مستقلة)'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-lg border font-bold ${typeBadge.badgeClass}`}>
+                      {typeBadge.icon} {typeBadge.label}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-lg border font-bold ${
+                        isAccountActive
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                      }`}
+                    >
+                      {isAccountActive ? '✅ مفعّل بالقوائم' : '🙈 مخفي من القوائم'}
                     </span>
                   </div>
 
@@ -2607,14 +2694,33 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                  <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-400 pt-1 gap-2">
                     <span className="truncate">{acc.accountHolder}</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
+                      {onToggleBankAccountActive && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleBankAccountActive(acc.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                            isAccountActive
+                              ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/35'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/35'
+                          }`}
+                          title={
+                            isAccountActive
+                              ? 'إخفاء من القوائم المنسدلة دون حذف أي حركات أو أرصدة سابقة'
+                              : 'إعادة تفعيل وظهور هذا الحساب في القوائم المنسدلة'
+                          }
+                        >
+                          {isAccountActive ? '🙈 إخفاء' : '👁️ تفعيل'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           setEditingBank(acc);
                           setBankName(acc.bankName);
+                          setBankEntityType(resolvedType);
                           setShowCustomBankInput(false);
                           setCustomBankNameDraft('');
                           setBankAccNumber(acc.accountNumber);
@@ -2643,7 +2749,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                             setDeleteTarget({
                               title: 'تأكيد حذف الحساب البنكي',
                               itemName: `${acc.bankName} (${acc.accountNumber})`,
-                              warningText: 'سيتم إزالة هذا الحساب المصرفي أو المحفظة من النظام. هل أنت متأكد؟',
+                              warningText: 'تنبيه: يمكنك استخدام زر (🙈 إخفاء) لإخفاء الحساب من القوائم مع إبقاء كافة الفواتير والحركات والأرصدة السابقة محفوظة. هل تريد الحذف النهائي؟',
                               onConfirm: () => {
                                 onDeleteBankAccount(acc.id);
                               }
@@ -2660,6 +2766,219 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Bank / Exchange / Wallet Reference Directory Manager (تقليص وتعديل وإخفاء القوائم المنسدلة دون حذف البيانات السابقة) */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div className="flex items-start gap-2">
+                <span className="text-lg">📋</span>
+                <div>
+                  <h3 className="font-bold text-white text-base">
+                    إدارة وتقليص دليل البنوك والمصارف والمحافظ ({managedBankDirectoryEntries.filter((e) => !e.hidden).length} مفعّل من {managedBankDirectoryEntries.length})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    عدّل اسم أو نوع أي بنك/صراف/محفظة أو أخفِ الجهات غير المستخدمة لتقليص القوائم المنسدلة فوراً دون المساس بأي فواتير أو حركات سابقة
+                  </p>
+                </div>
+              </div>
+
+              {onHideUnusedBankDirectory && (
+                <button
+                  type="button"
+                  onClick={onHideUnusedBankDirectory}
+                  className="py-2 px-3.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 font-bold text-xs cursor-pointer shrink-0 transition"
+                >
+                  ✂️ تقليص: إخفاء غير المرتبطة بحساب
+                </button>
+              )}
+            </div>
+
+            {/* Filter Pills + Quick Add Form */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                {(
+                  [
+                    { id: 'all', label: `الكل (${managedBankDirectoryEntries.length})` },
+                    { id: 'active', label: `✅ المفعّلة (${managedBankDirectoryEntries.filter((e) => !e.hidden).length})` },
+                    { id: 'hidden', label: `🙈 المخفية (${managedBankDirectoryEntries.filter((e) => e.hidden).length})` },
+                    { id: 'بنك', label: '🏦 بنوك' },
+                    { id: 'صراف', label: '💱 صرافين' },
+                    { id: 'محفظة', label: '📱 محافظ' }
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDirFilter(tab.id)}
+                    className={`px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                      dirFilter === tab.id
+                        ? 'bg-sky-600 text-white border-sky-500'
+                        : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <input
+                  type="text"
+                  value={newDirName}
+                  onChange={(e) => setNewDirName(e.target.value)}
+                  placeholder="إضافة بنك / صراف / محفظة جديدة..."
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs min-w-[200px] flex-1"
+                />
+                <select
+                  value={newDirType}
+                  onChange={(e) => setNewDirType(e.target.value as BankEntityType)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-white text-xs font-bold"
+                >
+                  <option value="بنك">🏦 بنك</option>
+                  <option value="صراف">💱 صراف</option>
+                  <option value="محفظة">📱 محفظة</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = newDirName.trim();
+                    if (!clean) {
+                      onShowToast('اكتب اسم الجهة أولاً', 'error');
+                      return;
+                    }
+                    onSaveBankDirectoryEntry?.({ name: clean, entityType: newDirType });
+                    setNewDirName('');
+                  }}
+                  className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs cursor-pointer shrink-0"
+                >
+                  ➕ إضافة وتفعيل
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {managedBankDirectoryEntries
+                .filter((entry) => {
+                  if (dirFilter === 'active') return !entry.hidden;
+                  if (dirFilter === 'hidden') return entry.hidden;
+                  if (dirFilter === 'بنك' || dirFilter === 'صراف' || dirFilter === 'محفظة') {
+                    return entry.entityType === dirFilter;
+                  }
+                  return true;
+                })
+                .map((entry) => {
+                  const badge = getBankEntityTypeBadge(entry.entityType);
+                  const isEditingThis = editingDirName === entry.name;
+                  return (
+                    <div
+                      key={entry.name}
+                      className={`p-3 rounded-2xl border flex flex-col gap-2 text-xs transition ${
+                        entry.hidden
+                          ? 'bg-slate-950/60 border-amber-500/25 opacity-80'
+                          : 'bg-slate-950 border-slate-800'
+                      }`}
+                    >
+                      {isEditingThis ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={editingDirDraft}
+                            onChange={(e) => setEditingDirDraft(e.target.value)}
+                            className="flex-1 min-w-[160px] bg-slate-900 border border-sky-500 rounded-xl px-2.5 py-1.5 text-white text-xs"
+                          />
+                          <select
+                            value={editingDirType}
+                            onChange={(e) => setEditingDirType(e.target.value as BankEntityType)}
+                            className="bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-white text-xs font-bold"
+                          >
+                            <option value="بنك">🏦 بنك</option>
+                            <option value="صراف">💱 صراف</option>
+                            <option value="محفظة">📱 محفظة</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const clean = editingDirDraft.trim();
+                              if (!clean) {
+                                onShowToast('لا يمكن ترك الاسم فارغاً', 'error');
+                                return;
+                              }
+                              onSaveBankDirectoryEntry?.({
+                                previousName: entry.name,
+                                name: clean,
+                                entityType: editingDirType
+                              });
+                              setEditingDirName(null);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                          >
+                            ✓ حفظ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDirName(null)}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-300 font-bold cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="font-bold text-white truncate">{entry.name}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                              <span className={`px-2 py-0.5 rounded-lg border font-bold ${badge.badgeClass}`}>
+                                {badge.icon} {badge.label}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-lg border font-bold ${
+                                  entry.hidden
+                                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                    : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                                }`}
+                              >
+                                {entry.hidden ? '🙈 مخفي من القوائم' : '✅ ظاهر بالقوائم'}
+                              </span>
+                              {entry.linkedAccountsCount > 0 && (
+                                <span className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-mono">
+                                  {entry.linkedAccountsCount} حساب مرتبط
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingDirName(entry.name);
+                                setEditingDirDraft(entry.name);
+                                setEditingDirType(entry.entityType);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold cursor-pointer"
+                              title="تعديل الاسم أو النوع"
+                            >
+                              ✏️ تعديل
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onToggleBankDirectoryHidden?.(entry.name)}
+                              className={`px-2.5 py-1.5 rounded-xl font-bold border cursor-pointer transition ${
+                                entry.hidden
+                                  ? 'bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border-emerald-500/40'
+                                  : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'
+                              }`}
+                            >
+                              {entry.hidden ? '👁️ تفعيل' : '🙈 إخفاء'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
         </div>
@@ -4776,11 +5095,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   } else {
                     setShowCustomBankInput(false);
                     setBankName(e.target.value);
+                    setBankEntityType(inferBankEntityType(e.target.value, opticalCatalog.bankEntityTypes));
                   }
                 }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
               >
-                {mergedBankDirectory.map((bLabel) => (
+                {Array.from(
+                  new Set([
+                    ...mergedBankDirectory,
+                    ...(editingBank?.bankName ? [editingBank.bankName] : [])
+                  ])
+                ).map((bLabel) => (
                   <option key={bLabel} value={bLabel}>
                     {bLabel}
                   </option>
@@ -4809,7 +5134,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           onShowToast('اكتب اسم البنك أو الصراف أولاً', 'error');
                           return;
                         }
-                        onAddBankDirectoryName?.(clean);
+                        onAddBankDirectoryName?.(clean, bankEntityType);
                         setBankName(clean);
                         setShowCustomBankInput(false);
                         setCustomBankNameDraft('');
@@ -4822,6 +5147,33 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">تصنيف / نوع الجهة:</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'بنك' as const, icon: '🏦', label: 'بنك / مصرف' },
+                    { id: 'صراف' as const, icon: '💱', label: 'شركة صرافة' },
+                    { id: 'محفظة' as const, icon: '📱', label: 'محفظة رقمية' }
+                  ]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBankEntityType(opt.id)}
+                    className={`min-h-[38px] px-2 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                      bankEntityType === opt.id
+                        ? 'bg-sky-600/25 border-sky-400 text-sky-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span>{opt.icon}</span>
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>

@@ -83,6 +83,8 @@ export interface CashTillItem {
   currencyBalances?: Partial<Record<CurrencyCode, number>>;
 }
 
+export type BankEntityType = 'بنك' | 'صراف' | 'محفظة';
+
 export interface BankAccountItem {
   id: string;
   bankName: string;
@@ -90,6 +92,8 @@ export interface BankAccountItem {
   accountHolder: string;
   branchId?: string;
   branchName?: string;
+  entityType?: BankEntityType;
+  active?: boolean;
   currentBalanceYER: number;
   currency?: CurrencyCode;
   openingBalanceInCurrency?: number;
@@ -306,6 +310,9 @@ export interface OpticalCatalogSettings {
   types: string[];
   colors: string[];
   bankDirectory?: string[];
+  hiddenBankDirectoryNames?: string[];
+  bankEntityTypes?: Record<string, BankEntityType>;
+  archivedBankAccountIds?: string[];
   supplierCategories?: string[];
 }
 

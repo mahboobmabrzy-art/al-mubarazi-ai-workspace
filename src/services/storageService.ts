@@ -716,17 +716,29 @@ export const storageService = {
 
   getOpticalCatalog(): OpticalCatalogSettings {
     const raw = safeGet<OpticalCatalogSettings>(STORAGE_KEYS.OPTICAL_CATALOG, DEFAULT_OPTICAL_CATALOG);
-    const existingBanks = this.getBankAccounts().map((b) => b.bankName).filter(Boolean);
+    const hiddenBanks = Array.from(
+      new Set((Array.isArray(raw.hiddenBankDirectoryNames) ? raw.hiddenBankDirectoryNames : []).map((n) => String(n || '').trim()).filter(Boolean))
+    );
+    const hiddenSet = new Set(hiddenBanks);
+    const archivedIds = Array.from(
+      new Set((Array.isArray(raw.archivedBankAccountIds) ? raw.archivedBankAccountIds : []).filter(Boolean))
+    );
+    const archivedSet = new Set(archivedIds);
+    const existingActiveBanks = this.getBankAccounts()
+      .filter((b) => !archivedSet.has(b.id) && b.active !== false)
+      .map((b) => String(b.bankName || '').trim())
+      .filter(Boolean);
     const existingSupCats = this.getSuppliers().map((s) => s.category).filter(Boolean);
+    const configuredBanks =
+      Array.isArray(raw.bankDirectory) && raw.bankDirectory.length > 0
+        ? raw.bankDirectory
+        : DEFAULT_BANK_DIRECTORY;
     const mergedBanks = Array.from(
       new Set([
-        ...(Array.isArray(raw.bankDirectory) && raw.bankDirectory.length > 0
-          ? raw.bankDirectory
-          : DEFAULT_BANK_DIRECTORY),
-        ...DEFAULT_BANK_DIRECTORY,
-        ...existingBanks
+        ...configuredBanks.map((n) => String(n || '').trim()).filter(Boolean),
+        ...existingActiveBanks
       ])
-    );
+    ).filter((name) => !hiddenSet.has(name));
     const mergedSupCats = Array.from(
       new Set([
         ...(Array.isArray(raw.supplierCategories) && raw.supplierCategories.length > 0
@@ -743,6 +755,9 @@ export const storageService = {
       types: Array.isArray(raw.types) && raw.types.length > 0 ? raw.types : DEFAULT_OPTICAL_CATALOG.types,
       colors: Array.isArray(raw.colors) && raw.colors.length > 0 ? raw.colors : DEFAULT_OPTICAL_CATALOG.colors,
       bankDirectory: mergedBanks,
+      hiddenBankDirectoryNames: hiddenBanks,
+      bankEntityTypes: raw.bankEntityTypes && typeof raw.bankEntityTypes === 'object' ? raw.bankEntityTypes : {},
+      archivedBankAccountIds: archivedIds,
       supplierCategories: mergedSupCats
     };
   },

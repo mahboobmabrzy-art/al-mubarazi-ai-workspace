@@ -84,10 +84,15 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
   const [openingBalanceYER, setOpeningBalanceYER] = useState<number>(50000);
   const [actualCountedCashYER, setActualCountedCashYER] = useState<number>(0);
   const [cashierNotes, setCashierNotes] = useState<string>('');
-  const [depositChannelType, setDepositChannelType] = useState<'bank_transfer' | 'cash_handover'>(
-    bankAccounts.length > 0 ? 'bank_transfer' : 'cash_handover'
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
   );
-  const [depositBankAccountId, setDepositBankAccountId] = useState<string>(bankAccounts[0]?.id || '');
+
+  const [depositChannelType, setDepositChannelType] = useState<'bank_transfer' | 'cash_handover'>(
+    activeBankAccounts.length > 0 ? 'bank_transfer' : 'cash_handover'
+  );
+  const [depositBankAccountId, setDepositBankAccountId] = useState<string>(activeBankAccounts[0]?.id || '');
   const [depositReferenceNumber, setDepositReferenceNumber] = useState<string>('');
   const [depositorName, setDepositorName] = useState<string>(currentSession.name || '');
   const [branchManagerName, setBranchManagerName] = useState<string>(currentSession.name || '');
@@ -146,14 +151,19 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     setIsDepositAmountManual(false);
     setRemittanceDate(todayStr);
     setDepositAttachmentUrl(null);
-    if (!depositBankAccountId && bankAccounts.length > 0) {
-      setDepositBankAccountId(bankAccounts[0].id);
+    if (activeBankAccounts.length > 0) {
+      if (!activeBankAccounts.some((b) => b.id === depositBankAccountId)) {
+        setDepositBankAccountId(activeBankAccounts[0].id);
+      }
+    } else if (depositBankAccountId) {
+      setDepositBankAccountId('');
+      setDepositChannelType('cash_handover');
     }
     if (isBranchRestricted) {
       setReportDate(todayStr);
       setSelectedBranchId(effectiveRestrictedBranchId);
     }
-  }, [isOpen, isBranchRestricted, effectiveRestrictedBranchId, currentSession.name, bankAccounts, depositBankAccountId, todayStr]);
+  }, [isOpen, isBranchRestricted, effectiveRestrictedBranchId, currentSession.name, activeBankAccounts, depositBankAccountId, todayStr]);
 
   useEffect(() => {
     if (isOpen) {
@@ -353,7 +363,7 @@ export const EndOfDayReportModal: React.FC<EndOfDayReportModalProps> = ({
     const effectiveRemittanceDate = isBranchRestricted ? todayStr : remittanceDate || reportDate || todayStr;
     const reportNum = `EOD-${effectiveRemittanceDate.replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
     const effectiveActualCash = actualCountedCashYER > 0 ? actualCountedCashYER : expectedDrawerCashYER;
-    const selectedBank = bankAccounts.find((b) => b.id === depositBankAccountId) || bankAccounts[0];
+    const selectedBank = activeBankAccounts.find((b) => b.id === depositBankAccountId) || activeBankAccounts[0];
     const resolvedDepositBankName =
       depositChannelType === 'cash_handover'
         ? 'صندوق الإدارة العامة (تسليم نقدي مباشر)'
@@ -969,7 +979,7 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                 />
               </div>
 
-              {depositChannelType === 'bank_transfer' && bankAccounts.length > 0 ? (
+              {depositChannelType === 'bank_transfer' && activeBankAccounts.length > 0 ? (
                 <div>
                   <label className="block text-[11px] text-slate-300 font-bold mb-1">
                     3. اسم البنك / المصرف *:
@@ -979,7 +989,7 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setDepositBankAccountId(nextId);
-                      const picked = bankAccounts.find((b) => b.id === nextId);
+                      const picked = activeBankAccounts.find((b) => b.id === nextId);
                       if (picked?.currency) {
                         setDepositCurrency(picked.currency);
                         setIsDepositAmountManual(false);
@@ -987,7 +997,7 @@ _تم الاعتماد والترحيل وإخلاء العهدة بنجاح_`;
                     }}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs font-bold focus:outline-none focus:border-emerald-500"
                   >
-                    {bankAccounts.map((b) => (
+                    {activeBankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
                         {isBranchRestricted
                           ? b.bankName

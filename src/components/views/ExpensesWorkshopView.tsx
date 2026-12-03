@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Wrench,
   DollarSign,
@@ -177,6 +177,10 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
 
   const activeExpBranchId = isBranchRestricted ? effectiveBranchId : (expBranchId || effectiveBranchId);
   const allowedExpTills = resolveBranchTills(activeExpBranchId, branches, cashTills, isBranchRestricted);
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((b) => b.active !== false),
+    [bankAccounts]
+  );
 
   useEffect(() => {
     if (isBranchRestricted && effectiveBranchId) {
@@ -185,8 +189,17 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
       if (branchTill) {
         setExpChannel(branchTill.name);
       }
+      return;
     }
-  }, [isBranchRestricted, effectiveBranchId, branches, cashTills]);
+    const validChannels = new Set([
+      ...allowedExpTills.map((t) => t.name),
+      ...activeBankAccounts.map((b) => b.bankName)
+    ]);
+    if (validChannels.size > 0 && !validChannels.has(expChannel)) {
+      const fallback = allowedExpTills[0]?.name || activeBankAccounts[0]?.bankName || '';
+      if (fallback) setExpChannel(fallback);
+    }
+  }, [isBranchRestricted, effectiveBranchId, branches, cashTills, allowedExpTills, activeBankAccounts, expChannel]);
 
   // Quick Expense Submit
   const handleQuickExpenseSubmit = (e: React.FormEvent) => {
@@ -1135,7 +1148,7 @@ export const ExpensesWorkshopView: React.FC<ExpensesWorkshopViewProps> = ({
                   </option>
                 ))}
                 {isAdmin &&
-                  bankAccounts.map((b) => (
+                  activeBankAccounts.map((b) => (
                     <option key={b.id} value={b.bankName}>
                       مصرف: {b.bankName}
                     </option>
