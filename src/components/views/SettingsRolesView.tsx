@@ -59,6 +59,11 @@ import {
   SalesStaffPermissions,
   DEFAULT_SALES_PERMISSIONS
 } from '../modals/SalesPermissionsModal';
+import {
+  normalizePhoneDigits,
+  sanitizePhoneInput,
+  sanitizePinInput
+} from '../../utils/branchIsolation';
 
 export type SettingsSubTab =
   | 'roles'
@@ -389,6 +394,9 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const [linkManagerNewName, setLinkManagerNewName] = useState('');
   const [linkManagerNewPhone, setLinkManagerNewPhone] = useState('');
   const [linkManagerNewSalary, setLinkManagerNewSalary] = useState<number>(220000);
+  const [linkManagerPin, setLinkManagerPin] = useState<string>(() =>
+    String(Math.floor(1000 + Math.random() * 9000))
+  );
   const [editBranchTillId, setEditBranchTillId] = useState<string>('');
   const [editBranchGroupId, setEditBranchGroupId] = useState<string>('');
   const [editBranchManagerId, setEditBranchManagerId] = useState<string>('');
@@ -863,20 +871,34 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     const cleanGroupName = linkGroupName.trim() || `عملاء ${branchName.trim()}`;
 
     let resolvedManager: StaffMember | undefined;
+    const cleanedManagerPin = sanitizePinInput(linkManagerPin);
+    const rawManagerPhone = sanitizePhoneInput(
+      linkManagerNewPhone.trim() || branchPhone.trim() || center.phone || ''
+    );
     if (linkManagerMode === 'existing') {
       const found = staff.find((s) => s.id === linkManagerStaffId);
       if (!found) {
         onShowToast('يرجى اختيار مدير الفرع من الكادر أو إدخال بيانات مدير جديد', 'error');
         return;
       }
+      const existingPin = sanitizePinInput(found.pin || '');
       resolvedManager = {
         ...found,
         role: found.role === 'admin' ? 'admin' : 'branch_manager',
-        roleLabel: found.role === 'admin' ? 'المدير / المحاسب' : 'مدير الفرع'
+        roleLabel: found.role === 'admin' ? 'المدير / المحاسب' : 'مدير الفرع',
+        pin: existingPin.length >= 4 ? existingPin : cleanedManagerPin || '2026'
       };
     } else {
       if (!linkManagerNewName.trim()) {
         onShowToast('إضافة مدير الفرع إلزامية: يرجى كتابة اسم مدير الفرع الجديد', 'error');
+        return;
+      }
+      if (normalizePhoneDigits(rawManagerPhone).length < 6) {
+        onShowToast('يرجى إدخال رقم جوال صحيح لمدير الفرع (لا يقل عن 6 أرقام) ليتمكن من تسجيل الدخول', 'error');
+        return;
+      }
+      if (cleanedManagerPin.length < 4) {
+        onShowToast('يجب ألا يقل رمز الدخول (PIN) لمدير الفرع عن 4 أرقام', 'error');
         return;
       }
     }
@@ -901,7 +923,8 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
           hireDate: new Date().toISOString().slice(0, 10),
           branchId: newBranchId,
           branchName: branchName.trim(),
-          phone: linkManagerNewPhone.trim() || branchPhone.trim() || center.phone,
+          phone: rawManagerPhone,
+          pin: cleanedManagerPin,
           salaryYER: linkManagerNewSalary,
           baseSalaryYER: linkManagerNewSalary,
           commissionPercentage: 3,
@@ -982,6 +1005,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     setLinkGroupDesc('');
     setLinkManagerNewName('');
     setLinkManagerNewPhone('');
+    setLinkManagerPin(String(Math.floor(1000 + Math.random() * 9000)));
     setShowBranchModal(false);
   };
 
@@ -1157,7 +1181,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
   const handleSaveStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName.trim()) return;
-    const cleanedPin = staffPin.replace(/\s+/g, '').trim();
+    const cleanedPhone = sanitizePhoneInput(staffPhone);
+    if (normalizePhoneDigits(cleanedPhone).length < 6) {
+      onShowToast('يرجى إدخال رقم جوال صحيح للموظف (لا يقل عن 6 أرقام) ليتمكن من تسجيل الدخول', 'error');
+      return;
+    }
+    const cleanedPin = sanitizePinInput(staffPin);
     if (cleanedPin.length < 4) {
       onShowToast('يجب ألا يقل رمز الدخول الشخصي (PIN) للموظف عن 4 أرقام', 'error');
       return;
@@ -1206,7 +1235,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         branchName: targetBranchName,
         staffScope: isGeneralAdminScope ? 'general_admin' : 'branch',
         generalAdminRole: isGeneralAdminScope ? finalRoleLabel : undefined,
-        phone: staffPhone.trim(),
+        phone: cleanedPhone,
         salaryYER: staffSalary,
         baseSalaryYER: staffSalary,
         commissionPercentage: isGeneralAdminScope ? 0 : staffCommissionPercentage,
@@ -1234,7 +1263,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         branchName: targetBranchName,
         staffScope: isGeneralAdminScope ? 'general_admin' : 'branch',
         generalAdminRole: isGeneralAdminScope ? finalRoleLabel : undefined,
-        phone: staffPhone.trim() || '770000000',
+        phone: cleanedPhone,
         salaryYER: staffSalary,
         baseSalaryYER: staffSalary,
         commissionPercentage: isGeneralAdminScope ? 0 : staffCommissionPercentage,
@@ -1888,6 +1917,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                     setLinkManagerNewName('');
                     setLinkManagerNewPhone('');
                     setLinkManagerNewSalary(220000);
+                    setLinkManagerPin(String(Math.floor(1000 + Math.random() * 9000)));
                     setShowBranchModal(true);
                   }}
                   className="py-1.5 px-3.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
@@ -3341,18 +3371,25 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                 const isStaffActive =
                   s.id in draftStaffActiveMap ? draftStaffActiveMap[s.id] : savedActive;
                 const hasStatusDraft = s.id in draftStaffActiveMap && draftStaffActiveMap[s.id] !== savedActive;
-                const staffPinVal = String(s.pin || '2026').trim();
+                const staffPinVal = sanitizePinInput(s.pin || '');
+                const hasAssignedPin = staffPinVal.length >= 4;
                 const isRevealed = Boolean(revealedStaffPins[s.id]);
                 const branchObj = isGenAdmin ? undefined : branches.find((b) => b.id === s.branchId);
                 const disbTillObj = !isGenAdmin && s.assignedCashTillId
                   ? cashTills.find((t) => t.id === s.assignedCashTillId)
                   : undefined;
+                const directLoginLink =
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}${window.location.pathname}?staff=${encodeURIComponent(s.id)}`
+                    : '';
                 const fullLoginMessage = [
                   `مرحباً ${s.name}،`,
                   `بيانات دخولك إلى نظام (${center.name}):`,
                   `• النطاق: ${isGenAdmin ? 'الطاقم الإداري - عام لجميع الفروع' : branchObj?.name || s.branchName}`,
                   disbTillObj ? `• صندوق الصرف (نثريات فقط): ${disbTillObj.name}` : null,
-                  `• رمز الدخول (PIN): ${staffPinVal}`
+                  `• رقم الجوال المسجل: ${s.phone || 'يرجى مراجعة الإدارة'}`,
+                  `• رمز الدخول (PIN): ${hasAssignedPin ? staffPinVal : 'غير معيّن (يرجى التعيين من التعديل)'}`,
+                  directLoginLink ? `• رابط الدخول المباشر من الجوال: ${directLoginLink}` : null
                 ]
                   .filter(Boolean)
                   .join('\n');
@@ -3408,12 +3445,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Employee PIN Control Strip (Show/Hide + Standalone PIN Copy + Full Login Message Copy) */}
+                    {/* Employee PIN & Direct Invite Link Strip */}
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] text-slate-400 font-bold">🔑 رمز PIN:</span>
-                        <span dir="ltr" className="font-mono font-black text-sm tracking-widest text-sky-300">
-                          {isRevealed ? staffPinVal : '••••'}
+                        <span
+                          dir="ltr"
+                          className={`font-mono font-black text-sm tracking-widest ${
+                            hasAssignedPin ? 'text-sky-300' : 'text-rose-400 text-xs tracking-normal'
+                          }`}
+                        >
+                          {isRevealed ? (hasAssignedPin ? staffPinVal : 'غير معيّن') : '••••'}
                         </span>
                       </div>
 
@@ -3431,13 +3473,37 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => copyTextSafe(staffPinVal, 'تم نسخ الرمز', `pin-${s.id}`)}
+                          onClick={() => {
+                            if (!hasAssignedPin) {
+                              onShowToast('لم يتم تعيين رمز PIN لهذا الموظف بعد، يرجى تعديل بطاقته وتعيين الرمز', 'error');
+                              return;
+                            }
+                            copyTextSafe(staffPinVal, 'تم نسخ الرمز', `pin-${s.id}`);
+                          }}
                           className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-[11px] transition cursor-pointer active:scale-95 flex items-center gap-1 touch-manipulation"
                           title="نسخ رمز PIN الرقمي فقط"
                         >
                           <span>{copiedPinKey === `pin-${s.id}` ? '✅' : '📋'}</span>
                           <span>{copiedPinKey === `pin-${s.id}` ? 'تم النسخ' : 'نسخ الرمز PIN'}</span>
                         </button>
+
+                        {directLoginLink && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyTextSafe(
+                                directLoginLink,
+                                'تم نسخ رابط الدخول المباشر للموظف (يفتح شاشته عند إدخال PIN)',
+                                `link-${s.id}`
+                              )
+                            }
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/35 font-bold text-[11px] transition cursor-pointer active:scale-95 flex items-center gap-1 touch-manipulation"
+                            title="نسخ رابط الدخول المباشر للموظف"
+                          >
+                            <span>{copiedPinKey === `link-${s.id}` ? '✅' : '🔗'}</span>
+                            <span>{copiedPinKey === `link-${s.id}` ? 'تم النسخ' : 'نسخ رابط الدخول'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -4818,6 +4884,34 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                           placeholder="770000000"
                           className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-mono"
                         />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-sky-300 font-bold mb-1">
+                          🔑 رمز الدخول لمدير الفرع (PIN) *
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            value={linkManagerPin}
+                            onChange={(e) =>
+                              setLinkManagerPin(sanitizePinInput(e.target.value).replace(/[^0-9]/g, '').slice(0, 8))
+                            }
+                            placeholder="4-8 أرقام"
+                            className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-sky-300 font-mono font-bold tracking-widest"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLinkManagerPin(String(Math.floor(1000 + Math.random() * 9000)))
+                            }
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] cursor-pointer touch-manipulation"
+                            title="توليد رمز PIN"
+                          >
+                            🎲 توليد
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

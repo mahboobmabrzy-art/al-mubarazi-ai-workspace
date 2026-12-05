@@ -129,9 +129,43 @@ export function ensureOwnerStaffRecord(
 
 export interface PhonePinAuthResult {
   ok: boolean;
-  errorCode?: 'missing' | 'missing_phone' | 'missing_pin' | 'not_found' | 'suspended' | 'wrong_pin' | 'no_branch';
+  errorCode?:
+    | 'missing'
+    | 'missing_phone'
+    | 'missing_pin'
+    | 'no_pin'
+    | 'not_found'
+    | 'suspended'
+    | 'wrong_pin'
+    | 'no_branch';
   message?: string;
   session?: AuthUserSession;
+}
+
+/**
+ * Safely resolves an invited employee from URL parameters (?staff=<id> or ?phone=<phone>)
+ * without ever trusting or embedding PINs in query strings.
+ */
+export function findInvitedStaffByQuery(
+  staff: StaffMember[],
+  rawStaffId?: string | null,
+  rawPhone?: string | null,
+  center?: CenterInfo
+): StaffMember | null {
+  const protectedStaff = ensureOwnerStaffRecord(staff, center);
+  const cleanId = String(rawStaffId || '').trim();
+  if (cleanId) {
+    const byId = protectedStaff.find((s) => s.id === cleanId);
+    if (byId) return byId;
+  }
+  const cleanPhone = normalizePhoneDigits(rawPhone || '');
+  if (cleanPhone.length >= 6) {
+    const byPhone =
+      protectedStaff.find((s) => s.active !== false && normalizePhoneDigits(s.phone) === cleanPhone) ||
+      protectedStaff.find((s) => normalizePhoneDigits(s.phone) === cleanPhone);
+    if (byPhone) return byPhone;
+  }
+  return null;
 }
 
 /**
@@ -189,6 +223,14 @@ export function authenticateStaffByPhoneAndPin(
 
     const normalizedRole = normalizeRole(member.role);
     const expectedPin = sanitizePinInput(member.pin || '');
+    if (normalizedRole !== 'admin' && expectedPin.length === 0) {
+      return {
+        ok: false,
+        errorCode: 'no_pin',
+        message: 'لم يتم تعيين رمز دخول (PIN) لهذا الحساب بعد، يرجى مراجعة المدير العام لتعيين الرمز وتفعيله.'
+      };
+    }
+
     const isPinValid =
       normalizedRole === 'admin'
         ? (expectedPin.length > 0 && cleanPin === expectedPin) || securityService.verifyPin(cleanPin)
@@ -233,11 +275,11 @@ export function authenticateStaffByPhoneAndPin(
       branches.find((b) => b.id === member.branchId) ||
       branches.find((b) => b.name && member.branchName && b.name.trim() === member.branchName.trim());
 
-    if (!targetBranch && !member.branchId) {
+    if ((!targetBranch && branches.length > 0) || (!targetBranch && !member.branchId)) {
       return {
         ok: false,
         errorCode: 'no_branch',
-        message: 'لم يتم ربط حساب الموظف بفرع معتمد، يرجى مراجعة الإدارة.'
+        message: 'لم يتم ربط حساب الموظف بفرع نشط معتمد حالياً، يرجى مراجعة الإدارة لتخصيص الفرع.'
       };
     }
 

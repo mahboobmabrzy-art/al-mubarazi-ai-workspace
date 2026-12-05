@@ -119,6 +119,7 @@ import {
   isAlertInBranch,
   validateAndSyncStaffSession,
   ensureOwnerStaffRecord,
+  findInvitedStaffByQuery,
   REVOCATION_ALERT_MESSAGE
 } from './utils/branchIsolation';
 import {
@@ -205,6 +206,12 @@ const DEFAULT_OPEN_TABS: DynamicTabItem[] = [
   { id: 'dashboard', label: '📊 لوحة التحكم', isPinned: true },
   { id: 'settings', label: '⚙️ الإعدادات', isPinned: true }
 ];
+
+const getPermittedTabsForRole = (role: UserRole): DynamicTabItem[] => {
+  const norm = normalizeRole(role);
+  if (norm === 'admin') return DEFAULT_OPEN_TABS;
+  return ALL_SYSTEM_TABS.filter((t) => securityService.canAccessTab(norm, t.id));
+};
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -435,6 +442,15 @@ export default function App() {
   const [selectedReceiptInvoice, setSelectedReceiptInvoice] = useState<InvoiceRecord | null>(null);
   const [showPWAInstallModal, setShowPWAInstallModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const [auditModalInitialFilter, setAuditModalInitialFilter] = useState<'all' | 'resolved'>('all');
+  const [invitedStaffParam, setInvitedStaffParam] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('staff')?.trim() || '';
+  });
+  const [invitedPhoneParam, setInvitedPhoneParam] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('phone')?.trim() || '';
+  });
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [showLabOrdersModal, setShowLabOrdersModal] = useState(false);
@@ -461,6 +477,27 @@ export default function App() {
   const [receiptModalInitialVoucher, setReceiptModalInitialVoucher] = useState<ReceiptVoucher | null>(null);
   const [receiptModalInitialType, setReceiptModalInitialType] = useState<'قبض' | 'صرف' | undefined>(undefined);
   const [receiptModalInitialChannel, setReceiptModalInitialChannel] = useState<'till' | 'bank' | undefined>(undefined);
+
+  const invitedStaffMember = useMemo(
+    () => findInvitedStaffByQuery(staff, invitedStaffParam, invitedPhoneParam, centerInfo),
+    [staff, invitedStaffParam, invitedPhoneParam, centerInfo]
+  );
+
+  const clearInviteQueryParams = useCallback(() => {
+    setInvitedStaffParam('');
+    setInvitedPhoneParam('');
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('staff') || url.searchParams.has('phone')) {
+          url.searchParams.delete('staff');
+          url.searchParams.delete('phone');
+          const nextSearch = url.searchParams.toString();
+          window.history.replaceState({}, '', `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`);
+        }
+      } catch {}
+    }
+  }, []);
 
   const effectiveUserRole = normalizeRole(currentUserRole);
   const isAdmin = effectiveUserRole === 'admin';
@@ -812,7 +849,9 @@ export default function App() {
   const { isInstallable, isInstalled, isOnline, isIOS, installApp } = usePWAInstall();
 
   // Dynamic Tabs State & Management (نظام إدارة وإغلاق التبويبات)
-  const [openTabs, setOpenTabs] = useState<DynamicTabItem[]>(DEFAULT_OPEN_TABS);
+  const [openTabs, setOpenTabs] = useState<DynamicTabItem[]>(() =>
+    getPermittedTabsForRole(initialBootAuth.role)
+  );
   const [showAddTabDropdown, setShowAddTabDropdown] = useState(false);
   const addTabDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -1255,6 +1294,33 @@ export default function App() {
     }
   }, [isAuthenticated, isAdmin]);
 
+  // Direct Invite Link Handler (?staff=<id> / ?phone=<phone>) when already signed in on the same device
+  useEffect(() => {
+    if (!isAuthenticated || (!invitedStaffParam && !invitedPhoneParam)) return;
+    if (invitedStaffMember && authSession.staffId === invitedStaffMember.id) {
+      clearInviteQueryParams();
+      if (normalizeRole(authSession.role) !== 'admin') {
+        openTabDirectly('sales');
+      }
+      return;
+    }
+    setShowAuthModal(true);
+    if (invitedStaffMember) {
+      showToast(
+        `أدخل رمز PIN الخاص بالموظف (${invitedStaffMember.name}) لفتح واجهته المخصصة`,
+        'info'
+      );
+    }
+  }, [
+    isAuthenticated,
+    invitedStaffParam,
+    invitedPhoneParam,
+    invitedStaffMember,
+    authSession.staffId,
+    authSession.role,
+    clearInviteQueryParams
+  ]);
+
   const guardNavigation = (_label: string, proceed: () => void) => {
     if (hasUnsavedViewChanges && quickSaveHandlerRef.current) {
       try {
@@ -1477,6 +1543,7 @@ export default function App() {
         setSelectedBranchId(targetBranch.id);
         storageService.saveBranchFilter(targetBranch.id);
       }
+      setOpenTabs(getPermittedTabsForRole(normalized));
       openTabDirectly('sales');
       showToast(
         normalized === 'branch_manager'
@@ -1541,21 +1608,36 @@ export default function App() {
     setIsAuthenticated(true);
     setShowAuthModal(false);
     setIsMobileDrawerOpen(false);
+    setShowAuditModal(false);
+    setShowBackupModal(false);
+    setShowCurrencyModal(false);
+    setShowGoogleSheetsModal(false);
+    setShowDailyExportHubModal(false);
+    setShowLabOrdersModal(false);
+    setShowReceiptModal(false);
+    setShowEndOfDayModal(false);
+    setShowStaffChatModal(false);
+    setShowDocumentArchiveModal(false);
+    setSelectedReceiptInvoice(null);
     setSearchQuery('');
+    clearInviteQueryParams();
     setAuthSession(normalizedSession);
     storageService.saveAuthSession(normalizedSession);
     setCurrentUserRole(normalizedRole);
     storageService.saveUserRole(normalizedRole);
+    setOpenTabs(getPermittedTabsForRole(normalizedRole));
     if (normalizedRole !== 'admin') {
       setSelectedBranchId(normalizedSession.branchId);
       storageService.saveBranchFilter(normalizedSession.branchId);
-      openTabDirectly('sales');
+      setCurrentTab('sales');
+      storageService.saveActiveTab('sales');
       const roleBanner = normalizedRole === 'branch_manager' ? '[مدير الفرع]' : '[موظف المبيعات]';
       showToast(`مرحباً ${normalizedSession.name} ${roleBanner} — تم فتح واجهة ${normalizedSession.branchName} المعزولة`, 'success');
     } else {
       setSelectedBranchId('all');
       storageService.saveBranchFilter('all');
-      openTabDirectly('dashboard');
+      setCurrentTab('dashboard');
+      storageService.saveActiveTab('dashboard');
       showToast(`مرحباً بك: ${normalizedSession.name} [المدير العام / المحاسب]`, 'success');
     }
   };
@@ -1712,6 +1794,15 @@ export default function App() {
   // Invoices Handlers with Automatic Till & Bank Balance Accuracy
   const handleAddInvoice = (newInv: InvoiceRecord) => {
     if (!assertActiveSessionForWrite()) return;
+    if (
+      !Number.isFinite(newInv.totalYER) ||
+      newInv.totalYER < 0 ||
+      !Number.isFinite(newInv.paidYER) ||
+      newInv.paidYER < 0
+    ) {
+      showToast('بيانات مبالغ الفاتورة غير صالحة، يرجى التحقق من الإجمالي والواصل', 'error');
+      return;
+    }
     const updated = [newInv, ...invoices];
     setInvoices(updated);
     storageService.saveInvoices(updated);
@@ -1886,6 +1977,10 @@ export default function App() {
 
   const handleAddReceipt = (newVoucher: ReceiptVoucher) => {
     if (!assertActiveSessionForWrite()) return;
+    if (!Number.isFinite(newVoucher.amountYER) || newVoucher.amountYER <= 0) {
+      showToast('يرجى إدخال مبلغ صحيح أكبر من الصفر لسند القبض/الصرف', 'error');
+      return;
+    }
     if (!isAdmin && newVoucher.type === 'صرف') {
       showToast('عذراً، صلاحية موظف المبيعات مقتصرة على سندات القبض فقط دون سندات الصرف', 'error');
       return;
@@ -2105,6 +2200,11 @@ export default function App() {
   };
 
   const handleUpdateInsuranceClaim = (claim: InsuranceClaimRecord) => {
+    if (!assertActiveSessionForWrite()) return;
+    if (!isAdmin) {
+      showToast('🔒 تعديل واعتماد مطالبات التأمين متاح للمدير العام / المحاسب فقط', 'error');
+      return;
+    }
     const prev = insuranceClaims.find((c) => c.id === claim.id);
     const updated = insuranceClaims.map((c) => (c.id === claim.id ? claim : c));
     setInsuranceClaims(updated);
@@ -2465,13 +2565,35 @@ export default function App() {
       showToast('عذراً، حذف الموردين متاح للمدير العام فقط', 'error');
       return;
     }
+    const target = suppliers.find((s) => s.id === id);
+    if (!target) return;
+    const hasDue = (target.balanceDueYER || 0) > 0;
+    const hasSupplyRef = supplyInvoices.some(
+      (si) => si.supplierId === id || si.supplierName === target.name
+    );
+    const hasOrderRef = labOrders.some(
+      (lo) => lo.supplierId === id || lo.labName === target.name
+    );
+    if (hasDue || hasSupplyRef || hasOrderRef) {
+      showToast(
+        `🛡️ لا يمكن حذف المورد (${target.name}) لارتباطه برصيد مستحق أو فواتير توريد/طلبيات مسجلة حفاظاً على سلامة السجلات`,
+        'error'
+      );
+      return;
+    }
     const updated = suppliers.filter((s) => s.id !== id);
     setSuppliers(updated);
     storageService.saveSuppliers(updated);
     deleteCloudDoc('suppliers', id).catch(() => {});
+    showToast(`تم حذف المورد (${target.name}) بنجاح`, 'info');
   };
 
   const handleRecordSupplierPayment = (id: string, amount: number) => {
+    if (!assertActiveSessionForWrite()) return;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showToast('يرجى إدخال مبلغ سداد صحيح أكبر من الصفر', 'error');
+      return;
+    }
     let targetSup: SupplierItem | undefined;
     const updated = suppliers.map((s) => {
       if (s.id === id) {
@@ -2613,6 +2735,7 @@ export default function App() {
   };
 
   const handleUpdateLabOrderStatus = (orderId: string, newStatus: LabOrderStatus) => {
+    if (!assertActiveSessionForWrite()) return;
     let updatedOrder: ExternalLabOrder | undefined;
     const updated: ExternalLabOrder[] = labOrders.map((o) => {
       if (o.id === orderId) {
@@ -2700,6 +2823,10 @@ export default function App() {
   // Expenses Handlers
   const handleAddExpense = (newExp: ExpenseItem) => {
     if (!assertActiveSessionForWrite()) return;
+    if (!Number.isFinite(newExp.amountYER) || newExp.amountYER <= 0) {
+      showToast('يرجى إدخال مبلغ مصروف صحيح أكبر من الصفر', 'error');
+      return;
+    }
     const updated = [newExp, ...expenses];
     setExpenses(updated);
     storageService.saveExpenses(updated);
@@ -2799,11 +2926,42 @@ export default function App() {
       showToast('عذراً، تعديل الفروع متاح للمدير العام فقط', 'error');
       return;
     }
+    const prevBranch = branches.find((b) => b.id === updatedB.id);
     const updated = branches.map((b) => (b.id === updatedB.id ? updatedB : b));
     setBranches(updated);
     storageService.saveBranches(updated);
     syncQueueService.enqueue('branch', 'update', updatedB);
     syncTypedDoc('branches', updatedB).catch(() => {});
+
+    // Cascade branch name update to linked CashTills, CustomerGroups & Staff for relational integrity
+    if (prevBranch && prevBranch.name !== updatedB.name) {
+      const nextTills = cashTills.map((t) =>
+        t.branchId === updatedB.id ? { ...t, branchName: updatedB.name } : t
+      );
+      setCashTills(nextTills);
+      storageService.saveCashTills(nextTills);
+      nextTills
+        .filter((t) => t.branchId === updatedB.id)
+        .forEach((t) => syncTypedDoc('cashTills', t).catch(() => {}));
+
+      const nextGroups = customerGroups.map((g) =>
+        g.branchId === updatedB.id ? { ...g, branchName: updatedB.name } : g
+      );
+      setCustomerGroups(nextGroups);
+      storageService.saveCustomerGroups(nextGroups);
+      nextGroups
+        .filter((g) => g.branchId === updatedB.id)
+        .forEach((g) => syncRelationalDoc('customerGroups', g).catch(() => {}));
+
+      const nextStaff = staff.map((s) =>
+        s.branchId === updatedB.id ? { ...s, branchName: updatedB.name } : s
+      );
+      setStaff(nextStaff);
+      storageService.saveStaff(nextStaff);
+      nextStaff
+        .filter((s) => s.branchId === updatedB.id)
+        .forEach((s) => syncRelationalDoc('staff', s).catch(() => {}));
+    }
   };
 
   const handleDeleteBranch = (id: string) => {
@@ -2811,7 +2969,28 @@ export default function App() {
       showToast('عذراً، حذف الفروع متاح للمدير العام فقط', 'error');
       return;
     }
+    if (branches.length <= 1) {
+      showToast('🛡️ لا يمكن حذف الفرع الوحيد المتبقي في النظام', 'error');
+      return;
+    }
     const target = branches.find((b) => b.id === id);
+    if (!target) return;
+    const isLinkedToRecords =
+      invoices.some((i) => i.branchId === id) ||
+      expenses.some((e) => e.branchId === id) ||
+      supplyInvoices.some((s) => s.branchId === id) ||
+      labOrders.some((o) => o.branchId === id) ||
+      insuranceClaims.some((c) => c.branchId === id) ||
+      bankDeposits.some((d) => d.branchId === id) ||
+      cashTills.some((t) => t.branchId === id) ||
+      staff.some((s) => s.branchId === id);
+    if (isLinkedToRecords) {
+      showToast(
+        `🛡️ لا يمكن حذف الفرع (${target.name}) لارتباطه بفواتير أو صناديق أو موظفين مسجلين حفاظاً على سلامة قاعدة البيانات`,
+        'error'
+      );
+      return;
+    }
     const updated = branches.filter((b) => b.id !== id);
     setBranches(updated);
     storageService.saveBranches(updated);
@@ -2821,7 +3000,7 @@ export default function App() {
       setSelectedBranchId('all');
       storageService.saveBranchFilter('all');
     }
-    showToast(`تم حذف الفرع (${target?.name || ''}) وتحديث جميع القوائم المنسدلة فوراً`, 'info');
+    showToast(`تم حذف الفرع (${target.name}) وتحديث جميع القوائم المنسدلة فوراً`, 'info');
   };
 
   // Cash Tills Handlers
@@ -2854,12 +3033,32 @@ export default function App() {
       showToast('عذراً، حذف الصناديق متاح للمدير العام فقط', 'error');
       return;
     }
+    if (cashTills.length <= 1) {
+      showToast('🛡️ لا يمكن حذف الصندوق النقدي الوحيد في النظام', 'error');
+      return;
+    }
     const target = cashTills.find((t) => t.id === id);
+    if (!target) return;
+    const isReferenced =
+      target.currentBalanceYER !== 0 ||
+      branches.some((b) => b.cashTillId === id) ||
+      invoices.some((i) => i.cashTillId === id) ||
+      salesReturns.some((r) => r.cashTillId === id) ||
+      advances.some((a) => a.paidFromCashTillId === id) ||
+      expenses.some((e) => e.paidFromChannel === target.name) ||
+      receipts.some((r) => r.channelDestination === target.name);
+    if (isReferenced) {
+      showToast(
+        `🛡️ لا يمكن حذف الصندوق (${target.name}) لوجود رصيد حالي أو ارتباطه بفرع أو حركات مالية مسجلة`,
+        'error'
+      );
+      return;
+    }
     const updated = cashTills.filter((t) => t.id !== id);
     setCashTills(updated);
     storageService.saveCashTills(updated);
     deleteCloudDoc('cashTills', id).catch(() => {});
-    showToast(`تم حذف الصندوق (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
+    showToast(`تم حذف الصندوق (${target.name}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
   // Bank Accounts Handlers
@@ -2979,11 +3178,25 @@ export default function App() {
       return;
     }
     const target = bankAccounts.find((b) => b.id === id);
+    if (!target) return;
+    const isReferenced =
+      target.currentBalanceYER !== 0 ||
+      invoices.some((i) => i.bankAccountId === id) ||
+      bankDeposits.some((d) => d.bankAccountId === id) ||
+      salesReturns.some((r) => r.bankAccountId === id) ||
+      receipts.some((r) => r.channelDestination === target.bankName || r.channelDestination === id);
+    if (isReferenced) {
+      showToast(
+        `🛡️ لا يمكن حذف (${target.bankName}) لوجود رصيد أو حركات مرتبطة — استخدم زر "إخفاء" لإخفائه من القوائم دون المساس بالبيانات السابقة`,
+        'error'
+      );
+      return;
+    }
     const updated = bankAccounts.filter((b) => b.id !== id);
     setBankAccounts(updated);
     storageService.saveBankAccounts(updated);
     deleteCloudDoc('bankAccounts', id).catch(() => {});
-    showToast(`تم حذف الحساب المصرفي (${target?.bankName || ''}) وإزالته من القوائم المنسدلة`, 'info');
+    showToast(`تم حذف الحساب المصرفي (${target.bankName}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
   // Products Handlers (لإدارة وتعديل وحذف الأصناف في القوائم المنسدلة)
@@ -3047,11 +3260,22 @@ export default function App() {
       return;
     }
     const target = products.find((p) => p.id === id);
+    if (!target) return;
+    const isUsedInInvoices = invoices.some((inv) =>
+      (inv.items || []).some((it) => it.productId === id)
+    );
+    if (isUsedInInvoices) {
+      showToast(
+        `🛡️ لا يمكن حذف الصنف (${target.name}) لارتباطه بفواتير مبيعات مسجلة — يمكنك تعديله بدلاً من حذفه`,
+        'error'
+      );
+      return;
+    }
     const updated = products.filter((p) => p.id !== id);
     setProducts(updated);
     storageService.saveProducts(updated);
     deleteCloudDoc('products', id).catch(() => {});
-    showToast(`تم حذف الصنف (${target?.name || ''}) وإزالته من القوائم المنسدلة`, 'info');
+    showToast(`تم حذف الصنف (${target.name}) وإزالته من القوائم المنسدلة`, 'info');
   };
 
   // Customer Groups Handlers
@@ -3084,12 +3308,28 @@ export default function App() {
       showToast('عذراً، حذف مجموعات العملاء متاح للمدير العام فقط', 'error');
       return;
     }
+    if (id === 'grp-orders' || id.startsWith('grp-insurance')) {
+      showToast('🛡️ هذه المجموعة مرجعية أساسية في النظام ولا يمكن حذفها', 'error');
+      return;
+    }
     const target = customerGroups.find((g) => g.id === id);
+    if (!target) return;
+    const isReferenced =
+      branches.some((b) => b.customerGroupId === id) ||
+      customers.some((c) => c.groupId === id) ||
+      invoices.some((i) => i.customerGroupId === id);
+    if (isReferenced) {
+      showToast(
+        `🛡️ لا يمكن حذف مجموعة العملاء (${target.name}) لارتباطها بفرع أو عملاء أو فواتير مسجلة`,
+        'error'
+      );
+      return;
+    }
     const updated = customerGroups.filter((g) => g.id !== id);
     setCustomerGroups(updated);
     storageService.saveCustomerGroups(updated);
     deleteCloudDoc('customerGroups', id).catch(() => {});
-    showToast(`تم حذف تصنيف العملاء (${target?.name || ''}) وإزالته من كافة القوائم المنسدلة`, 'info');
+    showToast(`تم حذف تصنيف العملاء (${target.name}) وإزالته من كافة القوائم المنسدلة`, 'info');
   };
 
   // Expense Categories Handlers (معمّمة على جميع الفروع وقابلة للإضافة المباشرة)
@@ -3127,11 +3367,20 @@ export default function App() {
       return;
     }
     const target = expenseCategories.find((c) => c.id === id);
+    if (!target) return;
+    const isUsed = expenses.some((e) => e.category === target.name);
+    if (isUsed) {
+      showToast(
+        `🛡️ لا يمكن حذف بند المصروف (${target.name}) لوجود مصروفات تشغيلية مسجلة ضمنه`,
+        'error'
+      );
+      return;
+    }
     const updated = expenseCategories.filter((c) => c.id !== id);
     setExpenseCategories(updated);
     storageService.saveExpenseCategories(updated);
     deleteCloudDoc('expenseCategories', id).catch(() => {});
-    showToast(`تم حذف تصنيف المصروفات (${target?.name || ''}) وإزالته من القوائم`, 'info');
+    showToast(`تم حذف تصنيف المصروفات (${target.name}) وإزالته من القوائم`, 'info');
   };
 
   // Purchase Reference Items Handlers (Admin-Only Add/Edit/Delete; All users can read & use in Supply Invoices)
@@ -3413,6 +3662,25 @@ export default function App() {
     storageService.saveStaff(updated);
     syncRelationalDoc('staff', safeUpdated).catch(() => {});
 
+    // Cascade manager name or transfer change onto linked branches
+    const branchUpdatesNeeded = branches.some(
+      (b) => b.managerStaffId === safeUpdated.id && (b.managerName !== safeUpdated.name || (safeUpdated.branchId !== 'all' && b.id !== safeUpdated.branchId))
+    );
+    if (branchUpdatesNeeded) {
+      const nextBranches = branches.map((b) => {
+        if (b.managerStaffId !== safeUpdated.id) return b;
+        if (safeUpdated.branchId !== 'all' && b.id !== safeUpdated.branchId) {
+          return { ...b, managerStaffId: undefined, managerName: undefined };
+        }
+        return { ...b, managerName: safeUpdated.name };
+      });
+      setBranches(nextBranches);
+      storageService.saveBranches(nextBranches);
+      nextBranches
+        .filter((b, idx) => b !== branches[idx])
+        .forEach((b) => syncTypedDoc('branches', b).catch(() => {}));
+    }
+
     if (previousStaff && previousStaff.active !== false && safeUpdated.active === false) {
       recordAuditLog({
         type: 'security_event',
@@ -3488,6 +3756,10 @@ export default function App() {
   // Advances & Personal Drawings Handlers
   const handleAddAdvance = (newAdv: StaffAdvanceRecord) => {
     if (!assertActiveSessionForWrite()) return;
+    if (!Number.isFinite(newAdv.amountYER) || newAdv.amountYER <= 0) {
+      showToast('يرجى إدخال مبلغ سلفة صحيح أكبر من الصفر', 'error');
+      return;
+    }
     const updatedAdvances = [newAdv, ...advances];
     setAdvances(updatedAdvances);
     storageService.saveAdvances(updatedAdvances);
@@ -3524,6 +3796,7 @@ export default function App() {
   };
 
   const handleDeductAdvanceInstallment = (advanceId: string) => {
+    if (!assertActiveSessionForWrite()) return;
     const targetAdv = advances.find((a) => a.id === advanceId);
     if (!targetAdv) return;
 
@@ -3568,6 +3841,7 @@ export default function App() {
   };
 
   const handleSettleAdvanceFull = (advanceId: string) => {
+    if (!assertActiveSessionForWrite()) return;
     const targetAdv = advances.find((a) => a.id === advanceId);
     if (!targetAdv) return;
 
@@ -3650,8 +3924,9 @@ export default function App() {
   };
 
   const handleConfirmDeposit = (id: string) => {
+    if (!assertActiveSessionForWrite()) return;
     const target = bankDeposits.find((d) => d.id === id);
-    if (!target) return;
+    if (!target || target.status === 'مؤكد ومطابق') return;
 
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
     const nowIso = new Date().toISOString();
@@ -3715,7 +3990,16 @@ export default function App() {
       confirmAlert,
       ...auditAlerts.map((a) =>
         a.referenceId === target.referenceNumber && a.type === 'bank_unconfirmed'
-          ? { ...a, isResolved: true, isRead: true, readAt: nowIso }
+          ? {
+              ...a,
+              isResolved: true,
+              isRead: true,
+              readAt: a.readAt || nowIso,
+              resolvedAt: nowIso,
+              resolvedBy: authSession.name || 'المحاسب المالي',
+              resolvedByRole: effectiveUserRole,
+              resolutionNote: 'تمت المطابقة وتأكيد الإيداع المصرفي'
+            }
           : a
       )
     ];
@@ -3730,12 +4014,22 @@ export default function App() {
   };
 
   // Audit Alerts, Reminders & Read Tracking Handlers
-  const handleResolveAlert = (id: string) => {
+  const handleResolveAlert = (id: string, resolutionNote?: string) => {
+    if (!assertActiveSessionForWrite()) return;
     const nowIso = new Date().toISOString();
     let resolvedAlert: AuditAlert | undefined;
     const updated = auditAlerts.map((a) => {
       if (a.id === id) {
-        resolvedAlert = { ...a, isResolved: true, isRead: true, readAt: a.readAt || nowIso };
+        resolvedAlert = {
+          ...a,
+          isResolved: true,
+          isRead: true,
+          readAt: a.readAt || nowIso,
+          resolvedAt: nowIso,
+          resolvedBy: authSession.name || (isAdmin ? 'المدير / المحاسب' : 'مشرف الفرع'),
+          resolvedByRole: effectiveUserRole,
+          resolutionNote: resolutionNote?.trim() || 'تمت المراجعة والتسوية'
+        };
         return resolvedAlert;
       }
       return a;
@@ -3743,7 +4037,7 @@ export default function App() {
     setAuditAlerts(updated);
     storageService.saveAuditAlerts(updated);
     if (resolvedAlert) syncRelationalDoc('auditAlerts', resolvedAlert).catch(() => {});
-    showToast('تمت تسوية الإشعار بنجاح', 'info');
+    showToast('تمت تسوية الإشعار وحفظه في سجل المراجعة والأرشيف ✅', 'info');
   };
 
   const handleMarkAlertRead = (id: string) => {
@@ -4053,6 +4347,10 @@ export default function App() {
           center={centerInfo}
           revocationMessage={sessionRevokedMessage}
           isForcedLogin={true}
+          invitedStaffMember={invitedStaffMember}
+          invitedStaffParamPresent={Boolean(invitedStaffParam || invitedPhoneParam)}
+          invitedPhone={invitedPhoneParam}
+          onClearInviteParams={clearInviteQueryParams}
           onLoginSuccess={handleLoginSuccess}
           onLogout={handleLogout}
           onShowToast={showToast}
@@ -4080,7 +4378,10 @@ export default function App() {
         isMobileOpen={isMobileDrawerOpen}
         onCloseMobile={() => setIsMobileDrawerOpen(false)}
         alertsCount={totalActiveAlertsCount}
-        onOpenAuditModal={() => setShowAuditModal(true)}
+        onOpenAuditModal={() => {
+          setAuditModalInitialFilter('all');
+          setShowAuditModal(true);
+        }}
         authSession={authSession}
         onOpenAuthModal={() => setShowAuthModal(true)}
       />
@@ -4249,7 +4550,10 @@ export default function App() {
                   onNavigateTab={setCurrentTab}
                   onOpenNewInvoice={() => setCurrentTab('sales')}
                   onOpenNewCustomer={() => setCurrentTab('customers')}
-                  onOpenAuditModal={() => setShowAuditModal(true)}
+                  onOpenAuditModal={(filter) => {
+                    setAuditModalInitialFilter(filter || 'all');
+                    setShowAuditModal(true);
+                  }}
                   onOpenStaffChat={() => setShowStaffChatModal(true)}
                   onOpenLabOrdersModal={() => setShowLabOrdersModal(true)}
                   onSaveLabOrder={handleSaveLabOrder}
@@ -4562,7 +4866,11 @@ export default function App() {
         <Suspense fallback={null}>
           <AuditControlCenterModal
             isOpen={showAuditModal}
-            onClose={() => setShowAuditModal(false)}
+            onClose={() => {
+              setShowAuditModal(false);
+              setAuditModalInitialFilter('all');
+            }}
+            initialFilter={auditModalInitialFilter}
             alerts={scopedAlertsForUI}
             invoices={isAdmin ? invoices : activeSalesInvoices}
             staff={scopedStaffForUI}
@@ -4756,6 +5064,7 @@ export default function App() {
             onClose={() => {
               if (!isForcedLoginGate) {
                 setShowAuthModal(false);
+                clearInviteQueryParams();
               }
             }}
             currentSession={authSession}
@@ -4766,6 +5075,10 @@ export default function App() {
             center={centerInfo}
             revocationMessage={sessionRevokedMessage}
             isForcedLogin={isForcedLoginGate}
+            invitedStaffMember={invitedStaffMember}
+            invitedStaffParamPresent={Boolean(invitedStaffParam || invitedPhoneParam)}
+            invitedPhone={invitedPhoneParam}
+            onClearInviteParams={clearInviteQueryParams}
             onLoginSuccess={handleLoginSuccess}
             onLogout={handleLogout}
             onShowToast={showToast}

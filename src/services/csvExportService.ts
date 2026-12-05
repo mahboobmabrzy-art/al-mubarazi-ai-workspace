@@ -8,13 +8,18 @@ export interface CSVExportFilterOptions {
 }
 
 /**
- * Escapes a cell value for standard RFC 4180 CSV compliance
+ * Escapes a cell value for standard RFC 4180 CSV compliance with formula-injection protection.
  */
 export function escapeCSVCell(value: any): string {
   if (value === null || value === undefined) {
     return '';
   }
-  const str = String(value);
+  const isPureNumber = typeof value === 'number' && Number.isFinite(value);
+  let str = String(value);
+  // Neutralize spreadsheet formula triggers on non-numeric string values
+  if (!isPureNumber && /^[\t\r ]*[=+\-@]/.test(str)) {
+    str = `'${str}`;
+  }
   // If string contains quotes, commas, newlines, or carriage returns, wrap in quotes and escape quotes
   if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;

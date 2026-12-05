@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldAlert,
   AlertTriangle,
@@ -66,6 +66,7 @@ interface AuditControlCenterModalProps {
   onConfirmDeposit: (id: string) => void;
   onUpdateLabOrderStatus?: (orderId: string, newStatus: LabOrderStatus) => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  initialFilter?: 'all' | 'resolved';
 }
 
 export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = ({
@@ -88,7 +89,8 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   onCreateReminder,
   onConfirmDeposit,
   onUpdateLabOrderStatus,
-  onShowToast
+  onShowToast,
+  initialFilter = 'all'
 }) => {
   const isAdmin = currentUserRole === 'admin';
   const isBranchRestricted = !isAdmin;
@@ -105,7 +107,16 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
     | 'insurance_pending'
     | 'limit_exceeded'
     | 'till_variance'
-  >('all');
+    | 'resolved'
+  >(initialFilter);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFilterType(initialFilter || 'all');
+    } else {
+      setFilterType('all');
+    }
+  }, [isOpen, initialFilter]);
 
   // Create Important Reminder / Admin Notice State
   const [showReminderForm, setShowReminderForm] = useState(false);
@@ -179,28 +190,32 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
     (c) => c.claimStatus === 'جديدة - بانتظار الرفع'
   );
 
-  // 5. Unread & Reminder counters
-  const unreadAlertsCount = scopedAlerts.filter((a) => !a.isResolved && a.isRead !== true).length;
-  const activeRemindersCount = scopedAlerts.filter(
-    (a) => !a.isResolved && (a.isReminder || a.type === 'branch_reminder')
+  // 5. Unread, Active, Resolved & Reminder counters
+  const activeScopedAlerts = scopedAlerts.filter((a) => !a.isResolved);
+  const resolvedAlertsCount = scopedAlerts.filter((a) => Boolean(a.isResolved)).length;
+  const unreadAlertsCount = activeScopedAlerts.filter((a) => a.isRead !== true).length;
+  const activeRemindersCount = activeScopedAlerts.filter(
+    (a) => a.isReminder || a.type === 'branch_reminder'
   ).length;
 
   // Filter alerts
   const filteredAlerts = scopedAlerts.filter((a) => {
-    if (filterType === 'all') return true;
+    if (filterType === 'resolved') return Boolean(a.isResolved);
+    if (filterType === 'all') return !a.isResolved;
     if (filterType === 'unread') return !a.isResolved && a.isRead !== true;
-    if (filterType === 'reminders') return Boolean(a.isReminder || a.type === 'branch_reminder');
+    if (filterType === 'reminders') return !a.isResolved && Boolean(a.isReminder || a.type === 'branch_reminder');
     if (filterType === 'deposits_approvals') {
       return (
-        a.type === 'deposit_confirmed' ||
-        a.type === 'bank_unconfirmed' ||
-        a.type === 'accounting_approval'
+        !a.isResolved &&
+        (a.type === 'deposit_confirmed' ||
+          a.type === 'bank_unconfirmed' ||
+          a.type === 'accounting_approval')
       );
     }
     if (filterType === 'lab_overdue') {
-      return a.type === 'lab_order_overdue' || a.type === 'lab_order_update';
+      return !a.isResolved && (a.type === 'lab_order_overdue' || a.type === 'lab_order_update');
     }
-    return a.type === filterType;
+    return !a.isResolved && a.type === filterType;
   });
 
   const handleSubmitReminder = (e: React.FormEvent) => {
@@ -302,13 +317,13 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
   const handleShareAlertsDigestWhatsApp = () => {
     const msg = whatsappTemplates.adminAlertsDigest({
       center,
-      branchName: 'كافة الفروع',
+      branchName: activeBranchObj?.name || 'كافة الفروع',
       totalAlerts:
         liveOverdueInvoices.length +
         liveUnconfirmedDeposits.length +
         liveOverdueLabOrders.length +
         livePendingInsuranceClaims.length +
-        alerts.filter((a) => !a.isResolved).length,
+        activeScopedAlerts.length,
       overdueDebts: liveOverdueInvoices.length,
       pendingDeposits: liveUnconfirmedDeposits.length,
       overdueLabOrders: liveOverdueLabOrders.length,
@@ -638,7 +653,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
               filterType === 'all' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
-            الكل ({scopedAlerts.length + liveOverdueLabOrders.length + liveDueTodayLabOrders.length + liveReadyLabOrders.length + liveUnconfirmedDeposits.length + (isAdmin ? liveOverdueInvoices.length + livePendingInsuranceClaims.length : 0)})
+            النشطة ({activeScopedAlerts.length + liveOverdueLabOrders.length + liveDueTodayLabOrders.length + liveReadyLabOrders.length + liveUnconfirmedDeposits.length + (isAdmin ? liveOverdueInvoices.length + livePendingInsuranceClaims.length : 0)})
           </button>
           <button
             type="button"
@@ -679,7 +694,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
           >
             <span>🏦 الإيداعات والمصادقات</span>
             <span className="font-mono">
-              ({scopedAlerts.filter((a) => a.type === 'deposit_confirmed' || a.type === 'accounting_approval' || a.type === 'bank_unconfirmed').length + liveUnconfirmedDeposits.length})
+              ({activeScopedAlerts.filter((a) => a.type === 'deposit_confirmed' || a.type === 'accounting_approval' || a.type === 'bank_unconfirmed').length + liveUnconfirmedDeposits.length})
             </span>
           </button>
           {isAdmin && (
@@ -712,10 +727,20 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                 }`}
               >
                 <span>💵 الصناديق</span>
-                <span className="font-mono">({scopedAlerts.filter((a) => a.type === 'till_variance').length})</span>
+                <span className="font-mono">({activeScopedAlerts.filter((a) => a.type === 'till_variance').length})</span>
               </button>
             </>
           )}
+          <button
+            type="button"
+            onClick={() => setFilterType('resolved')}
+            className={`py-1.5 px-3 rounded-xl transition cursor-pointer font-bold whitespace-nowrap flex items-center gap-1 ${
+              filterType === 'resolved' ? 'bg-emerald-700 text-white shadow' : 'text-emerald-300/80 hover:text-emerald-200'
+            }`}
+          >
+            <span>✅ المسوّاة (سجل المراجعة)</span>
+            <span className="font-mono">({resolvedAlertsCount})</span>
+          </button>
         </div>
 
         {/* 1. Live Overdue, Due-Today & Ready Lab Orders Section (طلبيات المعامل الخارجية للفرع) */}
@@ -1036,7 +1061,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                   key={alert.id}
                   className={`p-3.5 rounded-2xl border transition text-xs space-y-2 ${
                     alert.isResolved
-                      ? 'bg-slate-900/40 border-slate-800/60 opacity-60'
+                      ? 'bg-emerald-950/15 border-emerald-800/45'
                       : alert.type === 'deposit_confirmed' || alert.type === 'accounting_approval'
                       ? 'bg-emerald-950/25 border-emerald-700/45'
                       : alert.severity === 'critical'
@@ -1066,7 +1091,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
 
                   <p className="text-slate-300 text-xs leading-relaxed">{alert.description}</p>
 
-                  {(alert.customerName || alert.depositRef || alert.reminderAt) && (
+                  {(alert.customerName || alert.depositRef || alert.reminderAt || alert.isResolved) && (
                     <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-300">
                       {alert.customerName && (
                         <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800">
@@ -1081,6 +1106,13 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                       {alert.reminderAt && (
                         <span className="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-800/50 font-mono text-sky-300">
                           ⏰ موعد التذكير: {alert.reminderAt}
+                        </span>
+                      )}
+                      {alert.isResolved && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/50 text-emerald-300">
+                          ✅ سُوِّي بواسطة: <strong className="text-white">{alert.resolvedBy || 'المشرف'}</strong>
+                          {alert.resolvedAt ? ` · ${alert.resolvedAt.slice(0, 16).replace('T', ' ')}` : ''}
+                          {alert.resolutionNote ? ` — ${alert.resolutionNote}` : ''}
                         </span>
                       )}
                     </div>
@@ -1113,7 +1145,7 @@ export const AuditControlCenterModal: React.FC<AuditControlCenterModalProps> = (
                       ) : (
                         <span className="text-[11px] text-emerald-400 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          تمت التسوية
+                          تمت التسوية (محفوظ للمراجعة)
                         </span>
                       )}
                     </div>

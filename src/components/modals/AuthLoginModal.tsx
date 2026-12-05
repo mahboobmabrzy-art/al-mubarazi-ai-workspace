@@ -29,6 +29,10 @@ interface AuthLoginModalProps {
   center?: CenterInfo;
   revocationMessage?: string | null;
   isForcedLogin?: boolean;
+  invitedStaffMember?: StaffMember | null;
+  invitedStaffParamPresent?: boolean;
+  invitedPhone?: string | null;
+  onClearInviteParams?: () => void;
   onLoginSuccess: (session: AuthUserSession) => void;
   onLogout: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -45,6 +49,10 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   center,
   revocationMessage = null,
   isForcedLogin = false,
+  invitedStaffMember = null,
+  invitedStaffParamPresent = false,
+  invitedPhone = null,
+  onClearInviteParams,
   onLoginSuccess,
   onLogout,
   onShowToast
@@ -67,11 +75,27 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       setLoginError(null);
       setLoginErrorCode(null);
       setAdminTab('phone_pin');
-    } else if (revocationMessage) {
-      setLoginError(revocationMessage);
-      setLoginErrorCode('suspended');
+    } else {
+      if (revocationMessage) {
+        setLoginError(revocationMessage);
+        setLoginErrorCode('suspended');
+      } else if (invitedStaffMember && invitedStaffMember.active === false) {
+        setLoginError('تم إيقاف صلاحية دخول هذا الحساب مؤقتاً، يرجى مراجعة الإدارة لإعادة التفعيل.');
+        setLoginErrorCode('suspended');
+      } else if (invitedStaffParamPresent && !invitedStaffMember) {
+        setLoginError('رابط الدخول المباشر غير صالح أو تم حذف الموظف المرتبط به — يرجى إدخال رقم الجوال المسجل يدوياً.');
+        setLoginErrorCode('not_found');
+      }
+
+      if (invitedStaffMember && invitedStaffMember.active !== false) {
+        setPhoneInput(sanitizePhoneInput(invitedStaffMember.phone || ''));
+        setAdminTab('phone_pin');
+      } else if (invitedPhone) {
+        setPhoneInput(sanitizePhoneInput(invitedPhone));
+        setAdminTab('phone_pin');
+      }
     }
-  }, [isOpen, revocationMessage]);
+  }, [isOpen, revocationMessage, invitedStaffMember, invitedStaffParamPresent, invitedPhone]);
 
   const branchCashierPresets = useMemo(() => {
     return branches.map((b, idx) => {
@@ -137,6 +161,8 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
       case 'missing_phone':
       case 'not_found':
         return 'تأكد من كتابة رقم الجوال المسجل لدى الإدارة بالأرقام الإنجليزية بدون مسافات (مثال: 73XXXXXXX أو 77XXXXXXX).';
+      case 'no_pin':
+        return 'لم يتم تفعيل رمز الدخول الشخصي (PIN) لهذا الموظف من شاشة الإعدادات بعد. اطلب من المدير العام تعيين رمز PIN من 4 أرقام لحسابك.';
       case 'missing_pin':
       case 'wrong_pin':
         return 'رقم الجوال مسجل، لكن رمز الدخول (PIN) غير مطابق. استخدم زر «👁️ إظهار» لمراجعة الرمز قبل الإرسال.';
@@ -206,6 +232,39 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
 
           {/* Login Form Body */}
           <form onSubmit={handlePhonePinSubmit} className="p-5 sm:p-6 space-y-4 text-xs">
+            {invitedStaffMember && invitedStaffMember.active !== false && (
+              <div className="p-3.5 rounded-2xl bg-sky-950/60 border border-sky-500/40 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-sky-200 text-xs sm:text-sm">
+                    👋 مرحباً {invitedStaffMember.name}
+                  </span>
+                  {onClearInviteParams && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearInviteParams();
+                        setPhoneInput('');
+                        setPinInput('');
+                        setLoginError(null);
+                      }}
+                      className="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer"
+                    >
+                      تبديل رقم آخر
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  الصلاحية: <strong className="text-white">{invitedStaffMember.roleLabel}</strong> · النطاق:{' '}
+                  <strong className="text-emerald-300">
+                    {invitedStaffMember.branchId === 'all' ? 'عام لجميع الفروع' : invitedStaffMember.branchName}
+                  </strong>
+                </p>
+                <p className="text-[11px] text-sky-300 font-bold">
+                  🔑 أدخل رمز الدخول الشخصي (PIN) فقط للانتقال مباشرة إلى واجهة فرعك.
+                </p>
+              </div>
+            )}
+
             {(revocationMessage || loginError) && (
               <div
                 role="alert"
@@ -260,6 +319,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                     type={showPinChars ? 'text' : 'password'}
                     inputMode="numeric"
                     autoComplete="current-password"
+                    autoFocus={Boolean(invitedStaffMember && invitedStaffMember.active !== false)}
                     dir="ltr"
                     required
                     value={pinInput}
@@ -423,6 +483,31 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                   </p>
                 </div>
               </div>
+
+              {invitedStaffMember && invitedStaffMember.active !== false && (
+                <div className="p-3 rounded-xl bg-sky-950/60 border border-sky-500/40 text-sky-200 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black">👋 مرحباً {invitedStaffMember.name}</span>
+                    {onClearInviteParams && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearInviteParams();
+                          setPhoneInput('');
+                          setPinInput('');
+                          setLoginError(null);
+                        }}
+                        className="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer"
+                      >
+                        تغيير الرقم
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    {invitedStaffMember.roleLabel} — {invitedStaffMember.branchId === 'all' ? 'عام لجميع الفروع' : invitedStaffMember.branchName}
+                  </p>
+                </div>
+              )}
 
               {loginError && (
                 <div role="alert" className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs space-y-1">

@@ -69,6 +69,7 @@ import {
   INITIAL_PURCHASE_REFERENCE_ITEMS
 } from '../data/mockData';
 import { ensureOwnerStaffRecord, sanitizePinInput } from '../utils/branchIsolation';
+import { normalizeRole } from './securityService';
 
 export const STORAGE_KEYS = {
   CENTER_INFO: 'mabarzi_center_info_v3',
@@ -568,10 +569,10 @@ export const storageService = {
   getUserRole(): UserRole {
     this.ensureOwnerDefaultAdminBoot();
     const raw = safeGet<UserRole>(STORAGE_KEYS.USER_ROLE, 'sales');
-    return raw === 'admin' ? 'admin' : 'sales';
+    return normalizeRole(raw);
   },
   saveUserRole(role: UserRole): boolean {
-    const normalized: UserRole = role === 'admin' ? 'admin' : 'sales';
+    const normalized: UserRole = normalizeRole(role);
     return safeSet(STORAGE_KEYS.USER_ROLE, normalized);
   },
 
@@ -691,7 +692,7 @@ export const storageService = {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return fallbackSession;
     }
-    const normalizedRole: UserRole = raw.role === 'admin' ? 'admin' : 'sales';
+    const normalizedRole: UserRole = normalizeRole(raw.role);
     return {
       ...fallbackSession,
       ...raw,
@@ -701,7 +702,7 @@ export const storageService = {
   saveAuthSession(session: AuthUserSession): boolean {
     const normalized: AuthUserSession = {
       ...session,
-      role: session.role === 'admin' ? 'admin' : 'sales'
+      role: normalizeRole(session.role)
     };
     return safeSet(STORAGE_KEYS.AUTH_SESSION, normalized);
   },

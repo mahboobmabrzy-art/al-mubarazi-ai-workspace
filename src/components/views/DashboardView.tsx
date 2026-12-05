@@ -72,7 +72,7 @@ interface DashboardViewProps {
   onNavigateTab: (tab: AppNavTab) => void;
   onOpenNewInvoice: () => void;
   onOpenNewCustomer: () => void;
-  onOpenAuditModal?: () => void;
+  onOpenAuditModal?: (initialFilter?: 'all' | 'resolved') => void;
   onOpenEndOfDayModal?: () => void;
   onOpenStaffChat?: () => void;
   onOpenLabOrdersModal?: () => void;
@@ -497,6 +497,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const unconfirmedDepositsList = branchBankDeposits.filter((d) => d.status === 'بانتظار التأكيد');
   const unconfirmedDepositsCount = unconfirmedDepositsList.length;
   const unresolvedAuditList = auditAlerts.filter((a) => !a.isResolved);
+  const resolvedAuditList = auditAlerts.filter((a) => a.isResolved);
   const overdueLabsList = labOrders.filter(
     (o) =>
       (selectedBranchId === 'all' ||
@@ -1265,13 +1266,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             ))}
             {onOpenAuditModal && (
-              <button
-                type="button"
-                onClick={onOpenAuditModal}
-                className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white rounded-xl cursor-pointer active:scale-95"
-              >
-                فتح مركز الرقابة الكامل ←
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuditModal('resolved')}
+                  className="px-2.5 py-1.5 rounded-xl border bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-300 border-emerald-500/35 transition cursor-pointer"
+                  title="استعراض الأرشيف الكامل للتنبيهات والتسويات المحاسبية السابقة"
+                >
+                  ✅ المسوّاة ({resolvedAuditList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuditModal('all')}
+                  className="px-3 py-1.5 bg-gradient-to-r from-sky-600 to-teal-500 text-white rounded-xl cursor-pointer active:scale-95"
+                >
+                  فتح مركز الرقابة الكامل ←
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -2211,7 +2222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {onOpenAuditModal && (
               <button
                 type="button"
-                onClick={onOpenAuditModal}
+                onClick={() => onOpenAuditModal('all')}
                 className="px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/35 text-sky-200 font-bold cursor-pointer"
               >
                 فتح سجل الرقابة الكامل ←

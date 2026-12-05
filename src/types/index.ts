@@ -584,6 +584,10 @@ export interface AuditAlert {
   isResolved: boolean;
   isRead?: boolean;
   readAt?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolvedByRole?: UserRole;
+  resolutionNote?: string;
   actorName?: string;
   actorRole?: UserRole;
   actionCategory?: AuditActionCategory;

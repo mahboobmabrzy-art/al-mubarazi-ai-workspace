@@ -42,7 +42,7 @@ npm run build
 
 ## 🔑 إعداد متغيرات البيئة (.env)
 
-يحتوي المشروع على ملف `.env` مهيأ محلياً وملف استرشادي `.env.example`. يتم استدعاء المتغيرات بأمان عبر كائن موحد في `src/config/envConfig.ts`:
+يحتوي المشروع على ملف `.env.example` استرشادي لتهيئة بيانات المركز الأساسية:
 
 ```env
 # Sada & AlMubarazi Optics & Audiology Environment Variables - Sana'a Zubairi St.
@@ -51,7 +51,6 @@ VITE_STORE_CITY="صنعاء"
 VITE_STORE_LOCATION="شارع الزبيري"
 VITE_STORE_PHONE="733367588"
 VITE_STORE_WHATSAPP="967770375650"
-VITE_SYSTEM_API_KEY="sada_api_sec_967770375650_sanaa"
 VITE_API_BASE_URL="/api"
 ```
 
@@ -65,8 +64,6 @@ VITE_API_BASE_URL="/api"
 │   ├── sw.js                    # Service Worker للكاش والعمل في وضع عدم الاتصال (Offline)
 │   └── icons/                   # أيقونات التطبيق
 ├── src/
-│   ├── config/
-│   │   └── envConfig.ts         # كائن تصدير متغيرات البيئة ومفتاح API مع الترويسات
 │   ├── components/
 │   │   ├── modals/
 │   │   │   ├── AuditControlCenterModal.tsx  # نافذة مركز الرقابة والتدقيق المالي الذكي
@@ -82,8 +79,6 @@ VITE_API_BASE_URL="/api"
 │   │       └── AppHeader.tsx                # الشريط العلوي وجرس التنبيهات الرقابية
 │   ├── App.tsx                  # المكون الجذري والتوجيه بين الوحدات
 │   └── index.css                # أنماط Tailwind CSS المخصصة والتوافق مع شاشات الجوال
-├── permissions_modal.html       # نموذج مستقل لواجهة الصلاحيات بـ HTML و Tailwind CSS
-├── backend_auth_middleware.py   # وسيط التحقق والتفويض بالبايثون (Backend Middleware)
 ├── tailwind.config.js           # ضبط مسارات مسح المحتوى وتوسيع السمات
 ├── vite.config.ts               # تكوين Vite مع إضافات Tailwind v4 و React
 └── package.json                 # الحزم والتبعيات وأوامر التشغيل
@@ -120,8 +115,7 @@ VITE_API_BASE_URL="/api"
   * إرفاق وتصوير صورة الفاتورة للعميل.
   * توصيل وإصدار سندات القبض.
   * تسجيل الحركة اليومية (الإيرادات/الدخل والمصروفات).
-- **ملف بايثون للتحقق بالخلفية (`backend_auth_middleware.py`)**: مزود بديكوريتور `@require_permission` لرفض أي عملية غير مصرح بها بـ `403 Forbidden` واختبارات ذاتية ناجحة 100%.
-- **ملف واجهة مستقلة (`permissions_modal.html`)**: نافذة Modal منسقة بزر إغلاق علوي `(X)`، تبويبات ثلاثية، ومفاتيح تبديل Checkboxes حية.
+- **تجربة صلاحيات فورية بالواجهة**: نافذة الصلاحيات التفاعلية منسقة بزر إغلاق علوي `(×)` وزر رجوع وتبويبات أدوار واضحة مع تطبيق فوري في `securityService.ts`.
 
 ---
 

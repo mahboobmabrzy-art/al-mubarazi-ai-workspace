@@ -94,7 +94,26 @@ if (!rootElement) {
         detail
       );
     } else {
-      rootElement.innerHTML = `<div dir="rtl" style="min-height:100vh;background:#020617;color:#f8fafc;padding:24px;font-family:sans-serif;"><div style="max-width:520px;margin:40px auto;background:#0f172a;border:1px solid #ef4444;border-radius:16px;padding:20px;"><h2 style="margin:0 0 8px;">⚠️ خطأ في تشغيل النظام</h2><pre style="white-space:pre-wrap;direction:ltr;text-align:left;color:#fca5a5;font-size:12px;">${String(detail)}</pre><button onclick="window.location.reload()" style="margin-top:12px;padding:10px 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-weight:bold;cursor:pointer;">إعادة المحاولة</button></div></div>`;
+      rootElement.textContent = '';
+      const outer = document.createElement('div');
+      outer.dir = 'rtl';
+      outer.style.cssText = 'min-height:100vh;background:#020617;color:#f8fafc;padding:24px;font-family:sans-serif;';
+      const card = document.createElement('div');
+      card.style.cssText = 'max-width:520px;margin:40px auto;background:#0f172a;border:1px solid #ef4444;border-radius:16px;padding:20px;';
+      const heading = document.createElement('h2');
+      heading.style.cssText = 'margin:0 0 8px;';
+      heading.textContent = '⚠️ خطأ في تشغيل النظام';
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'white-space:pre-wrap;direction:ltr;text-align:left;color:#fca5a5;font-size:12px;';
+      pre.textContent = String(detail);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.style.cssText = 'margin-top:12px;padding:10px 16px;background:#0284c7;color:#fff;border:none;border-radius:10px;font-weight:bold;cursor:pointer;';
+      btn.textContent = 'إعادة المحاولة';
+      btn.addEventListener('click', () => window.location.reload());
+      card.append(heading, pre, btn);
+      outer.appendChild(card);
+      rootElement.appendChild(outer);
     }
   }
 }
