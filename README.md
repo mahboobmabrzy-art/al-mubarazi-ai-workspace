@@ -42,16 +42,10 @@ npm run build
 
 ## 🔑 إعداد متغيرات البيئة (.env)
 
-يحتوي المشروع على ملف `.env.example` استرشادي لتهيئة بيانات المركز الأساسية:
+انسخ `.env.example` إلى `.env` عند الحاجة لإعداد بيانات المركز. ملفات `VITE_*` تُضمّن في ملفات JavaScript المنشورة ويمكن للزوار قراءتها؛ لا تضع فيها مفاتيح أو كلمات مرور أو رموز مصادقة.
 
-```env
-# Sada & AlMubarazi Optics & Audiology Environment Variables - Sana'a Zubairi St.
-VITE_STORE_NAME="مركز صدى للبصريات والسمعيات"
-VITE_STORE_CITY="صنعاء"
-VITE_STORE_LOCATION="شارع الزبيري"
-VITE_STORE_PHONE="733367588"
-VITE_STORE_WHATSAPP="967770375650"
-VITE_API_BASE_URL="/api"
+```bash
+cp .env.example .env
 ```
 
 ---
@@ -61,7 +55,7 @@ VITE_API_BASE_URL="/api"
 ```
 ├── public/
 │   ├── manifest.json            # إعدادات تطبيق الويب التقدمي (PWA Manifest)
-│   ├── sw.js                    # Service Worker للكاش والعمل في وضع عدم الاتصال (Offline)
+│   ├── manifest.json            # إعدادات تثبيت التطبيق
 │   └── icons/                   # أيقونات التطبيق
 ├── src/
 │   ├── components/
@@ -87,6 +81,8 @@ VITE_API_BASE_URL="/api"
 ---
 
 ## 🛡️ الوحدات الوظيفية الرئيسية المنجزة
+
+تبدأ التهيئة الجديدة بقوائم أعمال فارغة؛ لا تُزرع فروع أو حسابات بنكية أو أرصدة أو فواتير أو موظفون تجريبيون.
 
 ### 1. واجهة الفواتير والمبيعات والمقبوضات (Sales & Invoicing)
 - دعم خيارات السداد المعتمدة: **نقداً** / **أجل** / **دفعات مجدولة**.
@@ -122,4 +118,7 @@ VITE_API_BASE_URL="/api"
 ## 📱 دعم PWA والهواتف الذكية (Android Responsive)
 
 - متوافق مع كافة أحجام الشاشات ومتصفحات أجهزة أندرويد مع اتجاه كامل من اليمين لليسار (`dir="rtl"`).
-- مجهز بـ Service Worker (`sw.js`) و `manifest.json` وقابل للتثبيت كتطبيق مستقل (Standalone App).
+- يولّد Vite PWA Service Worker إلى `dist/sw.js` مع precache لملفات البناء و`manifest.json`؛ طابور المزامنة محفوظ محلياً.
+- يتطلب النشر على GitHub Pages تفعيل **Settings → Pages → Build and deployment → GitHub Actions**؛ النشر يبدأ تلقائياً عند الدفع إلى `main`.
+- رابط المشروع بعد نجاح أول نشر: `https://mahboobmabrzy-art.github.io/al-mubarazi-ai-workspace/`.
+- لا تنشر النظام قبل تدوير أي مفتاح سبق إدراجه في المستودع وإعداد مصادقة خلفية موثوقة؛ رمز PIN المحلي ليس وسيلة مصادقة آمنة.

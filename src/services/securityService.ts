@@ -8,7 +8,6 @@ import { UserRole, AuditAlert, AuditActionCategory } from '../types';
 
 const PIN_STORAGE_KEY = 'sada_supervisor_pin_v2';
 const LEGACY_PIN_STORAGE_KEY = 'mabarzi_supervisor_pin_v1';
-const DEFAULT_SUPERVISOR_PIN = '1234';
 
 export interface RolePermissionRule {
   canAccessDashboard: boolean;
@@ -144,7 +143,7 @@ export const securityService = {
    * Get configured supervisor PIN
    */
   getSupervisorPin(): string {
-    if (typeof window === 'undefined') return DEFAULT_SUPERVISOR_PIN;
+    if (typeof window === 'undefined') return '';
     try {
       const v2 = localStorage.getItem(PIN_STORAGE_KEY);
       if (v2 && normalizePinValue(v2).length > 0) return normalizePinValue(v2);
@@ -154,17 +153,17 @@ export const securityService = {
         localStorage.setItem(PIN_STORAGE_KEY, normalizedLegacy);
         return normalizedLegacy;
       }
-      return DEFAULT_SUPERVISOR_PIN;
+      return '';
     } catch {
-      return DEFAULT_SUPERVISOR_PIN;
+      return '';
     }
   },
 
   /**
-   * Check whether default PIN is still active
+   * Report whether no local supervisor PIN is configured.
    */
   isDefaultPinActive(): boolean {
-    return this.getSupervisorPin() === DEFAULT_SUPERVISOR_PIN;
+    return this.getSupervisorPin().length === 0;
   },
 
   /**
@@ -196,16 +195,17 @@ export const securityService = {
     return { success: true, message: 'تم تحديث وتفعيل رمز الدخول الإداري الجديد بنجاح' };
   },
 
-  /**
-   * Restore default supervisor PIN (Admin backup recovery option)
-   */
-  resetSupervisorPinToDefault(): { success: boolean; message: string } {
+  /** Clear the local PIN; secure admin authentication must be configured separately. */
+  clearSupervisorPin(): { success: boolean; message: string } {
     try {
-      localStorage.setItem(PIN_STORAGE_KEY, DEFAULT_SUPERVISOR_PIN);
-    } catch {}
+      localStorage.removeItem(PIN_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_PIN_STORAGE_KEY);
+    } catch {
+      return { success: false, message: 'تعذر إزالة رمز المشرف المحلي' };
+    }
     return {
       success: true,
-      message: 'تمت استعادة رمز الدخول الإداري الافتراضي بنجاح'
+      message: 'تم تعطيل رمز المشرف المحلي؛ يلزم إعداد مصادقة خلفية موثوقة'
     };
   },
 

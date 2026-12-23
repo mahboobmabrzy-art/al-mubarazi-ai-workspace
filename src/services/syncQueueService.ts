@@ -33,6 +33,21 @@ const DB_NAME = 'SadaOpticsOfflineDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'sync_queue';
 
+function getPayloadIdentity(entity: SyncQueueItem['entity'], payload: any): string {
+  if (entity === 'invoice') {
+    return String(payload?.invoiceNumber || payload?.id || '');
+  }
+  if (entity === 'receipt') {
+    return String(payload?.voucherNumber || payload?.id || '');
+  }
+  return String(
+    payload?.id ||
+      payload?.referenceId ||
+      payload?.orderNumber ||
+      ''
+  );
+}
+
 // IndexedDB Helper
 function openDB(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -55,31 +70,69 @@ function openDB(): Promise<IDBDatabase | null> {
 class SyncQueueService {
   private queue: SyncQueueItem[] = [];
   private listeners: Array<(queue: SyncQueueItem[]) => void> = [];
+  private localQueueIsAuthoritative = false;
 
   constructor() {
     this.loadFromStorage();
+    void this.restoreFromIndexedDB();
   }
 
   private loadFromStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
-      if (raw) {
-        this.queue = JSON.parse(raw);
-      }
+      if (raw === null) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('Stored sync queue is not an array');
+      this.queue = parsed;
+      this.localQueueIsAuthoritative = true;
     } catch (e) {
       console.warn('Failed to parse sync queue from localStorage', e);
       this.queue = [];
     }
   }
 
+  private async restoreFromIndexedDB(): Promise<void> {
+    const db = await openDB();
+    if (!db || this.localQueueIsAuthoritative) return;
+
+    await new Promise<void>((resolve) => {
+      try {
+        const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+        request.onsuccess = () => {
+          if (!this.localQueueIsAuthoritative) {
+            this.queue = (request.result as SyncQueueItem[]).filter(
+              (item) => item && typeof item.id === 'string'
+            );
+            this.localQueueIsAuthoritative = true;
+            try {
+              localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(this.queue));
+            } catch (error) {
+              console.warn('Failed to restore sync queue to localStorage', error);
+            }
+            this.notifyListeners();
+          }
+          resolve();
+        };
+        request.onerror = () => {
+          console.warn('Failed to restore sync queue from IndexedDB', request.error);
+          resolve();
+        };
+      } catch (error) {
+        console.warn('Failed to restore sync queue from IndexedDB', error);
+        resolve();
+      }
+    });
+  }
+
   private saveToStorage() {
+    this.localQueueIsAuthoritative = true;
     try {
       localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(this.queue));
-      this.saveToIndexedDB();
-      this.notifyListeners();
     } catch (e) {
-      console.error('Failed to save sync queue', e);
+      console.warn('Failed to save sync queue to localStorage', e);
     }
+    void this.saveToIndexedDB();
+    this.notifyListeners();
   }
 
   private async saveToIndexedDB() {
@@ -124,6 +177,26 @@ class SyncQueueService {
     action: SyncQueueItem['action'],
     payload: any
   ): SyncQueueItem {
+    const payloadIdentity = getPayloadIdentity(entity, payload);
+    const existing = payloadIdentity
+      ? this.queue.find(
+          (item) =>
+            item.entity === entity &&
+            item.action === action &&
+            getPayloadIdentity(item.entity, item.payload) === payloadIdentity
+        )
+      : undefined;
+    if (existing) {
+      if (action !== 'create') {
+        existing.payload = payload;
+        existing.timestamp = new Date().toISOString();
+        existing.status = 'pending';
+        existing.error = undefined;
+        this.saveToStorage();
+      }
+      return existing;
+    }
+
     const newItem: SyncQueueItem = {
       id: `queue-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       entity,

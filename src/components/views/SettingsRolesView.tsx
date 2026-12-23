@@ -153,7 +153,7 @@ interface SettingsRolesViewProps {
   onAddPurchaseRefItem?: (item: PurchaseReferenceItem) => void;
   onUpdatePurchaseRefItem?: (item: PurchaseReferenceItem) => void;
   onDeletePurchaseRefItem?: (id: string) => void;
-  onAdminPinChanged?: (action: 'updated' | 'reset') => void;
+  onAdminPinChanged?: (action: 'updated' | 'cleared') => void;
   onOpenBackupModal?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
   onRegisterQuickSave?: (handler: (() => void) | null) => void;
@@ -449,19 +449,19 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
     onShowToast('تم حفظ الرمز الجديد وتفعيله فوراً على شاشة الدخول الإدارية ✅', 'success');
   };
 
-  const handleConfirmRestoreDefaultPin = () => {
+  const handleConfirmClearLocalPin = () => {
     if (currentUserRole !== 'admin') {
-      onShowToast('عذراً، استعادة الرمز الافتراضي متاحة للمدير العام فقط', 'error');
+      onShowToast('عذراً، إزالة الرمز المحلي متاحة للمدير العام فقط', 'error');
       return;
     }
-    const res = securityService.resetSupervisorPinToDefault();
+    const res = securityService.clearSupervisorPin();
     setCurrentStoredPin(securityService.getSupervisorPin());
     setCurrentPinInput('');
     setNewPinInput('');
     setConfirmNewPinInput('');
     setShowRestoreDefaultPinModal(false);
-    onAdminPinChanged?.('reset');
-    onShowToast(`${res.message} — يمكنك عرضه من زر الإظهار أعلاه 🔄`, 'info');
+    onAdminPinChanged?.('cleared');
+    onShowToast(res.message, 'info');
   };
 
   // Sales permissions
@@ -1645,18 +1645,14 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   <div>
                     <h3 className="font-bold text-white text-base">الأمان ورمز الدخول الإداري</h3>
                     <p className="text-xs text-slate-400">
-                      إدارة وتغيير رمز الدخول الخاص بحساب المدير العام / المحاسب في نافذة التحقق (RBAC)
+                        رمز محلي قديم؛ لا يُعد بديلاً عن مصادقة خلفية موثوقة
                     </p>
                   </div>
                 </div>
                 <span
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold border self-start sm:self-auto ${
-                    currentStoredPin === '1234'
-                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                      : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  }`}
+                  className="px-3 py-1 rounded-full text-[11px] font-bold border self-start sm:self-auto bg-amber-500/15 text-amber-300 border-amber-500/30"
                 >
-                  {currentStoredPin === '1234' ? '⚠️ الرمز الافتراضي مفعل' : '🛡️ رمز مخصّص ومفعّل'}
+                  {currentStoredPin ? '⚠️ رمز محلي غير موثوق' : '🔒 غير مهيأ'}
                 </span>
               </div>
 
@@ -1669,7 +1665,11 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                       dir="ltr"
                       className="font-mono text-base sm:text-lg font-black tracking-widest text-emerald-300"
                     >
-                      {showCurrentPin ? currentStoredPin : '•'.repeat(Math.max(4, currentStoredPin.length))}
+                      {currentStoredPin
+                        ? showCurrentPin
+                          ? currentStoredPin
+                          : '•'.repeat(Math.max(4, currentStoredPin.length))
+                        : 'غير مهيأ'}
                     </span>
                   </div>
                 </div>
@@ -1687,6 +1687,7 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => copyTextSafe(String(currentStoredPin).trim(), 'تم نسخ الرمز', 'admin-pin')}
+                    disabled={!currentStoredPin}
                     className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 touch-manipulation"
                     title="نسخ رمز PIN فقط"
                   >
@@ -1697,11 +1698,12 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowRestoreDefaultPinModal(true)}
+                    disabled={!currentStoredPin}
                     className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-bold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 touch-manipulation"
-                    title="استعادة الرمز الافتراضي في حال نسيان الرمز المعدل"
+                    title="إزالة الرمز المحلي غير الموثوق"
                   >
-                    <span>🔄</span>
-                    <span>استعادة الرمز الافتراضي</span>
+                    <span>🗑️</span>
+                    <span>إزالة الرمز المحلي</span>
                   </button>
                 </div>
               </div>
@@ -6400,17 +6402,17 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
         </Modal>
       )}
 
-      {/* Restore Default Admin PIN Confirmation Modal (Admin Only) */}
+      {/* Clear legacy local PIN confirmation */}
       {showRestoreDefaultPinModal && (
         <Modal
           isOpen={showRestoreDefaultPinModal}
           onClose={() => setShowRestoreDefaultPinModal(false)}
-          title="استعادة رمز الدخول الإداري الافتراضي"
+          title="إزالة رمز الدخول المحلي"
           size="sm"
         >
           <div className="space-y-4 text-xs text-right">
             <div className="p-3 bg-amber-950/30 border border-amber-500/30 rounded-2xl text-amber-200 leading-relaxed">
-              🔄 سيتم إعادة تعيين رمز الدخول الإداري لحساب المدير / المحاسب إلى الرمز الافتراضي المعتمد احتياطياً، وتفعيله فوراً على شاشة تسجيل الدخول (RBAC).
+              سيتم حذف رمز PIN المحلي. لا تستخدمه كوسيلة مصادقة إدارية؛ يلزم إعداد مصادقة خلفية موثوقة قبل النشر.
             </div>
 
             <div className="flex gap-2 pt-2 border-t border-slate-800">
@@ -6423,10 +6425,10 @@ export const SettingsRolesView: React.FC<SettingsRolesViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleConfirmRestoreDefaultPin}
+                onClick={handleConfirmClearLocalPin}
                 className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-black rounded-xl text-xs cursor-pointer shadow-lg"
               >
-                تأكيد استعادة الرمز الافتراضي
+                إزالة الرمز المحلي
               </button>
             </div>
           </div>

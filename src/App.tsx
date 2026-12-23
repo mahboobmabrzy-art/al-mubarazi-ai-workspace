@@ -1077,15 +1077,8 @@ export default function App() {
             storageService.saveAdvances(items);
             break;
           case 'customerGroups': {
-            const hasOrdersGroup = items.some(
-              (g: CustomerGroupItem) =>
-                g.id === 'grp-orders' || Boolean(g.isOrdersGroup) || g.name.includes('طلبيات')
-            );
-            const nextGroups = hasOrdersGroup
-              ? items
-              : [...items, ...INITIAL_CUSTOMER_GROUPS.filter((g) => g.id === 'grp-orders')];
-            setCustomerGroups(nextGroups);
-            storageService.saveCustomerGroups(nextGroups);
+            setCustomerGroups(items);
+            storageService.saveCustomerGroups(items);
             break;
           }
           case 'expenseCategories':
@@ -4838,12 +4831,12 @@ export default function App() {
                       type: 'security_event',
                       actionCategory: 'security',
                       title:
-                        action === 'reset'
-                          ? 'استعادة رمز الدخول الإداري الافتراضي'
+                        action === 'cleared'
+                          ? 'إزالة رمز المشرف المحلي'
                           : 'تحديث رمز الدخول الإداري (RBAC)',
                       description:
-                        action === 'reset'
-                          ? 'قام المدير العام باستعادة رمز الأمان الإداري الافتراضي من الإعدادات'
+                        action === 'cleared'
+                          ? 'قام المدير العام بإزالة رمز PIN المحلي غير الموثوق من الإعدادات'
                           : 'قام المدير العام بتحديث رمز الأمان الإداري وتفعيله على شاشة الدخول',
                       severity: 'warning',
                       referenceId: 'RBAC-PIN'

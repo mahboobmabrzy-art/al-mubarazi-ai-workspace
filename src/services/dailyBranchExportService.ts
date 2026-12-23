@@ -80,7 +80,7 @@ export function buildDailyBranchDataset(params: {
   bankAccounts: BankAccountItem[];
   hideBankBalances?: boolean;
 }): DailyBranchMovementDataset {
-  const { date, branchId, branches, hideBankBalances = false } = params;
+  const { date, branchId, branches, hideBankBalances = true } = params;
   const targetBranch = branches.find((b) => b.id === branchId);
   const branchName = branchId === 'all' ? 'كافة فروع صنعاء' : targetBranch?.name || 'الفرع المختار';
 

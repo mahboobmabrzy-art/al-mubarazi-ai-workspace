@@ -147,23 +147,6 @@
           } catch (e) {}
         }
 
-        // Proactively purge any stale Service Worker controller before module execution
-        try {
-          if ('serviceWorker' in navigator) {
-            var hadController = Boolean(navigator.serviceWorker.controller);
-            if (hadController && !sessionStorage.getItem('mabarzi_sw_purged_v3')) {
-              sessionStorage.setItem('mabarzi_sw_purged_v3', '1');
-              purgeServiceWorkerAndCaches().then(function () {
-                var u = new URL(window.location.href);
-                u.searchParams.set('_sw_clean', String(Date.now()));
-                window.location.replace(u.toString());
-              });
-            } else {
-              purgeServiceWorkerAndCaches();
-            }
-          }
-        } catch (e) {}
-
         window.__SADA_CLEAR_CACHE_AND_RELOAD__ = async function () {
           await purgeServiceWorkerAndCaches();
           var u = new URL(window.location.href);
@@ -237,7 +220,6 @@
           clearTimeout(bootTimer);
           try {
             sessionStorage.removeItem('mabarzi_entry_retry_v1');
-            sessionStorage.removeItem('mabarzi_sw_purged_v3');
           } catch (e) {}
           var overlay = document.getElementById('sada-boot-overlay');
           if (overlay) {

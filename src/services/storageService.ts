@@ -431,49 +431,7 @@ export const storageService = {
   },
 
   getCustomerGroups(): CustomerGroupItem[] {
-    try {
-      const item = localStorage.getItem(STORAGE_KEYS.CUSTOMER_GROUPS);
-      if (item === null) {
-        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
-        return INITIAL_CUSTOMER_GROUPS;
-      }
-      const parsed = JSON.parse(item) as CustomerGroupItem[];
-      let updated = Array.isArray(parsed) ? [...parsed] : [...INITIAL_CUSTOMER_GROUPS];
-      let changed = false;
-
-      if (!updated.some((g) => g.name.includes('المتخصصه'))) {
-        updated.push({
-          id: 'grp-insurance-specialized',
-          name: 'عملاء المتخصصه للتأمين',
-          branchId: 'all',
-          branchName: 'كافة الفروع',
-          discountPercentage: 0,
-          isInsuranceGroup: true,
-          description: 'منتسبو وعملاء شركة المتخصصة للتأمين الصحي ومطالبات البصريات والسمعيات'
-        });
-        changed = true;
-      }
-      if (!updated.some((g) => g.isOrdersGroup || g.id === 'grp-orders' || g.name.includes('الطلبيات'))) {
-        updated.push({
-          id: 'grp-orders',
-          name: 'عملاء الطلبيات',
-          branchId: 'all',
-          branchName: 'كافة الفروع',
-          discountPercentage: 0,
-          isInsuranceGroup: false,
-          isOrdersGroup: true,
-          description: 'طلبيات العدسات والتصنيع الخاص المرفوعة من الفروع مباشرة إلى اللوحة للإدارة'
-        });
-        changed = true;
-      }
-
-      if (changed) {
-        safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, updated);
-      }
-      return updated;
-    } catch {
-      return INITIAL_CUSTOMER_GROUPS;
-    }
+    return safeGet<CustomerGroupItem[]>(STORAGE_KEYS.CUSTOMER_GROUPS, INITIAL_CUSTOMER_GROUPS);
   },
   saveCustomerGroups(groups: CustomerGroupItem[]): boolean {
     return safeSet(STORAGE_KEYS.CUSTOMER_GROUPS, groups);
@@ -530,13 +488,11 @@ export const storageService = {
 
   getStaff(): StaffMember[] {
     const raw = safeGet<StaffMember[]>(STORAGE_KEYS.STAFF, INITIAL_STAFF);
-    const normalized = raw.map((member, idx) => {
-      const seed = INITIAL_STAFF.find((s) => s.id === member.id);
-      const fallbackPin = seed?.pin || String(2100 + idx);
+    const normalized = raw.map((member) => {
       const cleanedPin = sanitizePinInput(member.pin || '');
       return {
         ...member,
-        pin: cleanedPin.length > 0 ? cleanedPin : fallbackPin,
+        pin: cleanedPin,
         active: member.active !== false
       };
     });
