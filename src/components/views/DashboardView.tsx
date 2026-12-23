@@ -1710,14 +1710,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div>
                   <span className="text-xs font-bold text-white block">الحسابات والمحافظ البنكية</span>
-                  <span className="text-[10px] text-slate-400">الكريمي، التضامن، ون كاش، جيب</span>
+                  <span className="text-[10px] text-slate-400">
+                    {currentUserRole === 'admin' ? 'الأرصدة المجمعة للحسابات المصرفية' : 'الأرصدة متاحة للإدارة فقط'}
+                  </span>
                 </div>
               </div>
               <div className="text-left font-mono tabular-nums">
-                <span className="text-sm font-black text-sky-400">
-                  {totalBankBalance.toLocaleString()}
-                </span>
-                <span className="text-[10px] text-slate-500 block">ر.ي</span>
+                {currentUserRole === 'admin' ? (
+                  <>
+                    <span className="text-sm font-black text-sky-400">
+                      {totalBankBalance.toLocaleString()}
+                    </span>
+                    <span className="text-[10px] text-slate-500 block">ر.ي</span>
+                  </>
+                ) : (
+                  <span className="text-xs font-bold text-slate-500">🔒 مخفي</span>
+                )}
               </div>
             </div>
           </div>

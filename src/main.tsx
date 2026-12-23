@@ -41,20 +41,15 @@ if (typeof window !== 'undefined') {
     }
   });
 
-  if ('serviceWorker' in navigator) {
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     window.addEventListener(
       'load',
       () => {
-        navigator.serviceWorker
-          .getRegistrations()
-          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
-          .catch(() => {});
-        if ('caches' in window) {
-          window.caches
-            .keys()
-            .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
-            .catch(() => {});
-        }
+        const baseUrl = new URL(import.meta.env.BASE_URL, window.location.href);
+        const serviceWorkerUrl = new URL('sw.js', baseUrl);
+        navigator.serviceWorker.register(serviceWorkerUrl.toString()).catch((error) => {
+          console.error('Service worker registration failed:', error);
+        });
       },
       { once: true }
     );

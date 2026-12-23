@@ -63,13 +63,9 @@ export function normalizePhoneDigits(rawPhone: string): string {
  */
 export function ensureOwnerStaffRecord(
   staffList: StaffMember[],
-  center?: CenterInfo
+  _center?: CenterInfo
 ): StaffMember[] {
   const safeList = Array.isArray(staffList) ? [...staffList] : [];
-  const supervisorPin = sanitizePinInput(securityService.getSupervisorPin()) || '1234';
-  const centerPhoneClean = normalizePhoneDigits(center?.phone || '');
-  const ownerPhone = centerPhoneClean.length >= 6 ? centerPhoneClean : OWNER_PRIMARY_PHONE;
-
   const ownerIdx = safeList.findIndex(
     (s) =>
       s.id === 'staff-01' ||
@@ -79,52 +75,16 @@ export function ensureOwnerStaffRecord(
 
   if (ownerIdx >= 0) {
     const existing = safeList[ownerIdx];
-    const existingPhone = normalizePhoneDigits(existing.phone || '');
-    const existingPin = sanitizePinInput(existing.pin || '');
     safeList[ownerIdx] = {
       ...existing,
       id: existing.id || 'staff-01',
       role: 'admin',
-      active: true,
-      phone: existingPhone.length >= 6 ? existing.phone : ownerPhone,
-      email: existing.email || 'admin@mabarzi-optics.ye',
-      pin: existingPin.length >= 4 ? existingPin : supervisorPin
+      active: true
     };
     return safeList;
   }
 
-  const hasAnyActiveAdmin = safeList.some(
-    (s) => normalizeRole(s.role) === 'admin' && s.active !== false && normalizePhoneDigits(s.phone).length >= 6
-  );
-  if (hasAnyActiveAdmin) {
-    return safeList;
-  }
-
-  const defaultOwner: StaffMember = {
-    id: 'staff-01',
-    name: 'محسن السقاف (المدير والمحاسب المالي)',
-    role: 'admin',
-    roleLabel: 'مدير عام ومحاسب مالي',
-    profession: 'مدير عام ومحاسب مالي معتمد',
-    hireDate: '2023-01-10',
-    branchId: 'br-mabarzi-main',
-    branchName: center?.name || 'المركز الرئيسي - شارع الزبيري',
-    phone: ownerPhone,
-    email: 'admin@mabarzi-optics.ye',
-    salaryYER: 380000,
-    baseSalaryYER: 380000,
-    commissionPercentage: 0,
-    shift: 'دوام كامل',
-    workingHours: '9:00 ص - 9:00 م',
-    maxAdvanceLimitYER: 150000,
-    currentAdvanceBalanceYER: 0,
-    pin: supervisorPin,
-    assignedCashTillId: 'till-mabarzi-main',
-    assignedCustomerGroupId: 'grp-branch-main',
-    active: true
-  };
-
-  return [defaultOwner, ...safeList];
+  return safeList;
 }
 
 export interface PhonePinAuthResult {
@@ -317,11 +277,11 @@ export function authenticateStaffByPhoneAndPin(
   const isOwnerRecoveryPhone =
     cleanPhone === OWNER_PRIMARY_PHONE ||
     (centerPhoneDigits.length >= 6 && cleanPhone === centerPhoneDigits);
+  const ownerRecord = protectedStaff.find(
+    (s) => s.id === 'staff-01' || normalizeRole(s.role) === 'admin'
+  );
 
-  if (isOwnerRecoveryPhone) {
-    const ownerRecord = protectedStaff.find(
-      (s) => s.id === 'staff-01' || normalizeRole(s.role) === 'admin'
-    );
+  if (isOwnerRecoveryPhone && ownerRecord) {
     const ownerStoredPin = sanitizePinInput(ownerRecord?.pin || '');
     const isOwnerPinMatch =
       securityService.verifyPin(cleanPin) ||
@@ -334,17 +294,16 @@ export function authenticateStaffByPhoneAndPin(
         message: 'رمز الأمان الإداري (PIN) غير صحيح، يرجى التأكد والمحاولة مرة أخرى.'
       };
     }
-    const centerShort = center?.shortName || center?.name || 'المبرزي للبصريات';
     return {
       ok: true,
       session: {
-        staffId: ownerRecord?.id || 'staff-01',
-        email: ownerRecord?.email || 'mahboobmabrzy@gmail.com',
-        name: ownerRecord?.name || `المدير العام والمحاسب (${centerShort})`,
+        staffId: ownerRecord.id,
+        email: ownerRecord.email || 'mahboobmabrzy@gmail.com',
+        name: ownerRecord.name,
         role: 'admin',
         branchId: 'all',
         branchName: 'كافة الفروع والإدارات',
-        permissions: ownerRecord?.permissions,
+        permissions: ownerRecord.permissions,
         token: `master-admin-${Date.now()}`,
         loginTime: new Date().toISOString()
       }
