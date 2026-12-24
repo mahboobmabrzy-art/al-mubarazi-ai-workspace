@@ -16,8 +16,6 @@ import { normalizeRole, securityService } from '../services/securityService';
 
 export const REVOCATION_ALERT_MESSAGE = 'تم إيقاف صلاحية الدخول، يرجى مراجعة الإدارة';
 
-export const OWNER_PRIMARY_PHONE = '733367588';
-
 /**
  * Converts Arabic-Indic (٠-٩) and Extended Arabic-Indic (۰-۹) digits to English ASCII (0-9).
  */
@@ -274,9 +272,7 @@ export function authenticateStaffByPhoneAndPin(
 
   // Fallback recovery check for Center General Manager / Accountant primary phone(s)
   const centerPhoneDigits = normalizePhoneDigits(center?.phone || '');
-  const isOwnerRecoveryPhone =
-    cleanPhone === OWNER_PRIMARY_PHONE ||
-    (centerPhoneDigits.length >= 6 && cleanPhone === centerPhoneDigits);
+  const isOwnerRecoveryPhone = centerPhoneDigits.length >= 6 && cleanPhone === centerPhoneDigits;
   const ownerRecord = protectedStaff.find(
     (s) => s.id === 'staff-01' || normalizeRole(s.role) === 'admin'
   );
