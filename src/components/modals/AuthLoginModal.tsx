@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   AuthUserSession,
   BranchItem,
@@ -8,6 +8,7 @@ import {
   StaffMember
 } from '../../types';
 import { normalizeRole } from '../../services/securityService';
+import { FullBackupPayload, storageService } from '../../services/storageService';
 import {
   authenticateStaffByPhoneAndPin,
   PhonePinAuthResult,
@@ -34,9 +35,12 @@ interface AuthLoginModalProps {
   invitedPhone?: string | null;
   onClearInviteParams?: () => void;
   onLoginSuccess: (session: AuthUserSession) => void;
+  onStaffUpdated?: (staff: StaffMember[]) => void;
   onLogout: () => void;
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
+
+const MAX_BACKUP_FILE_BYTES = 15 * 1024 * 1024;
 
 export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   isOpen,
@@ -54,6 +58,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   invitedPhone = null,
   onClearInviteParams,
   onLoginSuccess,
+  onStaffUpdated,
   onLogout,
   onShowToast
 }) => {
@@ -63,9 +68,21 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
   const [showPinChars, setShowPinChars] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginErrorCode, setLoginErrorCode] = useState<PhonePinAuthResult['errorCode'] | null>(null);
+  const [showRecoverySetup, setShowRecoverySetup] = useState(false);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoveryStatus, setRecoveryStatus] = useState('');
+  const [pendingBackup, setPendingBackup] = useState<FullBackupPayload | null>(null);
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPin, setOwnerPin] = useState('');
+  const [ownerRoleTitle, setOwnerRoleTitle] = useState<'المدير العام' | 'المحاسب المالي'>('المدير العام');
 
   const currentRoleNormalized = normalizeRole(currentSession.role);
   const isAlreadyAdmin = !isForcedLogin && currentRoleNormalized === 'admin';
+  const hasActiveAdmin = staff.some(
+    (member) => normalizeRole(member.role) === 'admin' && member.active !== false
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -156,6 +173,104 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
     completeLogin(result.session);
   };
 
+  const handleBackupFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setRecoveryError('');
+    setRecoveryStatus('');
+    setPendingBackup(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setRecoveryError('حجم ملف النسخة الاحتياطية يتجاوز الحد المسموح به (15 ميجابايت).');
+      e.target.value = '';
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.json') && file.type && !file.type.includes('json')) {
+      setRecoveryError('يرجى اختيار ملف نسخة احتياطية بصيغة JSON.');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed: unknown = JSON.parse(typeof reader.result === 'string' ? reader.result : '');
+        const validation = storageService.validateBackupPayload(parsed);
+        if (!validation.valid || !validation.payload) {
+          setRecoveryError(validation.error || 'ملف النسخة الاحتياطية غير صالح.');
+          return;
+        }
+        setPendingBackup(validation.payload);
+      } catch {
+        setRecoveryError('تعذر قراءة ملف JSON. تحقق من سلامة النسخة الاحتياطية.');
+      }
+    };
+    reader.onerror = () => setRecoveryError('تعذر قراءة الملف المختار من الجهاز.');
+    reader.readAsText(file, 'utf-8');
+  };
+
+  const handleBackupRestore = () => {
+    if (!pendingBackup || hasActiveAdmin) return;
+    const result = storageService.restoreFullBackupPayload(pendingBackup);
+    if (!result.success) {
+      setRecoveryError(result.error || 'تعذر استعادة النسخة الاحتياطية.');
+      return;
+    }
+    setRecoveryStatus('تمت استعادة النسخة الاحتياطية. جارٍ تحديث بيانات الدخول...');
+    window.setTimeout(() => window.location.reload(), 700);
+  };
+
+  const handleOwnerSetup = (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryError('');
+    setRecoveryStatus('');
+    if (hasActiveAdmin) {
+      setRecoveryError('يوجد حساب إداري نشط بالفعل. سجّل الدخول باستخدام بياناته.');
+      return;
+    }
+
+    const name = ownerName.trim();
+    const phone = sanitizePhoneInput(ownerPhone);
+    const pin = sanitizePinInput(ownerPin);
+    if (!name || phone.replace(/\D/g, '').length < 6 || pin.length < 4 || pin.length > 20) {
+      setRecoveryError('أدخل الاسم ورقم جوال صالحاً ورمز PIN من 4 إلى 20 خانة.');
+      return;
+    }
+
+    const newOwner: StaffMember = {
+      id: `staff-owner-${Date.now()}`,
+      name,
+      role: 'admin',
+      roleLabel: ownerRoleTitle,
+      branchId: 'all',
+      branchName: 'كافة الفروع والإدارات',
+      phone,
+      ...(ownerEmail.trim() ? { email: ownerEmail.trim() } : {}),
+      salaryYER: 0,
+      shift: 'دوام كامل',
+      workingHours: '',
+      maxAdvanceLimitYER: 0,
+      currentAdvanceBalanceYER: 0,
+      pin,
+      staffScope: 'general_admin',
+      generalAdminRole: ownerRoleTitle,
+      active: true
+    };
+    const updatedStaff = [...staff, newOwner];
+    if (!storageService.saveStaff(updatedStaff)) {
+      setRecoveryError('تعذر حفظ الحساب على هذا الجهاز. تحقق من مساحة التخزين ثم أعد المحاولة.');
+      return;
+    }
+    onStaffUpdated?.(storageService.getStaff());
+    setRecoveryStatus('تم إنشاء الحساب الإداري محلياً. يمكنك الآن تسجيل الدخول برقم الجوال ورمز PIN اللذين أدخلتهما.');
+    setPhoneInput(phone);
+    setPinInput('');
+    setOwnerName('');
+    setOwnerPhone('');
+    setOwnerEmail('');
+    setOwnerPin('');
+  };
+
   const getDiagnosticHint = (): string => {
     switch (loginErrorCode) {
       case 'missing_phone':
@@ -225,7 +340,7 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 {center?.name || 'المبرزي للبصريات والسمعيات'}
               </h1>
               <p className="text-xs text-slate-400 leading-relaxed">
-                أدخل رقم الجوال المسجل ورمز الدخول الشخصي (PIN) لفتح واجهة فرعك المخصصة
+                سجّل الدخول كمدير عام أو محاسب مالي أو موظف فرع باستخدام رقم الجوال ورمز PIN المسجلين
               </p>
             </div>
           </div>
@@ -358,10 +473,154 @@ export const AuthLoginModal: React.FC<AuthLoginModalProps> = ({
                 <span>🛡️</span>
                 <span>ضوابط العزل والأمان التلقائي:</span>
               </p>
-              <p>• يتم فتح واجهة فرعك وصندوقك المعزولة تلقائياً فور التحقق من رقم الجوال ورمز PIN.</p>
-              <p>• الصلاحيات الإدارية وإدارة بقية الفروع محصورة بحساب المدير العام فقط.</p>
+              <p>• يوجّه النظام المدير العام والمحاسب إلى الواجهة الإدارية، وموظفي الفروع إلى نطاقهم المعزول.</p>
+              <p>• تُحدد الصلاحيات وفق الدور الإداري أو الفرع المسجل للحساب.</p>
             </div>
           </form>
+
+          <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+            <button
+              type="button"
+              aria-expanded={showRecoverySetup}
+              aria-controls="owner-recovery-setup"
+              onClick={() => {
+                setShowRecoverySetup((open) => !open);
+                setRecoveryError('');
+              }}
+              className="w-full min-h-[46px] rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-black text-amber-200 hover:bg-amber-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            >
+              {showRecoverySetup ? 'إغلاق استعادة / تهيئة المدير والمحاسب' : 'استعادة / تهيئة المدير والمحاسب'}
+            </button>
+
+            {showRecoverySetup && (
+              <section
+                id="owner-recovery-setup"
+                aria-label="استعادة أو تهيئة حساب المدير والمحاسب"
+                className="mt-3 rounded-2xl border border-slate-700 bg-slate-950/80 p-4 space-y-4"
+              >
+                <p className="text-xs leading-relaxed text-slate-300">
+                  {hasActiveAdmin
+                    ? 'يوجد حساب إداري نشط على هذا الجهاز. لاستعادة الدخول استخدم بياناته؛ لا يمكن استبدال حساب أو بيانات محلية من هذه الشاشة.'
+                    : 'لا يوجد حساب مدير نشط على هذا الجهاز. استعد نسخة JSON احتياطية أو أنشئ حساباً محلياً جديداً.'}
+                </p>
+
+                {!hasActiveAdmin && (
+                  <>
+                    <div className="space-y-2">
+                      <h2 className="text-sm font-black text-amber-200">استعادة نسخة احتياطية</h2>
+                      <label htmlFor="login-backup-file" className="block text-xs font-bold text-slate-200">
+                        اختر ملف النسخة الاحتياطية بصيغة JSON
+                      </label>
+                      <input
+                        id="login-backup-file"
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleBackupFileSelect}
+                        className="block w-full text-xs text-slate-300 file:ml-3 file:rounded-xl file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:font-bold file:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                      />
+                      {pendingBackup && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100 space-y-2">
+                          <p>
+                            النسخة جاهزة للاستعادة لـ <strong>{pendingBackup.centerInfo.name}</strong>. ستُستبدل البيانات المحلية الحالية.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleBackupRestore}
+                            className="min-h-[42px] w-full rounded-xl bg-amber-600 px-3 py-2 font-black text-white hover:bg-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                          >
+                            تأكيد استعادة النسخة وتحديث الدخول
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <form onSubmit={handleOwnerSetup} className="space-y-3 border-t border-slate-800 pt-4">
+                      <h2 className="text-sm font-black text-sky-200">تهيئة حساب إداري محلي</h2>
+                      <p className="text-[11px] leading-relaxed text-slate-400">
+                        اختر بيانات الدخول بنفسك؛ لا توجد أرقام أو رموز دخول افتراضية.
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="owner-setup-name" className="mb-1 block text-xs font-bold text-slate-200">الاسم</label>
+                          <input
+                            id="owner-setup-name"
+                            required
+                            autoComplete="name"
+                            value={ownerName}
+                            onChange={(e) => setOwnerName(e.target.value)}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm text-white focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="owner-setup-role" className="mb-1 block text-xs font-bold text-slate-200">المسمى الإداري</label>
+                          <select
+                            id="owner-setup-role"
+                            value={ownerRoleTitle}
+                            onChange={(e) => setOwnerRoleTitle(e.target.value as typeof ownerRoleTitle)}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm text-white focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          >
+                            <option value="المدير العام">المدير العام</option>
+                            <option value="المحاسب المالي">المحاسب المالي</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="owner-setup-phone" className="mb-1 block text-xs font-bold text-slate-200">رقم الجوال</label>
+                          <input
+                            id="owner-setup-phone"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            dir="ltr"
+                            required
+                            value={ownerPhone}
+                            onChange={(e) => setOwnerPhone(sanitizePhoneInput(e.target.value))}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-left font-mono text-sm text-white focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="owner-setup-email" className="mb-1 block text-xs font-bold text-slate-200">البريد الإلكتروني (اختياري)</label>
+                          <input
+                            id="owner-setup-email"
+                            type="email"
+                            autoComplete="email"
+                            dir="ltr"
+                            value={ownerEmail}
+                            onChange={(e) => setOwnerEmail(e.target.value)}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-left text-sm text-white focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label htmlFor="owner-setup-pin" className="mb-1 block text-xs font-bold text-slate-200">رمز PIN جديد (4–20 خانة)</label>
+                          <input
+                            id="owner-setup-pin"
+                            type="password"
+                            inputMode="numeric"
+                            autoComplete="new-password"
+                            dir="ltr"
+                            required
+                            minLength={4}
+                            maxLength={20}
+                            value={ownerPin}
+                            onChange={(e) => setOwnerPin(sanitizePinInput(e.target.value))}
+                            className="min-h-[42px] w-full rounded-xl border border-slate-700 bg-slate-900 px-3 text-left font-mono text-sm tracking-widest text-white focus:border-sky-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        className="min-h-[44px] w-full rounded-xl bg-sky-600 px-4 py-2 text-sm font-black text-white hover:bg-sky-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                      >
+                        إنشاء الحساب الإداري محلياً
+                      </button>
+                    </form>
+                  </>
+                )}
+
+                {recoveryError && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs font-bold text-rose-200">{recoveryError}</p>}
+                {recoveryStatus && <p role="status" aria-live="polite" className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-200">{recoveryStatus}</p>}
+              </section>
+            )}
+          </div>
         </div>
       </div>
     );

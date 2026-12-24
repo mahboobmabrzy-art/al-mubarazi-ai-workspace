@@ -4345,6 +4345,7 @@ export default function App() {
           invitedPhone={invitedPhoneParam}
           onClearInviteParams={clearInviteQueryParams}
           onLoginSuccess={handleLoginSuccess}
+          onStaffUpdated={setStaff}
           onLogout={handleLogout}
           onShowToast={showToast}
         />
